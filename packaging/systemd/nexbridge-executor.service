@@ -10,7 +10,6 @@ User=nexbridge-executor
 Group=nexbridge-executor
 SupplementaryGroups=nexbridge-shared
 WorkingDirectory=/opt/nexbridge/agent
-Environment=NEXBRIDGE_RUNTIME_CONFIG=/etc/nexbridge/runtime.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env
 Restart=on-failure

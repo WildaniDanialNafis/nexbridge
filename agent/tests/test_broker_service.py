@@ -21,6 +21,18 @@ class AutoApprovePrompt:
 
 
 class BrokerExecutorFlowTest(unittest.TestCase):
+    def test_one_shot_client_rejects_process_lifecycle_operations(self):
+        for operation in ("package_script", "stop_process", "restart_process"):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                asyncio.run(request_execution(
+                    socket_name="@nexbridge-unused-broker",
+                    broker_uid=os.getuid(),
+                    request_id=f"blocked-{operation}",
+                    project="sample",
+                    operation=operation,
+                    argv=["/usr/bin/npm", "run", "dev"],
+                ))
+
     def test_agent_request_is_approved_and_forwarded_without_exposing_grant(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "grants"

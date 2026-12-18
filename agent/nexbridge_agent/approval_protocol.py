@@ -25,6 +25,17 @@ _ALLOWED_OPERATIONS = frozenset({
     "stop_process",
     "restart_process",
 })
+
+ONE_SHOT_OPERATIONS = frozenset({
+    "command_console",
+    "bash_script",
+    "git_fetch",
+    "git_pull",
+    "git_push",
+    "git_stage",
+    "git_commit",
+    "git_checkout",
+})
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _MAX_ARGV_ITEMS = 256
 _MAX_ARG_LENGTH = 16_000

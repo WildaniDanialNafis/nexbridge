@@ -70,6 +70,8 @@ def _metadata_signature(info: os.stat_result) -> tuple[int, int, int, int, int, 
 
 
 def _open_directory_chain(path: Path) -> int:
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise RuntimeError("Secure project snapshots require O_NOFOLLOW and O_DIRECTORY support.")
     candidate = Path(path)
     if not candidate.is_absolute() or ".." in candidate.parts or candidate == Path("/"):
         raise ValueError("Snapshot paths must be absolute non-root paths with no traversal components.")
@@ -177,6 +179,7 @@ def _walk_directory(
                     raise PermissionError("Project directory changed while its snapshot was being created.")
                 if destination_fd is not None:
                     os.fchmod(child_destination_fd, child_mode)
+                    os.fsync(child_destination_fd)
             finally:
                 if child_destination_fd is not None:
                     os.close(child_destination_fd)
@@ -227,6 +230,7 @@ def _walk_directory(
                 raise PermissionError("Project file changed while its snapshot bytes were being read.")
             if destination_file_fd is not None:
                 os.fchmod(destination_file_fd, child_mode)
+                os.fsync(destination_file_fd)
             state.total_bytes += read_bytes
         finally:
             if destination_file_fd is not None:
@@ -254,6 +258,7 @@ def _walk_project(
     _walk_directory(source_fd, destination_fd, relative=b"", depth=0, state=state)
     if destination_fd is not None:
         os.fchmod(destination_fd, stat.S_IMODE(root_info.st_mode) & 0o777)
+        os.fsync(destination_fd)
     return SnapshotResult(
         path=None,
         sha256=digest.hexdigest(),
@@ -303,8 +308,12 @@ def copy_project_snapshot(
     ):
         raise ValueError("Expected snapshot digest must be a lowercase SHA-256 hex string.")
 
-    source_fd = _open_directory_chain(Path(project_root))
     store_fd = _open_directory_chain(Path(snapshot_store))
+    try:
+        source_fd = _open_directory_chain(Path(project_root))
+    except Exception:
+        os.close(store_fd)
+        raise
     temporary_name = f".snapshot-{secrets.token_hex(16)}"
     try:
         store_info = os.fstat(store_fd)
@@ -353,6 +362,7 @@ def copy_project_snapshot(
             src_dir_fd=store_fd,
             dst_dir_fd=store_fd,
         )
+        os.fsync(store_fd)
         return SnapshotResult(
             path=published_path,
             sha256=result.sha256,

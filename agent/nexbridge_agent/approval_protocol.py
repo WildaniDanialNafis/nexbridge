@@ -47,8 +47,10 @@ def canonical_project_path(project_path: Path, granted_root: Path) -> Path:
     return project
 
 
-def command_digest(argv: list[str], working_directory: Path) -> str:
-    """Hash the exact executable argument vector and canonical working directory."""
+def command_digest(
+    argv: list[str], working_directory: Path, *, operation: str
+) -> str:
+    """Hash argv, cwd, and package manifest bytes for package-script approvals."""
     if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV_ITEMS:
         raise ValueError("Argumen eksekusi kosong atau melebihi batas.")
     if any(
@@ -64,8 +66,16 @@ def command_digest(argv: list[str], working_directory: Path) -> str:
     cwd = Path(working_directory).resolve(strict=True)
     if not cwd.is_dir():
         raise ValueError("Working directory bukan direktori.")
+    context_sha256 = None
+    if operation == "package_script":
+        manifest = cwd / "package.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise ValueError("package.json harus berupa file reguler tanpa symlink.")
+        if manifest.stat().st_size > 1_048_576:
+            raise ValueError("package.json melebihi batas ukuran persetujuan.")
+        context_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
     payload = json.dumps(
-        {"argv": argv, "cwd": str(cwd)},
+        {"argv": argv, "cwd": str(cwd), "context_sha256": context_sha256},
         ensure_ascii=False,
         separators=(",", ":"),
         sort_keys=True,
@@ -105,7 +115,7 @@ class ApprovalRequest:
             request_id=request_id,
             project_path=str(project),
             operation=operation,
-            command_sha256=command_digest(argv, cwd),
+            command_sha256=command_digest(argv, cwd, operation=operation),
         )
 
     def fingerprint(self) -> str:

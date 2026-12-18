@@ -106,6 +106,24 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
 
 class ExecutorUnixServerTest(unittest.TestCase):
+    def test_binds_linux_abstract_socket_without_filesystem_path(self):
+        root = Path(tempfile.mkdtemp())
+        try:
+            handler = ExecutorRequestHandler(
+                granted_root=root,
+                broker_uid=os.getuid(),
+                authority=HMACGrantAuthority(b"a" * 32, "abstract-instance"),
+            )
+            name = Path(f"@nexbridge-executor-test-{os.getpid()}")
+            server = ExecutorUnixServer(socket_path=name, handler=handler)
+            listener = server.bind()
+            try:
+                self.assertTrue(listener.getsockname().startswith("\\0nexbridge-"))
+            finally:
+                listener.close()
+        finally:
+            root.rmdir()
+
     def test_creates_group_access_socket_for_broker_uid_group(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp) / "shared"

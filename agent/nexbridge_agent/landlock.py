@@ -235,14 +235,16 @@ def _canonical_path(path: Path, *, allow_symlinks: bool, require_directory: bool
     resolved = candidate.resolve(strict=True)
     if not allow_symlinks and resolved != candidate:
         raise PermissionError("Snapshot and workspace paths must not contain symlink components.")
-    try:
+    if require_directory:
         descriptor = _open_directory_chain(resolved)
-    except NotADirectoryError as exc:
-        raise PermissionError("Runtime allowlist entries must be directories.") from exc
+    else:
+        descriptor = os.open(resolved, _PATH | _CLOEXEC | _NOFOLLOW)
     try:
         info = os.fstat(descriptor)
         if require_directory and not stat.S_ISDIR(info.st_mode):
             raise PermissionError("Snapshot, workspace, and runtime paths must be real directories.")
+        if not require_directory and not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            raise PermissionError("Runtime allowlist entries must be regular files or directories.")
         return resolved, descriptor
     except Exception:
         os.close(descriptor)

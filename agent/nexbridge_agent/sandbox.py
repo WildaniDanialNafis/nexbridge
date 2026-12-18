@@ -52,7 +52,8 @@ async def verify_sandbox(project_path: Path) -> None:
         "finally:\n"
         "    a.unlink(missing_ok=True)\n"
         "    b.unlink(missing_ok=True)\n"
-    )\n    argv = build_sandbox_command(
+    )
+    argv = build_sandbox_command(
         [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],
         project,
         cache,

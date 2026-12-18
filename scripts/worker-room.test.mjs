@@ -116,10 +116,10 @@ test.after(() => {
 function relayRequest(path, { role, token, upgrade = true } = {}) {
   const url = new URL(path, "https://relay.example");
   if (role) url.searchParams.set("role", role);
-  if (token) url.searchParams.set("token", token);
-  return new Request(url, {
-    headers: upgrade ? { Upgrade: "websocket" } : {},
-  });
+  const headers = upgrade ? { Upgrade: "websocket" } : {};
+  if (token && role === "agent") headers.Authorization = `Bearer ${token}`;
+  if (token && role === "dashboard") url.searchParams.set("token", token);
+  return new Request(url, { headers });
 }
 
 function relayEnvironment() {
@@ -190,6 +190,7 @@ test("relay routes authenticated connections to the requested device room", asyn
   assert.equal(routed.length, 1);
   assert.equal(routed[0].deviceId, "ubuntu-main");
   assert.equal(new URL(routed[0].url).searchParams.get("role"), "agent");
+  assert.equal(new URL(routed[0].url).searchParams.has("token"), false);
 });
 
 test("relay status endpoint remains available without WebSocket authentication", async () => {

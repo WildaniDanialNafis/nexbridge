@@ -13,6 +13,8 @@ on:
       - security/owner-broker-ipc-core
       - security/isolated-executor-integration
       - security/production-execution-no-go-gate
+      - security/production-no-go-regression
+      - security/package-script-content-binding
   push:
     branches:
       - main

@@ -10,6 +10,7 @@ from pathlib import Path
 from .approval_protocol import Ed25519GrantAuthority
 from .executor_process_control import ExecutorProcessController
 from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
+from .project_snapshot import ProjectSnapshotStore
 from .service_runtime import (
     load_ed25519_public_key,
     load_runtime_config,
@@ -42,16 +43,23 @@ def run(env_file: Path) -> None:
         executor_instance_id=instance_id,
         public_key=public_key,
     )
+    snapshot_store = ProjectSnapshotStore(
+        snapshot_root=project_root.parent / "snapshots",
+        workspace_root=project_root.parent / "workspaces",
+    )
+    snapshot_store.cleanup_orphan_workspaces()
     process_controller = ExecutorProcessController(
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),
         authority=authority,
+        snapshot_store=snapshot_store,
     )
     handler = ExecutorRequestHandler(
         granted_root=project_root,
         broker_uid=config.broker_uid,
         authority=authority,
         process_controller=process_controller,
+        snapshot_store=snapshot_store,
     )
     server = ExecutorUnixServer(
         socket_path=Path(config.executor_socket),

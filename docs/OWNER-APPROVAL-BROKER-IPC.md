@@ -1,6 +1,6 @@
 # Owner Approval Broker and Executor IPC
 
-Status: the Agent now routes its production execution paths through the owner Broker and Executor. Package-script processes use lifecycle RPC; bounded terminal/Bash/Git commands use one-shot RPC. This is a partial migration, not an enabled or production-ready isolation deployment.
+Status: the Agent now routes production execution paths through the owner Broker and Executor. Package-script processes use lifecycle RPC; bounded terminal/Bash/Git commands use one-shot RPC. Runtime entrypoints, persistent Executor grant replay storage, a per-command systemd sandbox, and Agent/Executor systemd unit templates are present in the repository. No services or host permissions have been installed or changed; this is not a production-ready isolation deployment.
 
 ## Implemented components
 
@@ -23,9 +23,9 @@ Status: the Agent now routes its production execution paths through the owner Br
 
 ## Remaining blockers — production NO-GO
 
-1. **Runtime service wiring is incomplete.** Hardened Broker and Executor service entry points still need explicit UIDs, socket paths, project allowlists, and credentials. The current RPC classes are not a deployed service installation.
+1. **Host service provisioning is not complete.** Runtime entrypoints and hardened systemd templates now require explicit Agent/Broker/Executor UIDs, approval group, project root/allowlist, sockets, key path, and replay database. They have not been installed or tested on Ubuntu. No accounts, groups, ACLs, mounts, secrets, or units have been created; owner Broker still requires an interactive terminal.
 2. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager and one-shot commands later reopen project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
-3. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
+3. **No real UID separation evidence.** Unit templates specify separate non-login Agent and Executor identities and an owner-session Broker, but tests still use the current test UID. Actual identities, approval group membership, root-managed key provisioning, project ACLs, and reversible project grant/revoke workflows are not implemented or host-validated.
 4. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.
 5. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
 6. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.

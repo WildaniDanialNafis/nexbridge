@@ -68,14 +68,23 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("project snapshot SHA-256: ", command)
         self.assertEqual(len(command.split("project snapshot SHA-256: ", 1)[1]), 64)
 
-    async def test_remote_git_is_rejected_until_egress_is_bound(self):
-        with self.assertRaises(PermissionError):
-            await self.broker.approve(
-                request_id="broker-remote-git",
-                project_name="sample-app",
-                operation="git_push",
-                argv=["/usr/bin/git", "push", "origin", "main"],
-            )
+    async def test_git_mutations_are_rejected_until_safe_workspace_export_exists(self):
+        operations = (
+            ("git_fetch", ["/usr/bin/git", "fetch", "--prune", "origin"]),
+            ("git_pull", ["/usr/bin/git", "pull", "--ff-only", "origin", "main"]),
+            ("git_push", ["/usr/bin/git", "push", "origin", "main"]),
+            ("git_stage", ["/usr/bin/git", "add", "--all"]),
+            ("git_commit", ["/usr/bin/git", "commit", "-m", "test"]),
+            ("git_checkout", ["/usr/bin/git", "switch", "main"]),
+        )
+        for operation, argv in operations:
+            with self.subTest(operation=operation), self.assertRaises(PermissionError):
+                await self.broker.approve(
+                    request_id=f"broker-{operation}",
+                    project_name="sample-app",
+                    operation=operation,
+                    argv=argv,
+                )
         self.prompt.approve.assert_not_awaited()
 
     async def test_generic_command_prompt_escapes_terminal_control_sequences(self):

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
+from nexbridge_agent.approval_protocol import ApprovalRequest, Ed25519GrantAuthority, HMACGrantAuthority
 from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from nexbridge_agent.unix_ipc import receive_json, send_json
@@ -38,6 +38,23 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_executor_service_wires_production_ed25519_verifier(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        private_key = Ed25519PrivateKey.generate()
+        authority = Ed25519GrantAuthority(
+            executor_instance_id="executor-production-test",
+            public_key=private_key.public_key(),
+        )
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            granted_projects={"demo"},
+            broker_uid=os.getuid(),
+            authority=authority,
+        )
+        self.assertIsNotNone(handler.process_controller)
+        self.assertIs(handler.process_controller.authority, authority)
 
     def test_executor_instance_handshake_requires_broker_peer_and_returns_fresh_id(self):
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)

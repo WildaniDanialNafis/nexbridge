@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import threading
@@ -165,15 +166,24 @@ class SignedApprovalGrant:
 
 
 class HMACGrantAuthority:
-    """Short-lived request-bound grants signed by the broker and consumed by executor.
+    """Short-lived request-bound grants shared only by broker and executor.
 
-    The HMAC key must be provisioned only to the owner broker and isolated
-    executor. It must never be readable by the relay-facing Agent or dashboard.
+    The secret must never be readable by the relay-facing Agent or dashboard.
+    Each executor process must use a fresh, unpredictable instance identifier.
     """
+
+    _MAX_TOKEN_BYTES = 8192
+    _MAX_PAYLOAD_BYTES = 6144
+    _MAX_REPLAY_ENTRIES = 10_000
+
     def __init__(self, secret: bytes, executor_instance_id: str, *, clock=time.time) -> None:
         if not isinstance(secret, bytes) or len(secret) < 32:
             raise ValueError("Kunci grant harus minimal 32 byte.")
-        if not isinstance(executor_instance_id, str) or not executor_instance_id or len(executor_instance_id) > 128:
+        if (
+            not isinstance(executor_instance_id, str)
+            or not executor_instance_id
+            or len(executor_instance_id) > 128
+        ):
             raise ValueError("Identitas instance executor tidak valid.")
         self._secret = secret
         self._instance_id = executor_instance_id
@@ -182,9 +192,17 @@ class HMACGrantAuthority:
         self._lock = threading.Lock()
 
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
-        if not 0 < ttl_seconds <= _MAX_TTL_SECONDS:
+        if not isinstance(request, ApprovalRequest):
+            raise TypeError("Approval request tidak valid.")
+        if (
+            type(ttl_seconds) not in (int, float)
+            or not math.isfinite(ttl_seconds)
+            or not 0 < ttl_seconds <= _MAX_TTL_SECONDS
+        ):
             raise ValueError("Masa berlaku grant harus lebih dari 0 dan maksimal 30 detik.")
         now = self._clock()
+        if not math.isfinite(now):
+            raise RuntimeError("Clock broker tidak valid.")
         claims = {
             "v": 1,
             "instance": self._instance_id,
@@ -198,32 +216,96 @@ class HMACGrantAuthority:
             "issued_at": now,
             "expires_at": now + ttl_seconds,
         }
-        payload = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        payload = json.dumps(
+            claims, separators=(",", ":"), sort_keys=True, allow_nan=False
+        ).encode("utf-8")
         signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
-        token = base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii") + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+        token = (
+            base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
+            + "."
+            + base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+        )
+        if len(token) > self._MAX_TOKEN_BYTES:
+            raise ValueError("Grant melebihi batas ukuran.")
         return SignedApprovalGrant(token)
 
+    @staticmethod
+    def _decode_segment(value: str) -> bytes:
+        if not value or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+            raise ValueError("Segmen grant tidak valid.")
+        padded = value + "=" * (-len(value) % 4)
+        return base64.b64decode(padded, altchars=b"-_", validate=True)
+
+    @staticmethod
+    def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Grant memiliki key JSON duplikat.")
+            result[key] = value
+        return result
+
     def consume(self, grant: SignedApprovalGrant, request: ApprovalRequest) -> bool:
-        if not isinstance(grant, SignedApprovalGrant) or not isinstance(grant.token, str) or len(grant.token) > 8192:
+        if (
+            not isinstance(grant, SignedApprovalGrant)
+            or not isinstance(grant.token, str)
+            or len(grant.token) > self._MAX_TOKEN_BYTES
+            or not isinstance(request, ApprovalRequest)
+        ):
             return False
         try:
-            encoded_payload, encoded_signature = grant.token.split(".", 1)
-            payload = base64.urlsafe_b64decode(encoded_payload + "=" * (-len(encoded_payload) % 4))
-            signature = base64.urlsafe_b64decode(encoded_signature + "=" * (-len(encoded_signature) % 4))
-            claims = json.loads(payload)
-        except (ValueError, TypeError, json.JSONDecodeError):
+            encoded_payload, separator, encoded_signature = grant.token.partition(".")
+            if not separator or "." in encoded_signature:
+                return False
+            payload = self._decode_segment(encoded_payload)
+            signature = self._decode_segment(encoded_signature)
+            if len(payload) > self._MAX_PAYLOAD_BYTES or len(signature) != hashlib.sha256().digest_size:
+                return False
+            claims = json.loads(
+                payload.decode("utf-8"),
+                object_pairs_hook=self._reject_duplicate_keys,
+                parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)),
+            )
+        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
             return False
-        expected = hmac.new(self._secret, payload, hashlib.sha256).digest()
-        if not hmac.compare_digest(signature, expected):
+
+        expected_signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected_signature):
             return False
-        if not isinstance(claims, dict) or claims.get("v") != 1 or claims.get("instance") != self._instance_id:
+        required_claims = {"v", "instance", "nonce", "request", "issued_at", "expires_at"}
+        if (
+            not isinstance(claims, dict)
+            or set(claims) != required_claims
+            or type(claims.get("v")) is not int
+            or claims["v"] != 1
+            or claims.get("instance") != self._instance_id
+        ):
             return False
-        issued_at, expires_at, nonce = claims.get("issued_at"), claims.get("expires_at"), claims.get("nonce")
-        if not isinstance(issued_at, (int, float)) or not isinstance(expires_at, (int, float)) or not isinstance(nonce, str):
+
+        issued_at, expires_at, nonce = (
+            claims.get("issued_at"),
+            claims.get("expires_at"),
+            claims.get("nonce"),
+        )
+        if (
+            type(issued_at) not in (int, float)
+            or type(expires_at) not in (int, float)
+            or not math.isfinite(issued_at)
+            or not math.isfinite(expires_at)
+            or not isinstance(nonce, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", nonce)
+        ):
             return False
         now = self._clock()
-        if issued_at > now or expires_at <= now or expires_at - issued_at > _MAX_TTL_SECONDS or not nonce:
+        if (
+            not math.isfinite(now)
+            or issued_at > now
+            or expires_at <= now
+            or expires_at <= issued_at
+            or expires_at - issued_at > _MAX_TTL_SECONDS
+        ):
             return False
+
         expected_request = {
             "request_id": request.request_id,
             "project_path": request.project_path,
@@ -232,9 +314,12 @@ class HMACGrantAuthority:
         }
         if claims.get("request") != expected_request:
             return False
+
         with self._lock:
-            self._consumed = {key: expiry for key, expiry in self._consumed.items() if expiry > now}
-            if nonce in self._consumed:
+            self._consumed = {
+                key: expiry for key, expiry in self._consumed.items() if expiry > now
+            }
+            if nonce in self._consumed or len(self._consumed) >= self._MAX_REPLAY_ENTRIES:
                 return False
             self._consumed[nonce] = expires_at
         return True

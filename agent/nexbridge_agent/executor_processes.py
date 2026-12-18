@@ -30,6 +30,7 @@ class _ProcessRecord:
     status: str = "running"
     exit_code: int | None = None
     stop_requested: bool = False
+    reader: threading.Thread | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -83,7 +84,8 @@ class ExecutorProcessTable:
             )
             self._records[process_id] = record
             self._trim_history_locked()
-            threading.Thread(target=self._drain, args=(record,), daemon=True, name=f"nexbridge-output-{process_id[:8]}").start()
+            record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True, name=f"nexbridge-output-{process_id[:8]}")
+            record.reader.start()
             threading.Thread(target=self._watch, args=(record,), daemon=True, name=f"nexbridge-watch-{process_id[:8]}").start()
             return self._public(record)
 
@@ -125,6 +127,8 @@ class ExecutorProcessTable:
         except subprocess.TimeoutExpired:
             self._terminate_group(record, signal.SIGKILL)
             exit_code = record.process.wait()
+        if record.reader is not None:
+            record.reader.join(timeout=5)
         with record.lock:
             record.exit_code = exit_code
             record.status = "stopped" if record.stop_requested else ("completed" if exit_code == 0 else "failed")

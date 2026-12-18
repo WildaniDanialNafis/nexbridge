@@ -32,6 +32,20 @@ class MockWebSocketPair {
   }
 }
 
+function createStorage() {
+  const records = new Map();
+  return {
+    records,
+    async put(key, value) { records.set(key, structuredClone(value)); },
+    async list({ prefix = "", limit = 1000 } = {}) {
+      return new Map([...records.entries()].filter(([key]) => key.startsWith(prefix)).slice(0, limit));
+    },
+    async delete(keys) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) records.delete(key);
+    },
+  };
+}
+
 const OriginalResponse = globalThis.Response;
 class MockResponse {
   constructor(body, init = {}) {
@@ -91,7 +105,8 @@ test("dashboard requests are forwarded to the Agent", async () => {
 });
 
 test("DeviceRoom stamps the authenticated Access email over forged dashboard identity fields", async () => {
-  const room = new DeviceRoom({}, {
+  const storage = createStorage();
+  const room = new DeviceRoom({ storage }, {
     REQUIRE_ACCESS_IDENTITY: "true",
     DASHBOARD_COMMAND_LIMITER: { async limit() { return { success: true }; } },
   });
@@ -114,7 +129,8 @@ test("DeviceRoom stamps the authenticated Access email over forged dashboard ide
 test("DeviceRoom rate limits dashboard commands per verified operator", async () => {
   const keys = [];
   let calls = 0;
-  const room = new DeviceRoom({}, {
+  const storage = createStorage();
+  const room = new DeviceRoom({ storage }, {
     REQUIRE_ACCESS_IDENTITY: "true",
     DASHBOARD_COMMAND_LIMITER: {
       async limit({ key }) {
@@ -137,7 +153,8 @@ test("DeviceRoom rate limits dashboard commands per verified operator", async ()
 });
 
 test("Access-required DeviceRoom fails closed when command limiter binding is missing", async () => {
-  const room = new DeviceRoom({}, { REQUIRE_ACCESS_IDENTITY: "true" });
+  const storage = createStorage();
+  const room = new DeviceRoom({ storage }, { REQUIRE_ACCESS_IDENTITY: "true" });
   await connect(room, "agent");
   await connect(room, "dashboard", "owner@example.com");
   const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
@@ -145,6 +162,56 @@ test("Access-required DeviceRoom fails closed when command limiter binding is mi
   await dashboardServer.message({ type: "run_shell_script", request_id: "command-no-limiter", script: "printf blocked" });
   assert.equal(agentServer.decoded().some((item) => item.request_id === "command-no-limiter"), false);
   assert.ok(dashboardServer.decoded().some((item) => item.type === "error" && item.request_id === "command-no-limiter"));
+});
+
+test("Access command requests and host approval outcomes are persisted in Durable Object storage", async () => {
+  const storage = createStorage();
+  const room = new DeviceRoom({ storage }, {
+    REQUIRE_ACCESS_IDENTITY: "true",
+    DASHBOARD_COMMAND_LIMITER: { async limit() { return { success: true }; } },
+  });
+  await connect(room, "agent");
+  await connect(room, "dashboard", "owner@example.com");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  await dashboardServer.message({
+    type: "run_shell_script",
+    request_id: "audit-remote-1",
+    project: "nexbridge",
+    script: "printf safe",
+  });
+  const requested = [...storage.records.values()].find((item) => item.event === "command_requested");
+  assert.equal(requested.request_id, "audit-remote-1");
+  assert.equal(requested.operator_email, "owner@example.com");
+  assert.equal(requested.operation, "run_shell_script");
+  await agentServer.message({
+    type: "audit_event",
+    event: "local_approval_result",
+    request_id: "audit-remote-1",
+    project: "nexbridge",
+    operation: "Bash script",
+    approved: true,
+    command_sha256: "a".repeat(64),
+    operator_email: "owner@example.com",
+  });
+  const approval = [...storage.records.values()].find((item) => item.event === "local_approval_result");
+  assert.equal(approval.approved, true);
+  assert.equal(approval.command_sha256, "a".repeat(64));
+  assert.equal(approval.operator_email, "owner@example.com");
+});
+
+test("Access command requests fail closed when durable remote audit storage is unavailable", async () => {
+  const room = new DeviceRoom({}, {
+    REQUIRE_ACCESS_IDENTITY: "true",
+    DASHBOARD_COMMAND_LIMITER: { async limit() { return { success: true }; } },
+  });
+  await connect(room, "agent");
+  await connect(room, "dashboard", "owner@example.com");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  await dashboardServer.message({ type: "run_shell_script", request_id: "audit-unavailable", script: "printf blocked" });
+  assert.equal(agentServer.decoded().some((item) => item.request_id === "audit-unavailable"), false);
+  assert.ok(dashboardServer.decoded().some((item) => item.type === "error" && /Audit/.test(item.message)));
 });
 
 test("a replacement Agent supersedes a stale socket without rejecting the new one", async () => {

@@ -421,22 +421,28 @@ class ExecutorCommandSandbox:
             raise RuntimeError("systemd-run is required for isolated Executor command execution.")
 
     def cache_for(self, project_path: Path) -> Path:
-        project = Path(project_path).resolve(strict=True)
+        project_input = Path(project_path)
+        if project_input.is_symlink():
+            raise PermissionError("Executor project path must not be a symlink.")
+        project = project_input.resolve(strict=True)
         if self.granted_root is not None and (
             project.parent != self.granted_root or project.name not in self.granted_projects
         ):
             raise PermissionError("Executor sandbox project is outside its explicit grant set.")
         identity = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:24]
         cache = self.cache_root / identity
+        if cache.is_symlink():
+            raise PermissionError("Executor project cache must not be a symlink.")
         cache.mkdir(mode=0o700, exist_ok=True)
         if cache.is_symlink():
             raise PermissionError("Executor project cache must not be a symlink.")
         reject_extended_acl(cache, "Executor project cache")
-        metadata = cache.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
-            raise PermissionError("Executor project cache must be private and Executor-owned.")
-        os.chmod(cache, 0o700)
-        return cache.resolve(strict=True)
+        metadata = cache.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid():
+            raise PermissionError("Executor project cache must be an Executor-owned directory.")
+        if stat.S_IMODE(metadata.st_mode) != 0o700:
+            os.chmod(cache, 0o700)
+        return _safe_absolute_path(cache, "Executor project cache")
 
     def _hidden_paths_for(self, project: Path) -> list[Path]:
         hidden = list(self.inaccessible_paths)

@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from .landlock import LandlockResult, apply_landlock
+from .landlock import LandlockResult, apply_landlock, apply_process_group_seccomp
 
 
 def _absolute_directory(value: str, label: str) -> Path:
@@ -41,6 +41,7 @@ def launch(
         workspace_path=workspace_path,
         runtime_paths=canonical_runtime,
     )
+    apply_process_group_seccomp()
     os.execvpe(argv[0], argv, os.environ.copy())
     raise RuntimeError("execvpe unexpectedly returned.")
 

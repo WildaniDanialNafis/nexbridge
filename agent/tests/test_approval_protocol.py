@@ -54,6 +54,8 @@ class ApprovalProtocolTest(unittest.TestCase):
             HMACGrantAuthority(b"short", "executor")
         with self.assertRaises(ValueError):
             self.signer.issue(self.request, ttl_seconds=31)
+        with self.assertRaises(ValueError):
+            command_digest(["x" * 16000] * 4, self.project)
 
 if __name__ == "__main__":
     unittest.main()

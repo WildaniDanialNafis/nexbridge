@@ -196,7 +196,10 @@ class SystemdTemplateTests(unittest.TestCase):
             self.assertIn("ProtectHome=yes", content)
             self.assertIn("CapabilityBoundingSet=", content)
         self.assertIn("ReadOnlyPaths=/opt/nexbridge /var/lib/nexbridge/projects", agent)
-        self.assertIn("ReadWritePaths=/var/lib/nexbridge/projects", executor)
+        self.assertIn("ReadOnlyPaths=/opt/nexbridge /etc/nexbridge /var/lib/nexbridge/projects", executor)
+        self.assertIn("ReadWritePaths=/var/lib/nexbridge-snapshots /var/lib/nexbridge-workspaces", executor)
+        self.assertIn("PrivateNetwork=yes", executor)
+        self.assertIn("RestrictAddressFamilies=AF_UNIX", executor)
         self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
         self.assertNotIn("SupplementaryGroups=nexbridge-shared", agent)
         self.assertNotIn("RuntimeDirectory=", executor)
@@ -297,11 +300,12 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 if candidate == root:
                     return mode != os.W_OK
                 if candidate == project:
-                    return True
+                    return mode != os.W_OK
                 return mode == os.R_OK
 
             with patch("nexbridge_agent.service_runtime.os.access", side_effect=executor_access) as access:
                 validate_project_access(root, {"alpha"}, role="executor")
+                validate_project_access(root, {"alpha"}, role="broker")
                 self.assertTrue(access.called)
             with patch("nexbridge_agent.service_runtime.os.access", return_value=False):
                 with self.assertRaises(PermissionError):

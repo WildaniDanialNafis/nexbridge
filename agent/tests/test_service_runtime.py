@@ -67,7 +67,7 @@ class RuntimeConfigParsingTests(unittest.TestCase):
         self.assertEqual(config.shared_gid, 1200)
         self.assertEqual(config.allowed_projects, frozenset({"alpha", "beta"}))
         spaced = dict(values)
-        spaced["NEXBRIDGE_ALLOWED_PROJECTS"] = "alpha,project with spaces"
+        spaced["NEXBRIDGE_ALLOWED_PROJECTS"] = "alpha, project with spaces"
         self.assertEqual(
             parse_runtime_values(spaced).allowed_projects,
             frozenset({"alpha", "project with spaces"}),

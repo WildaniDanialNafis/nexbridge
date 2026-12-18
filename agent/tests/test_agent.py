@@ -266,7 +266,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
                 return {"ok": True, "processes": [{
                     "process_id": "executor-process-identifier-5678",
                     "project": "sample-app", "pid": 4321, "status": "running",
-                    "exit_code": None,
+                    "script": "dev", "package_manager": "npm", "exit_code": None,
                 }]}
             if kwargs["action"] == "read":
                 return {"ok": True, "status": "completed", "exit_code": 0, "lines": []}
@@ -276,6 +276,8 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         with patch("nexbridge_agent.agent.request_process_rpc", side_effect=broker_rpc) as request:
             await manager.handle(json.dumps({"type": "list_processes", "request_id": "isolated-list-1"}))
             record = manager.remote_processes["executor-process-identifier-5678"]
+            self.assertEqual(record.script, "dev")
+            self.assertEqual(record.package_manager, "npm")
             await asyncio.wait_for(record.poller, timeout=2)
             self.assertTrue(any(item["type"] == "processes_list" for item in websocket.messages))
             self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read"])

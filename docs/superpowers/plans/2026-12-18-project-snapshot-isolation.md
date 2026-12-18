@@ -29,6 +29,7 @@
 - Implement descriptor-relative traversal using open directory descriptors, O_NOFOLLOW, O_DIRECTORY, and fstat.
 - Do not follow untrusted symlinks while traversing.
 - Copy regular-file bytes into an Executor-owned temporary snapshot; do not preserve source hardlinks.
+- Before any untrusted command starts, publish the verified snapshot under a trusted snapshot-owner UID distinct from the execution UID, with read/traverse-only DAC permissions, or expose it through a genuinely read-only mount. Landlock does not restrict chmod/chown/utime and cannot make a same-UID snapshot fully immutable.
 - Normalize modes and reject special files.
 - Revalidate file and directory state before/after reads.
 - Compute a versioned SHA-256 digest over canonical paths, types, normalized modes, sizes, symlink targets, and copied bytes.
@@ -41,6 +42,7 @@
 - Add a dedicated launcher module that queries Landlock ABI using the kernel version query flag.
 - Require ABI v3 or later; reject unsupported systems without fallback.
 - Create minimal path-beneath rules for read-only snapshot, writable workspace, and exact runtime dependencies.
+- Run untrusted commands under a dedicated per-project execution UID distinct from the snapshot owner; do not assume Landlock alone prevents snapshot metadata changes.
 - Include REFER and TRUNCATE in handled rights; do not grant REFER on the snapshot.
 - Set no_new_privs, restrict the launcher thread, close setup descriptors, and exec argv directly.
 - Do not use subprocess preexec_fn.
@@ -81,6 +83,7 @@
 ## Task 7 — Tighten systemd filesystem boundaries
 
 - Change Executor service source project root to ReadOnlyPaths.
+- Provision the trusted snapshot owner and per-project execution identities/ACLs using a separate reviewed root provisioning workflow; do not grant CAP_SYS_ADMIN or CAP_LINUX_IMMUTABLE to Executor.
 - Add only snapshot/workspace roots to ReadWritePaths.
 - Remove broad writable cache paths if they are not per-run/per-project.
 - Keep ProtectSystem=strict, ProtectHome, PrivateTmp, PrivateDevices, ProtectProc, ProcSubset, NoNewPrivileges, ProtectControlGroups, and empty capability sets.

@@ -6,7 +6,6 @@ import time
 import unittest
 from pathlib import Path
 
-from nexbridge_agent.approval_broker import OwnerApprovalBroker
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
 from nexbridge_agent.broker_service import OwnerBrokerServer, request_process_rpc
 from nexbridge_agent.executor_process_control import ExecutorProcessController
@@ -127,7 +126,6 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                 self.assertEqual([item["process_id"] for item in listed["processes"]], [process_id])
                 self.assertEqual(len(prompt.calls), 1, "read/list must not trigger owner approval")
 
-                stop_argv = ["nexbridge-process-stop", process_id]
                 stopped = asyncio.run(request_process_rpc(
                     socket_name=broker_name,
                     broker_uid=os.getuid(),

@@ -830,6 +830,8 @@ class ProcessManager:
         if mutating and not approved:
             raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
         executable = Path(argv[0]).name
+        if self.execution_mode == "production" and executable == "git" and mutating:
+            raise ValueError("Git mutation production harus melalui Git Manager agar target dan argv divalidasi oleh Broker.")
         is_package_script = executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) == 3 and argv[1] == "run"
         if is_package_script:
             package = read_package(path)

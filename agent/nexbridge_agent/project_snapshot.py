@@ -123,6 +123,8 @@ def _walk_directory(
     relative: bytes,
     depth: int,
     state: _WalkState,
+    expected_owner_uid: int | None,
+    require_single_link: bool,
 ) -> None:
     if depth > state.limits.max_depth:
         raise ValueError("Project snapshot exceeds the maximum directory depth.")
@@ -130,6 +132,8 @@ def _walk_directory(
     before_info = os.fstat(source_fd)
     if not stat.S_ISDIR(before_info.st_mode):
         raise PermissionError("Project tree contains a non-directory traversal target.")
+    if expected_owner_uid is not None and before_info.st_uid != expected_owner_uid:
+        raise PermissionError("Snapshot directory ownership does not match the Executor UID.")
     before_names = sorted(os.listdir(source_fd), key=os.fsencode)
     directory_mode = stat.S_IMODE(before_info.st_mode) & 0o777
     _record_header(state, _DIRECTORY, relative, directory_mode, 0)
@@ -147,6 +151,8 @@ def _walk_directory(
             raise ValueError("Project snapshot exceeds the configured entry-count limit.")
 
         before = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
+        if expected_owner_uid is not None and before.st_uid != expected_owner_uid:
+            raise PermissionError("Snapshot entry ownership does not match the Executor UID.")
         if stat.S_ISLNK(before.st_mode):
             raise PermissionError("Project snapshot refuses symbolic links; replace them with regular files or directories.")
         child_mode = stat.S_IMODE(before.st_mode) & 0o777
@@ -175,6 +181,8 @@ def _walk_directory(
                     relative=child_relative,
                     depth=depth + 1,
                     state=state,
+                    expected_owner_uid=expected_owner_uid,
+                    require_single_link=require_single_link,
                 )
                 after = os.fstat(child_source_fd)
                 if _metadata_signature(after) != _metadata_signature(opened):
@@ -190,6 +198,8 @@ def _walk_directory(
 
         if not stat.S_ISREG(before.st_mode):
             raise PermissionError("Project snapshot refuses sockets, FIFOs, devices, and other special files.")
+        if require_single_link and before.st_nlink != 1:
+            raise PermissionError("Published snapshot files must not have hardlink aliases.")
         if before.st_size < 0 or before.st_size > state.limits.max_file_bytes:
             raise ValueError("Project file exceeds the configured per-file snapshot limit.")
         if state.total_bytes + before.st_size > state.limits.max_total_bytes:
@@ -204,8 +214,13 @@ def _walk_directory(
         destination_file_fd: int | None = None
         try:
             path_info = os.fstat(path_file_fd)
-            if not stat.S_ISREG(path_info.st_mode) or _metadata_signature(path_info) != _metadata_signature(before):
-                raise PermissionError("Project file changed or became a special file while the snapshot was opening it.")
+            if (
+                not stat.S_ISREG(path_info.st_mode)
+                or _metadata_signature(path_info) != _metadata_signature(before)
+                or (expected_owner_uid is not None and path_info.st_uid != expected_owner_uid)
+                or (require_single_link and path_info.st_nlink != 1)
+            ):
+                raise PermissionError("Project file changed, has unsafe ownership, or became a special file while the snapshot was opening it.")
             source_file_fd = os.open(
                 f"/proc/self/fd/{path_file_fd}",
                 os.O_RDONLY | _CLOEXEC | _NONBLOCK,
@@ -262,12 +277,23 @@ def _walk_project(
     source_fd: int,
     destination_fd: int | None,
     limits: SnapshotLimits,
+    *,
+    expected_owner_uid: int | None = None,
+    require_single_link: bool = False,
 ) -> SnapshotResult:
     digest = hashlib.sha256()
     digest.update(_SNAPSHOT_DOMAIN)
     state = _WalkState(digest=digest, limits=limits)
     root_info = os.fstat(source_fd)
-    _walk_directory(source_fd, destination_fd, relative=b"", depth=0, state=state)
+    _walk_directory(
+        source_fd,
+        destination_fd,
+        relative=b"",
+        depth=0,
+        state=state,
+        expected_owner_uid=expected_owner_uid,
+        require_single_link=require_single_link,
+    )
     if destination_fd is not None:
         os.fchmod(destination_fd, stat.S_IMODE(root_info.st_mode) & 0o777)
         os.fsync(destination_fd)
@@ -279,10 +305,22 @@ def _walk_project(
     )
 
 
-def compute_project_digest(project_root: Path, *, limits: SnapshotLimits = SnapshotLimits()) -> SnapshotResult:
+def compute_project_digest(
+    project_root: Path,
+    *,
+    limits: SnapshotLimits = SnapshotLimits(),
+    expected_owner_uid: int | None = None,
+    require_single_link: bool = False,
+) -> SnapshotResult:
     source_fd = _open_directory_chain(Path(project_root))
     try:
-        return _walk_project(source_fd, None, limits)
+        return _walk_project(
+            source_fd,
+            None,
+            limits,
+            expected_owner_uid=expected_owner_uid,
+            require_single_link=require_single_link,
+        )
     finally:
         os.close(source_fd)
 
@@ -357,7 +395,12 @@ def copy_project_snapshot(
             if not stat.S_ISDIR(existing.st_mode) or existing.st_uid != os.geteuid():
                 raise PermissionError("Existing content-addressed snapshot has unsafe ownership or type.")
             existing_path = Path(snapshot_store) / destination_name
-            verified = compute_project_digest(existing_path, limits=limits)
+            verified = compute_project_digest(
+                existing_path,
+                limits=limits,
+                expected_owner_uid=os.geteuid(),
+                require_single_link=True,
+            )
             if verified.sha256 != result.sha256:
                 raise PermissionError("Existing content-addressed snapshot failed digest verification.")
             _remove_tree_at(store_fd, temporary_name)

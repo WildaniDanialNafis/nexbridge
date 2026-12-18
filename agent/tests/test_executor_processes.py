@@ -11,20 +11,63 @@ from nexbridge_agent.executor_processes import ExecutorProcessTable
 class ExecutorProcessTableTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.project = Path(self.temp.name).resolve()
+        self.root = Path(self.temp.name).resolve()
+        self.project = self.root / "project"
+        self.project.mkdir()
         (self.project / "package.json").write_text("{}")
+        self.snapshot = self.root / "snapshot"
+        self.snapshot.mkdir(mode=0o700)
+        self.runtime_paths = [
+            path.resolve(strict=True)
+            for path in (
+                Path("/usr"),
+                Path("/lib"),
+                Path("/lib64"),
+                Path("/etc"),
+                Path(sys.prefix),
+                Path(sys.base_prefix),
+                Path(sys.executable).resolve(strict=True).parent,
+            )
+            if path.exists()
+        ]
+        self.launcher_cwd = Path(__file__).resolve().parent.parent
+        self.workspace_counter = 0
         self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
-        self.environment = {"PATH": os.defpath, "HOME": str(self.project), "LANG": "C.UTF-8"}
 
     def tearDown(self):
         self.table.shutdown()
         self.temp.cleanup()
 
     def start(self, code):
+        self.workspace_counter += 1
+        workspace = self.root / f"workspace-{self.workspace_counter}"
+        workspace.mkdir(mode=0o700)
+        environment = {
+            "PATH": os.defpath,
+            "HOME": str(workspace),
+            "TMPDIR": str(workspace),
+            "LANG": "C.UTF-8",
+        }
+        launcher_argv = [
+            sys.executable,
+            "-m",
+            "nexbridge_agent.landlock_launcher",
+            "--snapshot",
+            str(self.snapshot),
+            "--workspace",
+            str(workspace),
+        ]
+        for runtime_path in self.runtime_paths:
+            launcher_argv.extend(["--runtime", str(runtime_path)])
+        launcher_argv.extend(["--", sys.executable, "-c", code])
         return self.table.start(
             project=self.project,
             argv=[sys.executable, "-c", code],
-            environment=self.environment,
+            environment=environment,
+            working_directory=workspace,
+            launcher_argv=launcher_argv,
+            launcher_cwd=self.launcher_cwd,
+            cleanup_path=workspace,
         )
 
     def test_starts_and_captures_bounded_sequence_output(self):
@@ -40,7 +83,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
 
     def test_process_is_bound_to_its_project(self):
         started = self.start("import time; time.sleep(5)")
-        other = Path(self.temp.name) / "other"
+        other = self.root / "other"
         other.mkdir()
         with self.assertRaises(PermissionError):
             self.table.read(process_id=started["process_id"], project=other)

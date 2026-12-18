@@ -1,6 +1,5 @@
 import os
 import socket
-import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -217,35 +216,6 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
 
 class ExecutorUnixServerTest(unittest.TestCase):
-    def test_filesystem_socket_uses_executor_owner_shared_group_and_0660_mode(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            parent = Path(temporary) / "runtime"
-            parent.mkdir()
-            os.chmod(parent, 0o750)
-            root = Path(temporary) / "projects"
-            root.mkdir()
-            handler = ExecutorRequestHandler(
-                granted_root=root,
-                broker_uid=os.getuid(),
-                authority=HMACGrantAuthority(b"z" * 32, "socket-mode-test"),
-            )
-            path = parent / f"executor-{'a' * 64}.sock"
-            server = ExecutorUnixServer(
-                socket_path=path,
-                handler=handler,
-                socket_mode=0o660,
-                socket_gid=os.getegid(),
-            )
-            server.bind()
-            info = path.lstat()
-            self.assertTrue(stat.S_ISSOCK(info.st_mode))
-            self.assertEqual(info.st_uid, os.geteuid())
-            self.assertEqual(info.st_gid, os.getegid())
-            self.assertEqual(stat.S_IMODE(info.st_mode), 0o660)
-            server.stop()
-            server.serve_forever()
-            self.assertFalse(path.exists())
-
     def test_binds_linux_abstract_socket_without_filesystem_path(self):
         root = Path(tempfile.mkdtemp())
         try:

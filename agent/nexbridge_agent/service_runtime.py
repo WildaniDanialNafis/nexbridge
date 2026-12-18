@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,7 @@ _RUNTIME_KEYS = frozenset({
     "NEXBRIDGE_PROJECT_ROOT",
     "NEXBRIDGE_ALLOWED_PROJECTS",
     "NEXBRIDGE_GRANT_KEY_FILE",
-    "NEXBRIDGE_EXECUTOR_INSTANCE_ID",
+    "NEXBRIDGE_EXECUTOR_INSTANCE_FILE",
     "NEXBRIDGE_EXECUTOR_SOCKET",
     "NEXBRIDGE_BROKER_SOCKET",
 })
@@ -35,7 +36,7 @@ class RuntimeConfig:
     project_root: Path
     allowed_projects: frozenset[str]
     grant_key_file: Path
-    executor_instance_id: str
+    executor_instance_file: Path
     executor_socket: Path
     broker_socket: str
 
@@ -100,6 +101,8 @@ def _read_open_file(
     expected_gid: int | None,
     min_size: int,
     max_size: int,
+    expected_owner_uid: int = 0,
+    expected_mode: int = 0o640,
 ) -> tuple[bytes, object]:
     path = Path(path)
     _reject_symlink_components(path)
@@ -110,8 +113,8 @@ def _read_open_file(
         validate_protected_file_metadata(
             info,
             expected_gid=info.st_gid,
-            expected_owner_uid=0,
-            expected_mode=0o640,
+            expected_owner_uid=expected_owner_uid,
+            expected_mode=expected_mode,
             min_size=min_size,
             max_size=max_size,
         )
@@ -172,9 +175,14 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
-    instance_id = values["NEXBRIDGE_EXECUTOR_INSTANCE_ID"]
-    if not _INSTANCE_ID.fullmatch(instance_id):
-        raise ValueError("Executor instance ID must be a fresh 32-128 character hexadecimal identifier.")
+    instance_file = Path(values["NEXBRIDGE_EXECUTOR_INSTANCE_FILE"])
+    if (
+        not instance_file.is_absolute()
+        or not str(instance_file).startswith("/run/nexbridge/")
+        or ".." in instance_file.parts
+        or instance_file == Path("/run/nexbridge")
+    ):
+        raise ValueError("Executor instance file must be a file below /run/nexbridge.")
 
     raw_projects = values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")
     if not raw_projects or any(not item for item in raw_projects):
@@ -232,6 +240,88 @@ def load_grant_key(path: Path, *, expected_gid: int) -> bytes:
         max_size=4096,
     )
     return content
+
+
+def load_executor_instance_id(
+    path: Path,
+    *,
+    expected_gid: int,
+    expected_owner_uid: int,
+) -> str:
+    content, _info = _read_open_file(
+        Path(path),
+        expected_gid=expected_gid,
+        min_size=64,
+        max_size=64,
+        expected_owner_uid=expected_owner_uid,
+        expected_mode=0o640,
+    )
+    try:
+        instance_id = content.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise PermissionError("Executor instance identifier must be ASCII hexadecimal.") from exc
+    if not _INSTANCE_ID.fullmatch(instance_id) or len(instance_id) != 64:
+        raise PermissionError("Executor instance identifier must be exactly 64 hexadecimal characters.")
+    return instance_id
+
+
+def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int) -> None:
+    target = Path(path)
+    if (
+        not target.is_absolute()
+        or target.parent != Path("/run/nexbridge")
+        or target.name != "executor.instance"
+        or not isinstance(instance_id, str)
+        or not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id)
+        or type(shared_gid) is not int
+        or shared_gid <= 0
+    ):
+        raise ValueError("Executor instance file configuration is invalid.")
+    parent_info = target.parent.lstat()
+    if (
+        not stat.S_ISDIR(parent_info.st_mode)
+        or target.parent.is_symlink()
+        or parent_info.st_uid != os.geteuid()
+        or parent_info.st_gid != shared_gid
+        or stat.S_IMODE(parent_info.st_mode) != 0o750
+    ):
+        raise PermissionError("Executor runtime directory must be owned by Executor, group-shared, and mode 0750.")
+
+    temporary = target.parent / f".{target.name}.{secrets.token_hex(12)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        os.fchown(descriptor, os.geteuid(), shared_gid)
+        os.fchmod(descriptor, 0o640)
+        payload = instance_id.encode("ascii")
+        view = memoryview(payload)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("Could not write Executor instance identifier.")
+            view = view[written:]
+        os.fsync(descriptor)
+    except Exception:
+        os.close(descriptor)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    else:
+        os.close(descriptor)
+    try:
+        os.replace(temporary, target)
+        directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def validate_service_identity(

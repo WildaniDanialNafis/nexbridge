@@ -25,7 +25,7 @@ The policy does not grant device ioctl or external Unix-socket resolution. It do
 - Ancestor directories required to reach the exact snapshot, workspace, and runtime directories receive only `READ_DIR` traversal permission. This allows directory names to be listed in those ancestor hierarchies, but does not grant file-content reads. Consequently, **directory metadata can be visible outside the selected project**. This is not per-project metadata confidentiality.
 - All other handled filesystem rights are denied.
 
-Snapshot and workspace paths must be separate, non-overlapping, real directories owned by the current Executor UID. Runtime allowlist entries must be explicit real directories and cannot overlap either path. Symlinks are resolved only for trusted runtime allowlist entries.
+Snapshot and workspace paths must be separate, non-overlapping, real directories owned by the current Executor UID. Runtime directory entries must be explicit real directories; runtime file entries must resolve to regular files. Neither kind may overlap the snapshot or workspace. Symlinks are resolved only for trusted runtime allowlist entries.
 
 ## Metadata limitation: not a fully immutable snapshot
 
@@ -55,8 +55,7 @@ The snapshot digest is currently returned as process metadata, but the signed ow
 
 - No per-project execution UID or trusted snapshot-owner UID/read-only mount; the Executor and its child currently share one UID.
 - No full snapshot digest binding in the signed owner grant.
-- No per-project UID, trusted snapshot-owner UID, read-only mount, or metadata isolation.
 - No network isolation, credential isolation, or remote Git destination binding.
-- No workspace cleanup/quota policy or writeback/export behavior.
+- No workspace storage quota or package-process writeback/export policy.
 
 Production remains **NO-GO** until snapshot digests are bound into owner grants, per-project execution/snapshot identities or a read-only mount are provisioned, workspace quotas and writeback semantics are defined, network/credential isolation is addressed, and adversarial Ubuntu multi-UID tests pass.

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
     ExecutorCommandSandbox,
@@ -12,6 +14,7 @@ from nexbridge_agent.service_runtime import (
     load_grant_key,
     parse_project_names,
     parse_uid,
+    reject_extended_acl,
     require_distinct_service_uids,
     validate_agent_project_root,
     validate_project_root,
@@ -31,6 +34,21 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
         for value in ("", "alpha,,beta", "alpha,alpha", "../secret", "alpha/beta", "alpha\\\\beta", "."):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_project_names(value)
+
+    def test_protected_service_paths_reject_extended_posix_acls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            with patch(
+                "nexbridge_agent.service_runtime.os.getxattr",
+                side_effect=OSError(errno.ENODATA, "no ACL"),
+            ):
+                reject_extended_acl(path, "test path")
+            with patch(
+                "nexbridge_agent.service_runtime.os.getxattr",
+                return_value=b"unexpected-acl",
+            ):
+                with self.assertRaises(PermissionError):
+                    reject_extended_acl(path, "test path")
 
     def test_service_uids_must_be_distinct_and_non_root(self):
         require_distinct_service_uids(agent_uid=1001, broker_uid=1000, executor_uid=1002)

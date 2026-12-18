@@ -532,14 +532,18 @@ class ProcessManager:
         result = await self._request_remote_process(action="start", project=project,
             request_id=request_id, argv=argv, operator_email=operator_email)
         process_id = result.get("process_id")
-        if not isinstance(process_id, str) or not process_id:
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", process_id):
             raise RuntimeError("Isolated Executor returned an invalid process ID.")
+        status = result.get("status", "running")
+        if not isinstance(status, str) or status not in {"running", "stopping", "completed", "failed", "stopped"}:
+            raise RuntimeError("Isolated Executor returned an invalid process status.")
+        exit_code = result.get("exit_code")
         path = project_directory(self.root, project)
         record = RemoteManagedProcess(process_id=process_id, project=project, script=script,
             package_manager=manager, command=f"{manager} run {script}", kind="script",
             argv=argv, cwd=str(path), pid=result.get("pid") if type(result.get("pid")) is int else None,
             started_at=datetime.now(timezone.utc).isoformat(),
-            status=result.get("status", "running"), exit_code=result.get("exit_code"),
+            status=status, exit_code=exit_code if type(exit_code) is int else None,
             operator_email=operator_email)
         self.remote_processes[process_id] = record
         self._trim_remote_history()

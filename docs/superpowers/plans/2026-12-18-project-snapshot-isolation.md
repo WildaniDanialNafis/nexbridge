@@ -1,6 +1,6 @@
 # Per-project Snapshot Isolation — Implementation Plan
 
-**Status:** Draft; do not implement the workspace/writeback semantics without confirming the documented default  
+**Status:** Implementation delivered on draft PR #26; CI and real Ubuntu multi-UID host validation remain pending  
 **Parent:** PR #22  
 **Design:** docs/superpowers/specs/2026-12-18-project-snapshot-isolation-design.md
 
@@ -13,9 +13,9 @@
 - Snapshot mismatch, unsupported Landlock ABI, or any setup failure is fail-closed.
 - Source project paths are read-only to Executor at the systemd layer.
 - Do not add CAP_SYS_ADMIN, CAP_SYS_PTRACE, a setuid helper, or a privileged mount helper.
-- The default workspace behavior is per-execution writable copy with no automatic writeback to source. If this is not acceptable product behavior, stop before integration and design a persistent canonical workspace/import-sync model instead.
+- Approved product behavior: per-execution writable copy with no automatic writeback to source. Workspace export/apply is a separate future owner-approved feature.
 
-## Task 1 — Snapshot contract and failing tests
+## Task 1 — Snapshot contract and tests — IMPLEMENTED
 
 - Add a versioned snapshot digest type and canonical manifest format.
 - Define limits for total bytes, file count, per-file bytes, path length, and depth.
@@ -24,7 +24,7 @@
 - Add race tests for file replacement, content mutation during read, directory entry addition/removal, and partial publication.
 - Add tests proving the final digest is computed from the exact bytes copied into the snapshot.
 
-## Task 2 — Safe snapshot scanner and publisher
+## Task 2 — Safe snapshot scanner and publisher — IMPLEMENTED
 
 - Implement descriptor-relative traversal using open directory descriptors, O_NOFOLLOW, O_DIRECTORY, and fstat.
 - Do not follow untrusted symlinks while traversing.
@@ -36,18 +36,18 @@
 - Publish under a content-addressed path; never expose partial snapshots.
 - Add bounded cleanup and disk quota/retention controls.
 
-## Task 3 — Landlock launcher
+## Task 3 — Landlock launcher — IMPLEMENTED
 
 - Add a dedicated launcher module that queries Landlock ABI using the kernel version query flag.
-- Require ABI v3 or later; reject unsupported systems without fallback.
+- Require ABI v6 or later; reject unsupported systems without fallback.
 - Create minimal path-beneath rules for read-only snapshot, writable workspace, and exact runtime dependencies.
 - Include REFER and TRUNCATE in handled rights; do not grant REFER on the snapshot.
-- Set no_new_privs, restrict the launcher thread, close setup descriptors, and exec argv directly.
+- Set no_new_privs, restrict the launcher, close setup descriptors, install inherited seccomp restrictions, and exec argv directly.
 - Do not use subprocess preexec_fn.
 - Add tests for ABI negotiation, syscall failures, rights masks, path rule construction, and child inheritance.
 - Add Linux integration tests that prove sibling project content cannot be read/written and the snapshot cannot be modified.
 
-## Task 4 — Bind snapshot identity to owner approval
+## Task 4 — Bind snapshot identity to owner approval — IMPLEMENTED
 
 - Extend ApprovalRequest, signed grant claims, and canonical request serialization with a versioned snapshot SHA-256.
 - Broker computes the digest from the selected project before the owner prompt.
@@ -58,7 +58,7 @@
 - Keep stop/read/list operations bound to the existing process record; they do not need a new project snapshot.
 - Add tests for digest tampering, stale content, source mutation between approval and copy, replay, restart, and old grant rejection.
 
-## Task 5 — Integrate managed package processes
+## Task 5 — Integrate managed package processes — IMPLEMENTED
 
 - Update ExecutorProcessController.start/restart to create verified snapshots and workspaces.
 - Launch only through the Landlock launcher.
@@ -68,7 +68,7 @@
 - Preserve output polling, cursor bounds, replay protection, and process-group shutdown.
 - Add tests for process start/read/stop/restart, snapshot mismatch, workspace isolation, cleanup, and crash recovery.
 
-## Task 6 — Integrate one-shot execution
+## Task 6 — Integrate one-shot execution — IMPLEMENTED
 
 - Replace direct user-command subprocess execution in ExecutorRequestHandler with the same snapshot/workspace/launcher API.
 - Cover command_console, bash_script, and every git_* operation.
@@ -78,16 +78,16 @@
 - Add static tests that reject any direct user-controlled Popen/run outside the launcher.
 - Add end-to-end adversarial payload tests through every operation type.
 
-## Task 7 — Tighten systemd filesystem boundaries
+## Task 7 — Tighten systemd filesystem boundaries — IMPLEMENTED
 
 - Change Executor service source project root to ReadOnlyPaths.
 - Add only snapshot/workspace roots to ReadWritePaths.
 - Remove broad writable cache paths if they are not per-run/per-project.
-- Keep ProtectSystem=strict, ProtectHome, PrivateTmp, PrivateDevices, ProtectProc, ProcSubset, NoNewPrivileges, ProtectControlGroups, and empty capability sets.
+- Keep ProtectSystem=strict, ProtectHome, PrivateTmp, PrivateDevices, ProtectProc, ProcSubset, NoNewPrivileges, ProtectControlGroups, empty capability sets, PrivateNetwork, AF_UNIX-only, and RestrictNamespaces.
 - Ensure snapshot/workspace roots are on the same filesystem if atomic rename is required.
 - Document required Ubuntu kernel Landlock ABI and fail-closed startup behavior.
 
-## Task 8 — Ubuntu adversarial verification
+## Task 8 — Ubuntu adversarial verification — BLOCKED / NOT RUN
 
 - Build an isolated multi-UID Ubuntu test fixture with Agent, Broker, Executor, and two project trees.
 - Verify each project execution can read/write only its workspace and cannot read sibling project contents.
@@ -98,10 +98,10 @@
 - Inspect real systemd cgroups and filesystem mounts.
 - Record exact Ubuntu release, kernel, Landlock ABI, test commands, and results.
 
-## Task 9 — Documentation and evidence
+## Task 9 — Documentation and evidence — PARTIALLY IMPLEMENTED
 
 - Document workspace behavior and the fact that source files are not automatically changed.
-- Document how users can inspect/export workspace results; do not claim export exists until implemented.
+- Document that workspace changes are ephemeral and no export/apply feature exists yet.
 - Update SECURITY.md, OWNER-APPROVAL-BROKER-IPC.md, MULAI_DI_UBUNTU.md, and the release evidence matrix.
 - Attach CI and Ubuntu host evidence to the PR and Linear WIL-9.
 - Keep production NO-GO until independent security review and all other blockers are complete.

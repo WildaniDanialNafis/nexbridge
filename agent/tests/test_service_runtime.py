@@ -58,7 +58,7 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
             "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE": "/etc/nexbridge/grant-private.key",
             "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE": "/etc/nexbridge/grant-public.key",
-            "NEXBRIDGE_EXECUTOR_SOCKET": "@nexbridge-executor-broker",
+            "NEXBRIDGE_EXECUTOR_SOCKET": "/run/nexbridge/executor.sock",
             "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
         }
         config = parse_runtime_values(values)
@@ -81,7 +81,9 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             ("NEXBRIDGE_SHARED_GID", "0"),
             ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
             ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
+            ("NEXBRIDGE_EXECUTOR_SOCKET", "/tmp/executor.sock"),
             ("NEXBRIDGE_EXECUTOR_SOCKET", "@nexbridge-agent-broker"),
+            ("NEXBRIDGE_EXECUTOR_SOCKET", "/run/nexbridge/other.sock"),
             ("NEXBRIDGE_BROKER_SOCKET", "/tmp/broker.sock"),
         ):
             changed = dict(values)

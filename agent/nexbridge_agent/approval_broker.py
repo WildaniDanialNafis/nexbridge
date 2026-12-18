@@ -62,13 +62,14 @@ def _package_script_prompt(
     if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
         raise ValueError("package.json melebihi batas ukuran persetujuan.")
 
-    before_digest = command_digest(argv, project, operation="package_script")
     manifest_bytes = manifest.read_bytes()
-    after_digest = command_digest(argv, project, operation="package_script")
-    if (
-        not hmac.compare_digest(before_digest, request.command_sha256)
-        or not hmac.compare_digest(after_digest, request.command_sha256)
-    ):
+    exact_digest = command_digest(
+        argv,
+        project,
+        operation="package_script",
+        _package_manifest_bytes=manifest_bytes,
+    )
+    if not hmac.compare_digest(exact_digest, request.command_sha256):
         raise PermissionError("package.json berubah saat menyiapkan persetujuan owner.")
 
     try:

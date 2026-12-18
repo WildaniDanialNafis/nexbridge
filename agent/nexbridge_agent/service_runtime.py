@@ -5,7 +5,6 @@ import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Iterable
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,80}$")
@@ -155,8 +154,12 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
     executor_socket = Path(values["NEXBRIDGE_EXECUTOR_SOCKET"])
     if not project_root.is_absolute() or ".." in project_root.parts or project_root == Path("/"):
         raise ValueError("Project root must be an explicit absolute non-root path.")
-    if not key_file.is_absolute() or not str(key_file).startswith("/etc/nexbridge/"):
-        raise ValueError("Grant key must be stored under /etc/nexbridge.")
+    if (
+        not key_file.is_absolute()
+        or not str(key_file).startswith("/etc/nexbridge/")
+        or ".." in key_file.parts
+    ):
+        raise ValueError("Grant key must be stored under /etc/nexbridge without traversal.")
     if (
         not executor_socket.is_absolute()
         or not str(executor_socket).startswith("/run/nexbridge/")
@@ -298,6 +301,22 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
         if role != "executor" and (writable or manifest_writable):
             raise PermissionError("Agent and Broker must have read-only project and package manifest access.")
     return resolved_root
+
+
+def require_systemd_unit(unit_name: str, *, cgroup_file: Path = Path("/proc/self/cgroup")) -> None:
+    if not isinstance(unit_name, str) or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,128}\\.service", unit_name):
+        raise ValueError("Expected systemd service unit name is invalid.")
+    try:
+        lines = Path(cgroup_file).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PermissionError("Production runtime must be launched by its dedicated systemd unit.") from exc
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        if unit_name in Path(parts[2]).parts:
+            return
+    raise PermissionError(f"Process is not running inside {unit_name}.")
 
 
 def require_controlling_tty() -> None:

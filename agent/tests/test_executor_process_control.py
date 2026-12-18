@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -22,24 +23,24 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.bin.mkdir()
         self.npm = self.bin / "npm"
         self.npm.write_text(
-            "#!/usr/bin/python3\\n"
-            "import os, sys, time\\n"
-            "from pathlib import Path\\n"
-            "source = Path(" + repr(str(self.source_secret)) + ")\\n"
-            "try:\\n"
-            " source.read_text(encoding='utf-8')\\n"
-            " print('source-readable', flush=True)\\n"
-            "except PermissionError:\\n"
-            " print('source-denied', flush=True)\\n"
-            "snapshot = Path(os.environ['NEXBRIDGE_SNAPSHOT_PATH'])\\n"
-            "try:\\n"
-            " (snapshot / 'package.json').write_text('tampered', encoding='utf-8')\\n"
-            " print('snapshot-writable', flush=True)\\n"
-            "except PermissionError:\\n"
-            " print('snapshot-write-denied', flush=True)\\n"
-            "Path('workspace-output.txt').write_text('workspace-ok', encoding='utf-8')\\n"
-            "print('workspace-write-ok', flush=True)\\n"
-            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
+            "#!/usr/bin/python3\n"
+            "import os, sys, time\n"
+            "from pathlib import Path\n"
+            "source = Path(" + repr(str(self.source_secret)) + ")\n"
+            "try:\n"
+            " source.read_text(encoding='utf-8')\n"
+            " print('source-readable', flush=True)\n"
+            "except PermissionError:\n"
+            " print('source-denied', flush=True)\n"
+            "snapshot = Path(os.environ['NEXBRIDGE_SNAPSHOT_PATH'])\n"
+            "try:\n"
+            " (snapshot / 'package.json').write_text('tampered', encoding='utf-8')\n"
+            " print('snapshot-writable', flush=True)\n"
+            "except PermissionError:\n"
+            " print('snapshot-write-denied', flush=True)\n"
+            "Path('workspace-output.txt').write_text('workspace-ok', encoding='utf-8')\n"
+            "print('workspace-write-ok', flush=True)\n"
+            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\n"
         )
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
@@ -93,7 +94,6 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.assertEqual(result["package_manager"], "npm")
         self.assertTrue(result["process_id"])
         self.assertRegex(result["snapshot_sha256"], r"^[0-9a-f]{64}$")
-        import time
         deadline = time.monotonic() + 5
         lines = []
         while time.monotonic() < deadline:

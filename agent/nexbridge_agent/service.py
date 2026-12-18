@@ -18,6 +18,7 @@ from .service_runtime import (
     load_grant_key,
     parse_project_names,
     parse_uid,
+    reject_extended_acl,
     require_distinct_service_uids,
     validate_project_root,
     validate_service_identity,
@@ -113,6 +114,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     user_runtime_dir = Path(_required(values, "XDG_RUNTIME_DIR"))
     if not user_runtime_dir.is_absolute() or user_runtime_dir.is_symlink():
         raise RuntimeError("XDG_RUNTIME_DIR must be an absolute, non-symlink user-manager runtime directory.")
+    reject_extended_acl(user_runtime_dir, "Executor user runtime directory")
     runtime_info = user_runtime_dir.lstat()
     if (
         not stat.S_ISDIR(runtime_info.st_mode)
@@ -124,6 +126,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     if values.get("DBUS_SESSION_BUS_ADDRESS") != expected_bus:
         raise RuntimeError("Executor DBUS_SESSION_BUS_ADDRESS must point to its own user-manager bus.")
     bus_path = user_runtime_dir / "bus"
+    reject_extended_acl(bus_path, "Executor user-manager bus")
     bus_info = bus_path.lstat()
     if not stat.S_ISSOCK(bus_info.st_mode) or bus_info.st_uid != os.geteuid():
         raise PermissionError("Executor user-manager bus must be a real socket owned by the Executor UID.")

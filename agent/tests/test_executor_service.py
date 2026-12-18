@@ -29,11 +29,23 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             argv=self.argv,
             working_directory=self.project,
         )
+        self.snapshot_store = self.root / "snapshots"
+        self.workspace_store = self.root / "workspaces"
+        self.snapshot_store.mkdir(mode=0o700)
+        self.workspace_store.mkdir(mode=0o700)
         self.authority = HMACGrantAuthority(b"x" * 32, "executor-test-instance")
+        self.process_controller = ExecutorProcessController(
+            granted_root=self.root,
+            granted_projects={"demo"},
+            authority=self.authority,
+            snapshot_store=self.snapshot_store,
+            workspace_store=self.workspace_store,
+        )
         self.handler = ExecutorRequestHandler(
             granted_root=self.root,
             broker_uid=os.getuid(),
             authority=self.authority,
+            process_controller=self.process_controller,
         )
 
     def tearDown(self):
@@ -125,6 +137,41 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 0)
         self.assertIn("executor-ok", result["output"])
         self.assertEqual(result["request_id"], "executor-test-1")
+
+    def test_one_shot_is_confined_to_the_selected_project(self):
+        sibling = self.root / "other"
+        sibling.mkdir()
+        secret = sibling / "secret.txt"
+        secret.write_text("sibling secret", encoding="utf-8")
+        script = (
+            "from pathlib import Path\\n"
+            f"secret = Path({str(secret)!r})\\n"
+            "try:\\n"
+            " secret.read_text(encoding='utf-8')\\n"
+            " print('sibling-readable')\\n"
+            "except PermissionError:\\n"
+            " print('sibling-denied')\\n"
+            "Path('one-shot-output.txt').write_text('project-write-ok', encoding='utf-8')\\n"
+        )
+        argv = ["/usr/bin/python3", "-c", script]
+        request = ApprovalRequest.create(
+            request_id="executor-one-shot-isolation",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="command_console",
+            argv=argv,
+            working_directory=self.project,
+        )
+        grant = self.authority.issue(request)
+        result = self.invoke(grant.token)
+        self.assertTrue(result["ok"], msg=result["output"])
+        self.assertIn("sibling-denied", result["output"])
+        self.assertNotIn("sibling-readable", result["output"])
+        self.assertEqual(
+            (self.project / "one-shot-output.txt").read_text(encoding="utf-8"),
+            "project-write-ok",
+        )
+        self.assertEqual(list(self.snapshot_store.iterdir()), [])
 
     def test_rejects_replayed_grant(self):
         grant = self.authority.issue(self.request)

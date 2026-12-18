@@ -123,7 +123,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     if (
         not stat.S_ISDIR(runtime_info.st_mode)
         or runtime_info.st_uid != os.geteuid()
-        or stat.S_IMODE(runtime_info.st_mode) & 0o077
+        or stat.S_IMODE(runtime_info.st_mode) != 0o700
     ):
         raise PermissionError("Executor user-manager runtime directory must be private and Executor-owned.")
     expected_bus = f"unix:path={user_runtime_dir}/bus"
@@ -135,7 +135,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     if (
         not stat.S_ISSOCK(bus_info.st_mode)
         or bus_info.st_uid != os.geteuid()
-        or stat.S_IMODE(bus_info.st_mode) & 0o077
+        or stat.S_IMODE(bus_info.st_mode) != 0o600
     ):
         raise PermissionError("Executor user-manager bus must be a real socket owned by the Executor UID.")
     inaccessible = [

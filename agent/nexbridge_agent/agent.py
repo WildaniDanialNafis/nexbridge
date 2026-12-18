@@ -394,14 +394,25 @@ class ProcessManager:
         audit_log: AuditLog | None = None,
         require_local_approval: bool = True,
         sandbox_required: bool = True,
+        execution_mode: str = "production",
     ):
+        if execution_mode not in {"development", "production"}:
+            raise ValueError("execution_mode must be 'development' or 'production'.")
         self.root = root
         self.websocket = None
         self.processes: dict[str, ManagedProcess] = {}
         self.audit_log = audit_log
         self.require_local_approval = require_local_approval
         self.sandbox_required = sandbox_required
+        self.execution_mode = execution_mode
         self.approval_gate = LocalApprovalGate()
+
+    def _assert_direct_execution_allowed(self) -> None:
+        if self.execution_mode != "development":
+            raise RuntimeError(
+                "Direct Agent subprocess execution is disabled outside loopback development. "
+                "Production commands must be routed through the isolated Broker/Executor."
+            )
 
     def _audit(self, event: str, **fields) -> None:
         if self.audit_log is not None:
@@ -502,6 +513,7 @@ class ProcessManager:
         request_id: str | None = None,
         operator_email: str | None = None,
     ) -> ManagedProcess:
+        self._assert_direct_execution_allowed()
         active = sum(1 for item in self.processes.values() if item.status in {"running", "stopping"})
         if active >= MAX_ACTIVE_PROCESSES:
             raise ValueError(f"Maksimal {MAX_ACTIVE_PROCESSES} proses dikelola berjalan bersamaan.")
@@ -655,6 +667,7 @@ class ProcessManager:
         )
 
     async def git_status(self, project: str, request_id: str | None = None) -> None:
+        self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             await self.send({"type": "git_status", "request_id": request_id, "project": project, "is_git": False, "message": "Folder ini belum memiliki repository Git lokal."})
@@ -727,6 +740,7 @@ class ProcessManager:
         request_id: str | None = None,
         operator_email: str | None = None,
     ) -> None:
+        self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             raise ValueError("Proyek ini belum memiliki repository Git lokal.")
@@ -995,7 +1009,7 @@ async def run() -> None:
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
-    manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True)
+    manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True, execution_mode=execution_mode)
     print(f"NexBridge Agent starting. Project root: {root}")
     print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")
     print("Project access is restricted to immediate child folders containing package.json.")

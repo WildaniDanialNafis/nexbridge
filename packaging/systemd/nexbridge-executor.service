@@ -7,8 +7,9 @@ Wants=network.target
 [Service]
 Type=simple
 User=nexbridge-executor
-Group=nexbridge-executor
-SupplementaryGroups=nexbridge-shared
+Group=nexbridge-shared
+RuntimeDirectory=nexbridge
+RuntimeDirectoryMode=0750
 WorkingDirectory=/opt/nexbridge/agent
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env

@@ -34,6 +34,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('["/usr/bin/npm", "run", "build"]', prompt_args["command"])
         self.assertIn('package.json script (build): "next build"', prompt_args["command"])
         self.assertIn("package.json SHA-256: ", prompt_args["command"])
+        self.assertIn("project snapshot SHA-256: ", prompt_args["command"])
         self.assertIn("approval fingerprint: ", prompt_args["command"])
         self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
@@ -55,6 +56,27 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\x1b", command)
         self.assertIn("\\u001b", command)
         self.assertIn("\\n", command)
+
+    async def test_generic_prompt_binds_full_project_snapshot_digest(self):
+        await self.broker.approve(
+            request_id="broker-snapshot",
+            project_name="sample-app",
+            operation="bash_script",
+            argv=["/bin/bash", "--noprofile", "--norc", "-c", "printf safe"],
+        )
+        command = self.prompt.approve.await_args.kwargs["command"]
+        self.assertIn("project snapshot SHA-256: ", command)
+        self.assertEqual(len(command.split("project snapshot SHA-256: ", 1)[1]), 64)
+
+    async def test_remote_git_is_rejected_until_egress_is_bound(self):
+        with self.assertRaises(PermissionError):
+            await self.broker.approve(
+                request_id="broker-remote-git",
+                project_name="sample-app",
+                operation="git_push",
+                argv=["/usr/bin/git", "push", "origin", "main"],
+            )
+        self.prompt.approve.assert_not_awaited()
 
     async def test_generic_command_prompt_escapes_terminal_control_sequences(self):
         await self.broker.approve(

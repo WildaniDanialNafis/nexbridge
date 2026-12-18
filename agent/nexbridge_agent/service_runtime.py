@@ -104,6 +104,16 @@ def _read_open_file(
 ) -> tuple[bytes, object]:
     path = Path(path)
     _reject_symlink_components(path)
+    for parent in path.parents:
+        if parent == Path("/"):
+            continue
+        parent_info = parent.lstat()
+        if (
+            not stat.S_ISDIR(parent_info.st_mode)
+            or parent_info.st_uid != 0
+            or stat.S_IMODE(parent_info.st_mode) & 0o022
+        ):
+            raise PermissionError("Protected file parent directories must be root-owned and not group/world writable.")
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     try:

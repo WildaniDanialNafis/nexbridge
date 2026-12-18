@@ -10,6 +10,7 @@
 - Development mode is restricted to loopback WebSocket targets.
 - The current Agent `ProcessManager` still launches subprocesses itself. The Broker/Executor IPC implementation is not wired into all Agent command paths.
 - The Executor process lifecycle controller is not yet exposed through a broker-mediated, grant-checked process protocol.
+- Package-script approval fingerprints now include the exact `package.json` bytes, and the Executor recomputes that fingerprint before launch. This narrows the approval-to-execution mutation window but does not eliminate a filesystem race between verification and the package manager reopening the manifest.
 - The repository does not yet contain a complete, tested provisioning/lifecycle path for distinct non-login Agent and Executor identities, owner Broker startup, grant-key provisioning, and explicit per-project filesystem permissions.
 
 ## Release-blocking requirements
@@ -56,7 +57,8 @@ A production release MUST remain blocked until every requirement below has repro
 1. Build and provision distinct Agent, owner Broker, and Executor identities without recursive ownership changes to the user's Downloads directory.
 2. Integrate every Agent execution and process-lifecycle route through the Broker/Executor protocol.
 3. Bind approvals to package script content and eliminate path TOCTOU windows.
-4. Add explicit project grant/revoke tooling and per-project confinement.
-5. Run adversarial multi-UID Ubuntu integration tests and failure-injection tests.
-6. Complete Cloudflare/deployment operations review and independent security review.
-7. Only then reconsider the production fail-closed guard.
+4. Close the remaining package-manifest verification-to-open race with an immutable execution snapshot or equivalent race-resistant mechanism.
+5. Add explicit project grant/revoke tooling and per-project confinement.
+6. Run adversarial multi-UID Ubuntu integration tests and failure-injection tests.
+7. Complete Cloudflare/deployment operations review and independent security review.
+8. Only then reconsider the production fail-closed guard.

@@ -30,7 +30,9 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             project = root / "sample"
             project.mkdir()
             (project / "package.json").write_text('{"scripts":{"dev":"node server.js"}}')
-            binary = Path(temp) / "npm"
+            binary_dir = root / "bin"
+            binary_dir.mkdir()
+            binary = binary_dir / "npm"
             binary.write_text(
                 "#!/usr/bin/python3\n"
                 "import sys, time\n"

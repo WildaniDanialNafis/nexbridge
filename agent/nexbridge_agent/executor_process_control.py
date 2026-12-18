@@ -145,14 +145,30 @@ class ExecutorProcessController:
         )
         try:
             self._validate_package_script(prepared.workspace_path, argv)
-            if command_digest(argv, prepared.workspace_path, operation="package_script") != request.command_sha256:
+            snapshot_manifest = (prepared.workspace_path / "package.json").read_bytes()
+            if command_digest(
+                argv,
+                project,
+                operation="package_script",
+                _package_manifest_bytes=snapshot_manifest,
+            ) != request.command_sha256:
                 raise PermissionError("package.json in the verified snapshot does not match the owner-approved command.")
+            executable = Path(argv[0])
+            try:
+                executable_relative = executable.relative_to(project)
+            except ValueError:
+                launch_argv = list(argv)
+            else:
+                mapped_executable = prepared.workspace_path / executable_relative
+                if not mapped_executable.is_file():
+                    raise PermissionError("Project-local package manager executable is missing from the verified workspace.")
+                launch_argv = [str(mapped_executable), *argv[1:]]
             application_root = Path(__file__).resolve().parents[1]
             environment = launcher_environment(prepared.workspace_path, application_root=application_root)
             launch = launcher_argv(
                 snapshot_path=prepared.snapshot_path,
                 workspace_path=prepared.workspace_path,
-                argv=argv,
+                argv=launch_argv,
                 python=sys.executable,
                 application_root=application_root,
             )

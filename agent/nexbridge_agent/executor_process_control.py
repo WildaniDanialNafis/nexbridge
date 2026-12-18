@@ -72,6 +72,23 @@ class ExecutorProcessController:
         self.process_table = process_table or ExecutorProcessTable()
 
     @staticmethod
+    def _make_workspace_writable(workspace: Path) -> None:
+        for directory, child_directories, files in os.walk(workspace, followlinks=False):
+            current = Path(directory)
+            if current.is_symlink():
+                raise PermissionError("Workspace contains an unexpected symbolic link.")
+            os.chmod(current, stat.S_IMODE(current.stat().st_mode) | stat.S_IWUSR | stat.S_IXUSR)
+            for name in child_directories + files:
+                entry = current / name
+                info = entry.lstat()
+                if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    raise PermissionError("Workspace contains a symbolic link or special file.")
+                mode = stat.S_IMODE(info.st_mode) | stat.S_IWUSR
+                if stat.S_ISDIR(info.st_mode):
+                    mode |= stat.S_IXUSR
+                os.chmod(entry, mode)
+
+    @staticmethod
     def _private_store(path: Path, label: str) -> Path:
         candidate = Path(path)
         if not candidate.is_absolute() or ".." in candidate.parts or candidate.is_symlink():
@@ -180,6 +197,7 @@ class ExecutorProcessController:
             raise FileExistsError("Executor workspace identifier collision.")
         try:
             shutil.copytree(snapshot.path, workspace, copy_function=shutil.copyfile)
+            self._make_workspace_writable(workspace)
             temporary = workspace / ".nexbridge-tmp"
             cache = workspace / ".nexbridge-cache"
             temporary.mkdir(mode=0o700)

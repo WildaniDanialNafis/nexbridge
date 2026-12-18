@@ -27,6 +27,11 @@ class ProductionEntryPointGuardTest(unittest.TestCase):
         self.assertLess(guard_call, manager_creation)
         self.assertLess(guard_call, relay_connect)
 
+    def test_production_requires_its_dedicated_systemd_unit(self):
+        systemd_guard = AGENT_SOURCE.index('require_systemd_unit("nexbridge-agent.service")')
+        manager_creation = AGENT_SOURCE.index("manager = ProcessManager(")
+        self.assertLess(systemd_guard, manager_creation)
+
     def test_only_the_explicit_mode_variable_controls_execution_mode(self):
         self.assertEqual(
             AGENT_SOURCE.count("NEXBRIDGE_EXECUTION_MODE"),

@@ -15,7 +15,7 @@ _SAFE_SYSTEMD_PATH = re.compile(r"^/[A-Za-z0-9_./-]+$")
 
 
 def parse_uid(name: str, value: str) -> int:
-    if not isinstance(name, str) or not isinstance(value, str) or not _UID.fullmatch(value):
+    if not isinstance(name, str) or not isinstance(value, str) or not _UID.fullmatch(value) or int(value) > 4_294_967_294:
         raise ValueError(f"{name} must be a canonical non-negative decimal UID.")
     return int(value)
 
@@ -24,7 +24,7 @@ def parse_project_names(value: str) -> frozenset[str]:
     if not isinstance(value, str) or not value:
         raise ValueError("An explicit, non-empty project allowlist is required.")
     names = value.split(",")
-    if any(not item or item != item.strip() for item in names):
+    if len(names) > 32:\n        raise ValueError("Project allowlist is limited to 32 explicit grants.")\n    if any(not item or item != item.strip() for item in names):
         raise ValueError("Project allowlist entries must not be empty or padded.")
     if any(
         not _PROJECT_NAME.fullmatch(name)

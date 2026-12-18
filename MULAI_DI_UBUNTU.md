@@ -116,6 +116,20 @@ Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, c
 
 Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jangan jalankan script yang tidak kamu pahami.
 
+## Isolated runtime skeleton (engineering preview — do not install yet)
+
+The repository now contains explicit Broker/Executor entrypoints and hardened Agent/Executor systemd templates:
+
+- `python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env`
+- `python -m nexbridge_agent.broker_main --env-file /etc/nexbridge/runtime.env`
+- `packaging/systemd/nexbridge-executor.service`
+- `packaging/systemd/nexbridge-agent.service`
+- `scripts/run-broker-console.sh`
+
+The runtime requires three different non-root UIDs (Agent, Broker, Executor). Broker and Executor share a root-owned 0640 grant key through a dedicated group; Agent must not belong to that group. Agent and Broker need read-only project access, while Executor needs write access only to explicitly granted project directories. The Agent and Executor templates apply separate systemd filesystem restrictions.
+
+**This is not an installer or a production deployment procedure. Do not copy/enable the unit templates or create service accounts yet.** There is no automated root-owned application installation, user/group provisioning, project ACL grant/revoke workflow, key generation/rotation, or environment-file installation. The interactive Broker must stay attached to the owner's controlling terminal; it is intentionally not a detached systemd service. These assumptions still require adversarial multi-UID tests on a real Ubuntu host. Immutable project snapshots and TOCTOU closure are also incomplete. Production remains **NO-GO**.
+
 ## Remote Access mode (advanced; production deployment remains blocked)
 
 NexBridge now has an optional Cloudflare Access identity mode in the relay Worker. It is not enabled by the LAN launcher and does not make the prototype production-ready by itself.

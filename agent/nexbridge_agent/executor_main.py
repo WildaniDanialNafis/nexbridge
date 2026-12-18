@@ -12,6 +12,7 @@ from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from .service_runtime import (
     load_grant_key,
     load_runtime_config,
+    require_systemd_unit,
     validate_project_access,
     validate_service_identity,
 )
@@ -28,6 +29,7 @@ def run(env_file: Path) -> None:
         executor_uid=config.executor_uid,
         shared_gid=config.shared_gid,
     )
+    require_systemd_unit("nexbridge-executor.service")
     project_root = validate_project_access(
         config.project_root,
         config.allowed_projects,

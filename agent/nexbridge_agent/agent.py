@@ -1063,6 +1063,45 @@ class ProcessManager:
             elif kind == "list_projects":
                 await self.send({"type": "projects_list", "request_id": request_id, "projects": list_projects(self.root)})
             elif kind == "list_processes":
+                if self.execution_mode == "production":
+                    projects = [
+                        item.name for item in self.root.iterdir()
+                        if item.is_dir() and not item.is_symlink()
+                        and (item / "package.json").is_file()
+                        and not (item / "package.json").is_symlink()
+                    ]
+                    collected: dict[str, RemoteManagedProcess] = {}
+                    for project_name in projects:
+                        result = await self._request_remote_process(
+                            action="list", project=project_name, request_id=request_id
+                        )
+                        for item in result.get("processes", []):
+                            if not isinstance(item, dict) or not isinstance(item.get("process_id"), str):
+                                continue
+                            process_id = item["process_id"]
+                            record = self.remote_processes.get(process_id)
+                            if record is None:
+                                record = RemoteManagedProcess(
+                                    process_id=process_id, project=project_name, script="",
+                                    package_manager="unknown", command="Executor-managed process",
+                                    kind="script", argv=[], cwd=str(self.root / project_name),
+                                    pid=item.get("pid") if type(item.get("pid")) is int else None,
+                                    started_at=datetime.now(timezone.utc).isoformat(),
+                                    status=item.get("status", "unknown"), exit_code=item.get("exit_code"),
+                                )
+                                self.remote_processes[process_id] = record
+                            else:
+                                record.status = item.get("status", record.status)
+                                record.exit_code = item.get("exit_code")
+                            collected[process_id] = record
+                            if record.status in {"running", "stopping"} and (record.poller is None or record.poller.done()):
+                                record.poller = asyncio.create_task(self._poll_remote_process(record))
+                    records = sorted(collected.values(), key=lambda p: p.started_at, reverse=True)[:MAX_PROCESS_HISTORY]
+                    await self.send({
+                        "type": "processes_list", "request_id": request_id,
+                        "processes": [p.public() for p in records],
+                    })
+                    return
                 records = sorted(self.processes.values(), key=lambda p: p.started_at, reverse=True)[:MAX_PROCESS_HISTORY]
                 items = [p.public() for p in records]
                 await self.send({"type": "processes_list", "request_id": request_id, "processes": items})
@@ -1124,6 +1163,11 @@ class ProcessManager:
         tasks = [p.watcher for p in running if p.watcher and not p.watcher.done()]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        remote_pollers = [p.poller for p in self.remote_processes.values() if p.poller and not p.poller.done()]
+        for task in remote_pollers:
+            task.cancel()
+        if remote_pollers:
+            await asyncio.gather(*remote_pollers, return_exceptions=True)
 
 
 async def run() -> None:
@@ -1143,7 +1187,20 @@ async def run() -> None:
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
-    manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True, execution_mode=execution_mode)
+    broker_socket_name = os.environ.get("NEXBRIDGE_BROKER_SOCKET", "").strip() or None
+    broker_uid_raw = os.environ.get("NEXBRIDGE_BROKER_UID", "").strip()
+    broker_uid = None
+    if broker_uid_raw:
+        if not broker_uid_raw.isdecimal():
+            raise RuntimeError("NEXBRIDGE_BROKER_UID must be a non-negative integer.")
+        broker_uid = int(broker_uid_raw)
+    if execution_mode == "production" and (not broker_socket_name or broker_uid is None):
+        raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET and NEXBRIDGE_BROKER_UID; direct execution fallback is disabled.")
+    manager = ProcessManager(
+        root, audit_log=AuditLog.default(), require_local_approval=True,
+        sandbox_required=True, execution_mode=execution_mode,
+        broker_socket_name=broker_socket_name, broker_uid=broker_uid,
+    )
     print(f"NexBridge Agent starting. Project root: {root}")
     print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")
     print("Project access is restricted to immediate child folders containing package.json.")

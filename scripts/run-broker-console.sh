@@ -17,11 +17,12 @@ if ! command -v sudo >/dev/null 2>&1; then
   echo "sudo belum tersedia." >&2
   exit 1
 fi
-if [[ ! -x "$PYTHON" || ! -r "$ENV_FILE" ]]; then
+if [[ ! -x "$PYTHON" || ! -f "$ENV_FILE" ]]; then
   echo "Runtime NexBridge belum dipasang di /opt/nexbridge atau konfigurasi belum tersedia." >&2
   exit 1
 fi
 
+cd "$INSTALL_ROOT/agent"
 # sudo switches to the dedicated Broker UID while retaining this controlling
 # terminal. The Broker prompts here for each mutating operation; do not daemonize.
 exec sudo -u nexbridge-broker -- "$PYTHON" -m nexbridge_agent.broker_main --env-file "$ENV_FILE"

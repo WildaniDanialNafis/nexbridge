@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from nexbridge_agent.agent import (
+    allowed_directory,
     build_script_command,
     create_folder,
     detect_framework,
@@ -22,6 +23,22 @@ from nexbridge_agent.agent import (
 
 
 class FolderOperationsTest(unittest.TestCase):
+    def test_allowed_directory_accepts_explicit_absolute_production_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            configured = Path(temporary) / "projects"
+            configured.mkdir()
+            self.assertEqual(allowed_directory(str(configured)), configured.resolve())
+
+    def test_allowed_directory_rejects_relative_or_symlink_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "target"
+            target.mkdir()
+            link = Path(temporary) / "link"
+            link.symlink_to(target, target_is_directory=True)
+            for value in ("relative/projects", str(link)):
+                with self.subTest(value=value), self.assertRaises(RuntimeError):
+                    allowed_directory(value)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name).resolve()

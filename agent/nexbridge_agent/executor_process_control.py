@@ -181,7 +181,6 @@ class ExecutorProcessController:
             Path("/usr"),
             Path("/lib"),
             Path("/lib64"),
-            Path("/etc"),
             Path("/etc/ssl/certs"),
             Path(sys.prefix),
             Path(sys.base_prefix),
@@ -196,6 +195,25 @@ class ExecutorProcessController:
             },
             key=lambda item: (len(item.parts), str(item)),
         )
+        runtime_file_candidates = (
+            Path("/etc/ld.so.cache"),
+            Path("/etc/nsswitch.conf"),
+            Path("/etc/passwd"),
+            Path("/etc/group"),
+            Path("/etc/hosts"),
+            Path("/etc/resolv.conf"),
+            Path("/etc/gai.conf"),
+            Path("/etc/hostname"),
+            Path("/etc/localtime"),
+        )
+        runtime_files = sorted(
+            {
+                path.resolve(strict=True)
+                for path in runtime_file_candidates
+                if path.exists() and path.is_file()
+            },
+            key=str,
+        )
         snapshot = Path(tempfile.mkdtemp(prefix=".one-shot-", dir=self.snapshot_store))
         launcher_argv = [
             sys.executable,
@@ -208,6 +226,8 @@ class ExecutorProcessController:
         ]
         for runtime_path in runtime_paths:
             launcher_argv.extend(["--runtime", str(runtime_path)])
+        for runtime_file in runtime_files:
+            launcher_argv.extend(["--runtime-file", str(runtime_file)])
         launcher_argv.extend(["--workspace-owner-any", "--", *argv])
         return snapshot, launcher_argv, Path(__file__).resolve().parent.parent
 
@@ -276,6 +296,25 @@ class ExecutorProcessController:
                 },
                 key=lambda item: (len(item.parts), str(item)),
             )
+            runtime_file_candidates = (
+                Path("/etc/ld.so.cache"),
+                Path("/etc/nsswitch.conf"),
+                Path("/etc/passwd"),
+                Path("/etc/group"),
+                Path("/etc/hosts"),
+                Path("/etc/resolv.conf"),
+                Path("/etc/gai.conf"),
+                Path("/etc/hostname"),
+                Path("/etc/localtime"),
+            )
+            runtime_files = sorted(
+                {
+                    path.resolve(strict=True)
+                    for path in runtime_file_candidates
+                    if path.exists() and path.is_file()
+                },
+                key=str,
+            )
             launcher_argv = [
                 sys.executable,
                 "-m",
@@ -287,6 +326,8 @@ class ExecutorProcessController:
             ]
             for runtime_path in runtime_paths:
                 launcher_argv.extend(["--runtime", str(runtime_path)])
+            for runtime_file in runtime_files:
+                launcher_argv.extend(["--runtime-file", str(runtime_file)])
             launcher_argv.extend(["--", *argv])
             environment = {
                 "PATH": os.defpath,

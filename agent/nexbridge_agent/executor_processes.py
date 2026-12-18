@@ -32,6 +32,7 @@ class _ProcessRecord:
     workspace_path: str
     snapshot_sha256: str
     cleanup_workspace: Callable[[str], None] | None
+    cleanup_error: str | None
     started_at: float
     deadline: float
     output: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
@@ -80,6 +81,15 @@ class ExecutorProcessTable:
         script: str = "",
         package_manager: str = "",
     ) -> dict[str, Any]:
+        if not isinstance(argv, list) or any(
+            not isinstance(part, str) or not part or "\\x00" in part for part in argv
+        ):
+            raise ValueError("Argumen proses tidak valid.")
+        if not isinstance(environment, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str) or "\\x00" in key or "\\x00" in value
+            for key, value in environment.items()
+        ):
+            raise ValueError("Lingkungan proses sandbox tidak valid.")
         project = Path(project).resolve(strict=True)
         workspace = Path(workspace).resolve(strict=True)
         if (
@@ -131,14 +141,26 @@ class ExecutorProcessTable:
                 workspace_path=str(workspace),
                 snapshot_sha256=snapshot_sha256,
                 cleanup_workspace=self.cleanup_workspace,
+                cleanup_error=None,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
             )
             self._records[process_id] = record
             self._trim_history_locked()
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True, name=f"nexbridge-output-{process_id[:8]}")
-            record.reader.start()
-            threading.Thread(target=self._watch, args=(record,), daemon=True, name=f"nexbridge-watch-{process_id[:8]}").start()
+            watcher = threading.Thread(target=self._watch, args=(record,), daemon=True, name=f"nexbridge-watch-{process_id[:8]}")
+            try:
+                record.reader.start()
+                watcher.start()
+            except Exception:
+                self._terminate_group(record, signal.SIGKILL)
+                process.wait()
+                if record.reader.is_alive():
+                    record.reader.join(timeout=5)
+                self._records.pop(process_id, None)
+                if self.cleanup_workspace is not None:
+                    self.cleanup_workspace(workspace_id)
+                raise
             return self._public(record)
 
     def _append(self, record: _ProcessRecord, line: str) -> None:
@@ -185,7 +207,12 @@ class ExecutorProcessTable:
             record.exit_code = exit_code
             record.status = "stopped" if record.stop_requested else ("completed" if exit_code == 0 else "failed")
         if record.cleanup_workspace is not None:
-            record.cleanup_workspace(record.workspace_id)
+            try:
+                record.cleanup_workspace(record.workspace_id)
+            except Exception as exc:
+                with record.lock:
+                    record.status = "failed"
+                    record.cleanup_error = type(exc).__name__
 
     @staticmethod
     def _terminate_group(record: _ProcessRecord, sig: int) -> None:
@@ -271,6 +298,7 @@ class ExecutorProcessTable:
             "exit_code": record.exit_code,
             "workspace_id": record.workspace_id,
             "snapshot_sha256": record.snapshot_sha256,
+            "cleanup_error": record.cleanup_error,
         }
 
     def shutdown(self) -> None:

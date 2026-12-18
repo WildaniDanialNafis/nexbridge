@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .approval import LocalApprovalGate
-from .approval_broker import HMACGrantAuthority
+from .approval_protocol import HMACGrantAuthority
 from .broker_service import OwnerBrokerServer
 from .service_runtime import (
     load_grant_key,

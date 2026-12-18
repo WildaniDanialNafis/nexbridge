@@ -373,12 +373,17 @@ test("local dashboard token mode strips untrusted identity headers", async () =>
     relayRequest("/ws/ubuntu-main", {
       role: "dashboard",
       token: "dashboard-secret",
-      headers: { "X-NexBridge-Access-Email": "attacker@example.com" },
+      headers: {
+        "X-NexBridge-Access-Email": "attacker@example.com",
+        "X-NexBridge-Client-IP": "198.51.100.99",
+        "CF-Connecting-IP": "203.0.113.10",
+      },
     }),
     env,
   );
   assert.equal(response.status, 101);
   assert.equal(routed[0].headers.has("x-nexbridge-access-email"), false);
+  assert.equal(routed[0].headers.get("x-nexbridge-client-ip"), "203.0.113.10");
 });
 
 test("Access-required relay protects the status route as well as WebSockets", async () => {

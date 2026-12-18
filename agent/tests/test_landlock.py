@@ -187,7 +187,9 @@ child = subprocess.run(
     timeout=10,
 )
 if child.returncode != 0:
-    raise AssertionError("Landlock restrictions were not inherited by a child process")
+    raise AssertionError(
+        f"Landlock child check failed (rc={child.returncode}): {child.stderr}"
+    )
 """
             result = subprocess.run(
                 [sys.executable, "-c", script],

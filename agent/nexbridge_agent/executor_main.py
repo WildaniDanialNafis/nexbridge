@@ -12,6 +12,7 @@ from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from .service_runtime import (
     load_grant_key,
     load_runtime_config,
+    write_executor_instance_id,
     require_systemd_unit,
     validate_project_access,
     validate_service_identity,
@@ -36,7 +37,13 @@ def run(env_file: Path) -> None:
         role="executor",
     )
     secret = load_grant_key(config.grant_key_file, expected_gid=config.shared_gid)
-    authority = HMACGrantAuthority(secret, config.executor_instance_id)
+    instance_id = secrets.token_hex(32)
+    write_executor_instance_id(
+        config.executor_instance_file,
+        instance_id,
+        shared_gid=config.shared_gid,
+    )
+    authority = HMACGrantAuthority(secret, instance_id)
     process_controller = ExecutorProcessController(
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),

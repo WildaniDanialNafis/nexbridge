@@ -99,7 +99,7 @@ class ExecutorProcessTable:
                 raise RuntimeError("Batas proses aktif executor tercapai.")
             process = subprocess.Popen(
                 argv,
-                cwd=project,
+                cwd=workspace,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

@@ -61,8 +61,14 @@ class ExecutorProcessController:
         request: ApprovalRequest | None,
     ) -> dict[str, Any]:
         project = self._project(project_path)
+        if request is None or request.operation not in {
+            "package_script",
+            "command_console",
+            "bash_script",
+        }:
+            raise PermissionError("A consumed process-start approval grant is required.")
         self._require_approval(
-            request, project=project, operation="package_script", argv=argv
+            request, project=project, operation=request.operation, argv=argv
         )
         environment = {
             "PATH": os.defpath,

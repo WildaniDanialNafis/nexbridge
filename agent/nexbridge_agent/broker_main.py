@@ -49,7 +49,7 @@ def run(env_file: Path) -> None:
     server = OwnerBrokerServer(
         socket_name=config.broker_socket,
         agent_uid=config.agent_uid,
-        executor_socket_name=f"@nexbridge-executor-{instance_id}",
+        executor_socket_name=f"/run/nexbridge/executor-{instance_id}.sock",
         executor_uid=config.executor_uid,
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),

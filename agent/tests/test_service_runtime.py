@@ -165,6 +165,14 @@ class RuntimeConfigFileTests(unittest.TestCase):
                 load_runtime_config(Path("/etc/nexbridge/runtime.env"))
 
 
+class RuntimeEntrypointTests(unittest.TestCase):
+    def test_broker_and_executor_modules_import_without_starting_services(self):
+        from nexbridge_agent import broker_main, executor_main
+
+        self.assertTrue(callable(broker_main.main))
+        self.assertTrue(callable(executor_main.main))
+
+
 class SystemdTemplateTests(unittest.TestCase):
     def test_agent_and_executor_units_use_distinct_hardened_identities(self):
         root = Path(__file__).resolve().parents[2]

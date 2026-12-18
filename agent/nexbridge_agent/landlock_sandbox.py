@@ -179,10 +179,21 @@ def apply_execution_landlock(*, snapshot_path: Path, workspace_path: Path) -> in
                 if resolved not in seen_system_paths:
                     _add_path_rule(libc, add_number, ruleset_fd, resolved, _READ_EXECUTE)
                     seen_system_paths.add(resolved)
-        for system_file in (Path("/etc/ld.so.cache"), Path("/dev/null"), Path("/dev/urandom")):
+        for system_directory in (Path("/etc/ssl/certs"),):
+            if system_directory.exists():
+                _add_path_rule(libc, add_number, ruleset_fd, system_directory, _READ_EXECUTE)
+        for system_file in (
+            Path("/etc/ld.so.cache"),
+            Path("/etc/passwd"),
+            Path("/etc/group"),
+            Path("/etc/nsswitch.conf"),
+            Path("/etc/localtime"),
+            Path("/dev/urandom"),
+        ):
             if system_file.exists():
-                rights = _READ_FILE if system_file != Path("/dev/null") else _READ_FILE | _WRITE_FILE
-                _add_path_rule(libc, add_number, ruleset_fd, system_file, rights)
+                _add_path_rule(libc, add_number, ruleset_fd, system_file, _READ_FILE)
+        if Path("/dev/null").exists():
+            _add_path_rule(libc, add_number, ruleset_fd, Path("/dev/null"), _READ_FILE | _WRITE_FILE)
 
         _add_path_rule(libc, add_number, ruleset_fd, snapshot, _READ_EXECUTE)
         _add_path_rule(libc, add_number, ruleset_fd, workspace, _WORKSPACE_ACCESS)
@@ -257,6 +268,7 @@ def launcher_environment(workspace: Path, *, application_root: Path) -> dict[str
         "npm_config_cache": str(workspace / ".npm"),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
+        "TZ": "UTC",
         "PYTHONNOUSERSITE": "1",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",

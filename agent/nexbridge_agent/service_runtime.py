@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -326,6 +327,16 @@ class ExecutorCommandSandbox:
         os.chmod(cache, 0o700)
         return cache.resolve(strict=True)
 
+    def _hidden_paths_for(self, project: Path) -> list[Path]:
+        hidden = list(self.inaccessible_paths)
+        if self.granted_root is not None:
+            for name in self.granted_projects:
+                other_project = self.granted_root / name
+                if other_project != project:
+                    hidden.append(other_project)
+                    hidden.append(self.cache_for(other_project))
+        return hidden
+
     def __call__(
         self,
         argv: list[str],
@@ -334,25 +345,34 @@ class ExecutorCommandSandbox:
     ) -> list[str]:
         project = Path(project_path).resolve(strict=True)
         cache = self.cache_for(project)
-        hidden = list(self.inaccessible_paths)
-        if self.granted_root is not None:
-            for name in self.granted_projects:
-                other_project = self.granted_root / name
-                if other_project != project:
-                    hidden.append(other_project)
-                    hidden.append(self.cache_for(other_project))
         return build_executor_sandbox_command(
             argv,
             project_path=project,
             cache_path=cache,
-            inaccessible_paths=hidden,
+            inaccessible_paths=self._hidden_paths_for(project),
             systemd_run=self.systemd_run,
         )
 
     def verify(self, project_path: Path, *, timeout_seconds: int = 20) -> None:
         project = Path(project_path).resolve(strict=True)
         cache = self.cache_for(project)
-        probe = (
+        hidden = self._hidden_paths_for(project)
+        markers: list[Path] = []
+        try:
+            for directory in hidden:
+                if directory.is_dir() and os.access(directory, os.W_OK, effective_ids=True):
+                    marker = directory / f".nexbridge-sandbox-{secrets.token_hex(8)}"
+                    descriptor = os.open(
+                        marker,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                        | getattr(os, "O_CLOEXEC", 0)
+                        | getattr(os, "O_NOFOLLOW", 0),
+                        0o600,
+                    )
+                    os.close(descriptor)
+                    markers.append(marker)
+            hidden.extend(markers)
+            probe = (
             "import os, pathlib, sys\n"
             "project, cache, hidden = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]\n"
             "for base in (project, cache):\n"
@@ -366,12 +386,14 @@ class ExecutorCommandSandbox:
             "  continue\n"
             " raise SystemExit('executor sandbox exposed protected service state')\n"
         )
-        command = self(
-            [sys.executable, "-c", probe, str(project), str(cache), *map(str, self.inaccessible_paths)],
-            project,
-            {},
-        )
-        environment = {
+            command = build_executor_sandbox_command(
+                [sys.executable, "-c", probe, str(project), str(cache), *map(str, hidden)],
+                project_path=project,
+                cache_path=cache,
+                inaccessible_paths=hidden,
+                systemd_run=self.systemd_run,
+            )
+            environment = {
             "PATH": os.defpath,
             "HOME": str(project),
             "LANG": "C.UTF-8",
@@ -380,22 +402,25 @@ class ExecutorCommandSandbox:
             value = os.environ.get(name)
             if value:
                 environment[name] = value
-        try:
-            result = subprocess.run(
-                command,
-                cwd=project,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=timeout_seconds,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError("Executor systemd sandbox preflight failed.") from exc
-        if result.returncode != 0:
-            detail = result.stderr.decode("utf-8", errors="replace")[-1000:].strip()
-            raise RuntimeError(
-                "Executor systemd sandbox did not enforce project/cache-only writes and protected-path isolation."
-                + (f" {detail}" if detail else "")
-            )
+            try:
+                result = subprocess.run(
+                    command,
+                    cwd=project,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=timeout_seconds,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError("Executor systemd sandbox preflight failed.") from exc
+            if result.returncode != 0:
+                detail = result.stderr.decode("utf-8", errors="replace")[-1000:].strip()
+                raise RuntimeError(
+                    "Executor systemd sandbox did not enforce project/cache-only writes and protected-path isolation."
+                    + (f" {detail}" if detail else "")
+                )
+        finally:
+            for marker in markers:
+                marker.unlink(missing_ok=True)

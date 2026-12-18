@@ -104,6 +104,14 @@ class ProjectSnapshotTests(unittest.TestCase):
         self.assertNotEqual(copied_a.stat().st_ino, copied_b.stat().st_ino)
         self.assertNotEqual(copied_a.stat().st_ino, original.stat().st_ino)
 
+    def test_existing_snapshot_with_external_hardlink_alias_is_rejected(self):
+        (self.project / "file.txt").write_text("content", encoding="utf-8")
+        result = copy_project_snapshot(self.project, self.store)
+        outside_alias = self.root / "outside-alias"
+        os.link(result.path / "file.txt", outside_alias)
+        with self.assertRaises(PermissionError):
+            copy_project_snapshot(self.project, self.store)
+
     def test_file_mutation_during_read_fails_closed(self):
         target = self.project / "large.bin"
         target.write_bytes(b"a" * (2 * 1024 * 1024))

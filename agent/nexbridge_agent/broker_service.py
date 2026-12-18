@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import socket
+import stat
 import threading
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,27 @@ def _executor_socket_name(name: str) -> str:
     return str(path)
 
 
+def validate_executor_socket_metadata(
+    parent_info: object,
+    socket_info: object,
+    *,
+    expected_uid: int,
+    expected_gid: int,
+) -> None:
+    if (
+        not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != expected_uid
+        or parent_info.st_gid != expected_gid
+        or stat.S_IMODE(parent_info.st_mode) != 0o750
+        or not stat.S_ISSOCK(socket_info.st_mode)
+        or socket_info.st_uid != expected_uid
+        or socket_info.st_gid != expected_gid
+        or stat.S_IMODE(socket_info.st_mode) != 0o660
+        or socket_info.st_nlink != 1
+    ):
+        raise PermissionError("Executor runtime socket owner, group, type, or mode is unsafe.")
+
+
 def request_executor_instance_id(
     socket_name: str,
     *,
@@ -57,18 +79,12 @@ def request_executor_instance_id(
             socket_info = path.lstat()
         except OSError as exc:
             raise PermissionError("Executor runtime socket is unavailable.") from exc
-        if (
-            not stat.S_ISDIR(parent_info.st_mode)
-            or parent_info.st_uid != executor_uid
-            or parent_info.st_gid != executor_gid
-            or stat.S_IMODE(parent_info.st_mode) != 0o750
-            or not stat.S_ISSOCK(socket_info.st_mode)
-            or socket_info.st_uid != executor_uid
-            or socket_info.st_gid != executor_gid
-            or stat.S_IMODE(socket_info.st_mode) != 0o660
-            or socket_info.st_nlink != 1
-        ):
-            raise PermissionError("Executor runtime socket owner, group, type, or mode is unsafe.")
+        validate_executor_socket_metadata(
+            parent_info,
+            socket_info,
+            expected_uid=executor_uid,
+            expected_gid=executor_gid,
+        )
         address = str(path)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(5.0)

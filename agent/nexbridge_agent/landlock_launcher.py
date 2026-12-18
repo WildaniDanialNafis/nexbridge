@@ -35,12 +35,12 @@ def launch(
         _absolute_directory(str(path), "Runtime allowlist entry")
         for path in runtime_paths
     ]
+    os.chdir(workspace_path)
     result = apply_landlock(
         snapshot_path=snapshot_path,
         workspace_path=workspace_path,
         runtime_paths=canonical_runtime,
     )
-    os.chdir(workspace_path)
     os.execvpe(argv[0], argv, os.environ.copy())
     raise RuntimeError("execvpe unexpectedly returned.")
 

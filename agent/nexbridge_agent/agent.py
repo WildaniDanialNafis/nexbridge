@@ -509,8 +509,12 @@ class ProcessManager:
                         record.output.append(clean_line)
                         await self.send({"type": "process_log", "process_id": record.process_id,
                             "timestamp": datetime.now(timezone.utc).isoformat(), "line": clean_line})
-                record.status = result.get("status", record.status)
-                record.exit_code = result.get("exit_code")
+                status = result.get("status")
+                if not isinstance(status, str) or status not in {"running", "stopping", "completed", "failed", "stopped"}:
+                    raise ValueError("Executor returned an invalid process status.")
+                record.status = status
+                exit_code = result.get("exit_code")
+                record.exit_code = exit_code if type(exit_code) is int else None
                 if record.status not in {"running", "stopping"}:
                     await self.send({"type": "process_exit", "process_id": record.process_id,
                         "exit_code": record.exit_code, "status": record.status})
@@ -1107,10 +1111,11 @@ class ProcessManager:
                                 record = RemoteManagedProcess(
                                     process_id=process_id, project=project_name,
                                     script=item.get("script") if isinstance(item.get("script"), str) and SCRIPT_PATTERN.fullmatch(item.get("script")) else "",
-                                    package_manager=item.get("package_manager") if item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"} else "unknown",
+                                    package_manager=item.get("package_manager") if isinstance(item.get("package_manager"), str) and item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"} else "unknown",
                                     command=(
                                         f"{item.get('package_manager')} run {item.get('script')}"
-                                        if item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"}
+                                        if isinstance(item.get("package_manager"), str)
+                                        and item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"}
                                         and isinstance(item.get("script"), str)
                                         and SCRIPT_PATTERN.fullmatch(item.get("script"))
                                         else "Executor-managed process"
@@ -1122,8 +1127,10 @@ class ProcessManager:
                                 )
                                 self.remote_processes[process_id] = record
                             else:
-                                record.status = item.get("status", record.status)
-                                record.exit_code = item.get("exit_code")
+                                status = item.get("status", record.status)
+                                record.status = status if isinstance(status, str) and status in {"running", "stopping", "completed", "failed", "stopped"} else "unknown"
+                                exit_code = item.get("exit_code")
+                                record.exit_code = exit_code if type(exit_code) is int else None
                             collected[process_id] = record
                             if record.status in {"running", "stopping"} and (record.poller is None or record.poller.done()):
                                 record.poller = asyncio.create_task(self._poll_remote_process(record))

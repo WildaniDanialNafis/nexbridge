@@ -1,6 +1,6 @@
 # Owner Approval Broker and Unix IPC — Stage 2
 
-Status: broker decision core, signed-grant primitives, and Linux IPC primitives implemented. Not yet wired to a daemon, isolated executor, or Agent process launcher.
+Status: broker decision core, signed-grant primitives, Linux IPC primitives, and an initial broker-only executor request handler are implemented. The executor handler verifies SO_PEERCRED, validates the exact request against the signed one-time grant, applies a bounded execution timeout, and limits captured output. It is not yet wired to a running broker daemon, a dedicated service UID, or the Agent process launcher.
 
 ## Owner broker core
 
@@ -30,5 +30,9 @@ The HMAC secret must be provisioned only to the owner broker and executor (for e
 - The current Agent still owns its existing process launch path and still runs under the interactive Ubuntu UID.
 - No dedicated service account, explicit mount namespace/project grant store, or rootless executor container is installed.
 - Unit tests prove protocol and socket primitives only, not OS-level isolation or a functioning owner-session service.
+
+The new `executor_service.py` is a first runtime boundary, not a complete deployment. It accepts a single bounded request per connection, checks the broker UID, rebuilds the canonical ApprovalRequest, consumes the signed grant before process launch, strips inherited environment variables, kills the process group on timeout, and returns only bounded output. Its AF_UNIX server requires a private service-owned parent directory and refuses to overwrite an existing socket path. Tests exercise the handler with the current test UID; this does not prove separation between real Linux service accounts. The async broker transport keeps the signed grant inside the broker-to-executor call.
+
+Remaining work before enabling isolated mode: implement the owner-session broker listener and Agent-to-broker client; provision separate non-login Agent and executor UIDs with narrow project grants; connect all Agent execution and process-lifecycle paths to the broker; add systemd units and a reversible setup/revoke workflow; and run real multi-UID Ubuntu integration tests. Do not enable this service or remove the existing local mode yet.
 
 Next: implement a broker daemon that accepts only the dedicated Agent UID, an executor-only socket that accepts only broker UID, and a fixed request schema. The broker must approve the canonical request and forward the signed envelope directly to the executor. The executor must independently verify and consume the envelope before launching the exact argv in the granted project. The Agent must never receive the signed token or have a direct subprocess fallback in isolated mode.

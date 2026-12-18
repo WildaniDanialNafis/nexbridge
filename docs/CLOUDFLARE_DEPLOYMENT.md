@@ -72,11 +72,11 @@ The existing `docs/SECURITY.md` explicitly limits NexBridge to trusted LAN use u
 - [ ] Dashboard traffic uses HTTPS and the Agent-to-relay connection uses WSS. No HTTP/WS fallback or public tunnel bypass is enabled.
 - [ ] The dashboard approval flow and Agent-side approval flag are verified; only an authenticated dashboard session can submit an approved command.
 - [ ] Rate limiting is configured for dashboard traffic and relay connection attempts. Review limits to avoid blocking the single Agent and dashboard sessions.
-- [ ] Persistent audit logging records command requests, explicit approvals, execution start/result, timestamps, and the authenticated operator. The current in-memory process output history is not a persistent audit log.
+- [ ] A remotely retained or tamper-resistant audit service records command requests, explicit approvals, execution start/result, timestamps, and a verified operator identity. The Agent now writes a local owner-only JSONL trail at `~/.local/state/nexbridge/audit.jsonl` (override with `NEXBRIDGE_AUDIT_LOG`) including request, client approval flag, and process outcome events. It does not authenticate the operator and can be modified by the same Ubuntu account, so it does not satisfy this release gate.
 - [ ] The Agent runs under a dedicated unprivileged Linux account or a container with filesystem and network restrictions. It must not have sudo/root access or access to unrelated personal files and credentials.
 - [ ] Preview/deployment URLs and alternate routes cannot bypass the Access-protected dashboard hostname.
 
-Several of these controls are not implemented by the current prototype and require separate hardening work. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
+The local Agent audit trail is an initial forensic improvement, but several required controls remain unimplemented and require separate hardening work. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
 
 Cloudflare Access is a perimeter control; it does not replace the dashboard's own authorization model or isolate Bash execution. Use a dedicated unprivileged OS account and OS/container restrictions for the Agent before treating this as a high-assurance remote administration system.
 

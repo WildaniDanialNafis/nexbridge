@@ -12,10 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, SignedApprovalGrant
+from .executor_process_control import ExecutorProcessController
 from .unix_ipc import peer_credentials, receive_json, send_json
 
 _MAX_OUTPUT_BYTES = 48 * 1024
 _MAX_TIMEOUT_SECONDS = 120
+_REQUEST_ID = __import__("re").compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> ApprovalRequest:
@@ -43,6 +45,7 @@ class ExecutorRequestHandler:
         granted_root: Path,
         broker_uid: int,
         authority: HMACGrantAuthority,
+        process_controller: ExecutorProcessController | None = None,
         timeout_seconds: int = _MAX_TIMEOUT_SECONDS,
     ) -> None:
         if type(broker_uid) is not int or broker_uid < 0:
@@ -52,14 +55,111 @@ class ExecutorRequestHandler:
         self.granted_root = Path(granted_root)
         self.broker_uid = broker_uid
         self.authority = authority
+        self.process_controller = process_controller
         self.timeout_seconds = timeout_seconds
         self._lock = threading.Lock()
+
+    def _handle_process_rpc(self, envelope: dict[str, Any]) -> dict[str, Any]:
+        if self.process_controller is None:
+            raise PermissionError("Executor process lifecycle RPC is not configured.")
+        rpc = envelope.get("rpc")
+        if not isinstance(rpc, dict) or not isinstance(rpc.get("action"), str):
+            raise ValueError("Executor process RPC tidak valid.")
+        action = rpc["action"]
+
+        if action == "start":
+            if set(envelope) != {"rpc", "grant"}:
+                raise ValueError("Process start wajib membawa tepat satu grant.")
+            required = {"action", "request_id", "project_path", "operation", "argv", "cwd"}
+            if set(rpc) != required or rpc["operation"] != "package_script":
+                raise ValueError("Skema process start tidak valid.")
+            token = envelope["grant"]
+            if not isinstance(token, str):
+                raise ValueError("Grant process start tidak valid.")
+            request_payload = {key: rpc[key] for key in required if key != "action"}
+            request = _request_from_payload(request_payload, self.granted_root)
+            if not self.authority.consume(SignedApprovalGrant(token), request):
+                raise PermissionError("Grant process start tidak valid, kedaluwarsa, atau sudah digunakan.")
+            result = self.process_controller.start(
+                project_path=request.project_path,
+                argv=rpc["argv"],
+                request=request,
+            )
+            return {"ok": True, "action": action, "request_id": request.request_id, **result}
+
+        if action == "stop":
+            if set(envelope) != {"rpc", "grant"}:
+                raise ValueError("Process stop wajib membawa tepat satu grant.")
+            required = {
+                "action", "request_id", "project_path", "operation",
+                "process_id", "argv", "cwd",
+            }
+            if set(rpc) != required or rpc["operation"] != "stop_process":
+                raise ValueError("Skema process stop tidak valid.")
+            process_id = rpc["process_id"]
+            expected_argv = ["nexbridge-process-stop", process_id]
+            if rpc["argv"] != expected_argv:
+                raise PermissionError("Stop grant harus terikat ke process ID yang diminta.")
+            token = envelope["grant"]
+            if not isinstance(token, str):
+                raise ValueError("Grant process stop tidak valid.")
+            request_payload = {
+                "request_id": rpc["request_id"],
+                "project_path": rpc["project_path"],
+                "operation": rpc["operation"],
+                "argv": rpc["argv"],
+                "cwd": rpc["cwd"],
+            }
+            request = _request_from_payload(request_payload, self.granted_root)
+            if not self.authority.consume(SignedApprovalGrant(token), request):
+                raise PermissionError("Grant process stop tidak valid, kedaluwarsa, atau sudah digunakan.")
+            result = self.process_controller.stop(
+                project_path=request.project_path,
+                process_id=process_id,
+                request=request,
+            )
+            return {"ok": True, "action": action, "request_id": request.request_id, **result}
+
+        if action == "read":
+            if set(envelope) != {"rpc"}:
+                raise ValueError("Process read tidak menerima grant atau field tambahan.")
+            required = {"action", "request_id", "project_path", "process_id", "after_sequence"}
+            if set(rpc) != required:
+                raise ValueError("Skema process read tidak valid.")
+            if not isinstance(rpc["request_id"], str) or not _REQUEST_ID.fullmatch(rpc["request_id"]):
+                raise ValueError("Request ID process read tidak valid.")
+            result = self.process_controller.read(
+                project_path=rpc["project_path"],
+                process_id=rpc["process_id"],
+                after_sequence=rpc["after_sequence"],
+            )
+            return {"ok": True, "action": action, "request_id": rpc["request_id"], **result}
+
+        if action == "list":
+            if set(envelope) != {"rpc"}:
+                raise ValueError("Process list tidak menerima grant atau field tambahan.")
+            required = {"action", "request_id", "project_path"}
+            if set(rpc) != required:
+                raise ValueError("Skema process list tidak valid.")
+            if not isinstance(rpc["request_id"], str) or not _REQUEST_ID.fullmatch(rpc["request_id"]):
+                raise ValueError("Request ID process list tidak valid.")
+            processes = self.process_controller.list(project_path=rpc["project_path"])
+            return {
+                "ok": True,
+                "action": action,
+                "request_id": rpc["request_id"],
+                "processes": processes,
+            }
+
+        raise ValueError("Executor process RPC action tidak dikenal.")
 
     def handle(self, connection: socket.socket) -> dict[str, Any]:
         peer = peer_credentials(connection)
         if peer.uid != self.broker_uid:
             raise PermissionError("Hanya owner broker yang boleh meminta eksekusi.")
         envelope = receive_json(connection)
+        if set(envelope) == {"rpc"} or set(envelope) == {"rpc", "grant"}:
+            return self._handle_process_rpc(envelope)
         if set(envelope) != {"request", "grant"}:
             raise ValueError("Envelope executor tidak valid.")
         request_payload = envelope["request"]
@@ -67,7 +167,6 @@ class ExecutorRequestHandler:
         if not isinstance(request_payload, dict) or not isinstance(token, str):
             raise ValueError("Grant atau request executor tidak valid.")
         request = _request_from_payload(request_payload, self.granted_root)
-        # consume() atomically rejects replay, expiry, tampering, and request mismatch.
         if not self.authority.consume(SignedApprovalGrant(token), request):
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
@@ -105,8 +204,6 @@ class ExecutorRequestHandler:
             output_size = output_file.tell()
             output_file.seek(max(0, output_size - _MAX_OUTPUT_BYTES))
             output = output_file.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
-            # Replacement characters can expand malformed byte streams. Keep the
-            # UTF-8 response comfortably below the IPC frame limit.
             encoded_output = output.encode("utf-8")
             if len(encoded_output) > _MAX_OUTPUT_BYTES:
                 output = encoded_output[-_MAX_OUTPUT_BYTES:].decode("utf-8", errors="ignore")
@@ -118,6 +215,10 @@ class ExecutorRequestHandler:
             "request_id": request.request_id,
             "project": project.name,
         }
+
+    def shutdown(self) -> None:
+        if self.process_controller is not None:
+            self.process_controller.shutdown()
 
 
 class ExecutorUnixServer:
@@ -152,7 +253,7 @@ class ExecutorUnixServer:
             address = str(self.socket_path)[1:]
             if not address.startswith("nexbridge-") or len(address) > 100 or not address.replace("-", "").replace("_", "").replace(".", "").isalnum():
                 raise ValueError("Nama abstract socket tidak valid.")
-            bind_address = "\0" + address
+            bind_address = "\\0" + address
         else:
             parent = self.socket_path.parent
             parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -209,7 +310,6 @@ class ExecutorUnixServer:
                         result = self.handler.handle(connection)
                         send_json(connection, result)
                     except Exception as exc:
-                        # Never disclose command output, grant material, or filesystem details.
                         try:
                             send_json(connection, {"ok": False, "error": type(exc).__name__})
                         except (OSError, ValueError):
@@ -217,6 +317,7 @@ class ExecutorUnixServer:
         finally:
             server.close()
             self._server = None
+            self.handler.shutdown()
             if not self._abstract:
                 try:
                     info = self.socket_path.lstat()
@@ -270,9 +371,54 @@ def _execute_approved_sync(
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(130)
         address = str(socket_path)
-        connection.connect("\0" + address[1:] if address.startswith("@") else address)
+        connection.connect("\\0" + address[1:] if address.startswith("@") else address)
         peer = peer_credentials(connection)
         if peer.uid != executor_uid:
             raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
         send_json(connection, {"request": request_payload, "grant": grant.token})
+        return receive_json(connection)
+
+
+async def execute_process_rpc(
+    *,
+    socket_path: Path,
+    executor_uid: int,
+    rpc: dict[str, Any],
+    grant: SignedApprovalGrant | None = None,
+) -> dict[str, Any]:
+    if not isinstance(rpc, dict) or rpc.get("action") not in {"start", "read", "list", "stop"}:
+        raise ValueError("Executor process RPC action tidak valid.")
+    requires_grant = rpc["action"] in {"start", "stop"}
+    if requires_grant != isinstance(grant, SignedApprovalGrant):
+        raise ValueError("Signed grant hanya wajib untuk process start/stop.")
+    if grant is not None and not grant.token:
+        raise ValueError("Signed grant process RPC kosong.")
+    return await asyncio.to_thread(
+        _execute_process_rpc_sync,
+        socket_path,
+        executor_uid,
+        rpc,
+        grant,
+    )
+
+
+def _execute_process_rpc_sync(
+    socket_path: Path,
+    executor_uid: int,
+    rpc: dict[str, Any],
+    grant: SignedApprovalGrant | None,
+) -> dict[str, Any]:
+    if type(executor_uid) is not int or executor_uid < 0:
+        raise ValueError("Executor UID tidak valid.")
+    envelope: dict[str, Any] = {"rpc": rpc}
+    if grant is not None:
+        envelope["grant"] = grant.token
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        address = str(socket_path)
+        connection.connect("\\0" + address[1:] if address.startswith("@") else address)
+        peer = peer_credentials(connection)
+        if peer.uid != executor_uid:
+            raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
+        send_json(connection, envelope)
         return receive_json(connection)

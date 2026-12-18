@@ -1007,7 +1007,7 @@ class ProcessManager:
             raise ValueError("Git belum terpasang di laptop.")
         if branch and (branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/")):
             raise ValueError("Nama branch tidak valid.")
-        if action in {"pull", "push"} and not branch:
+        if self.execution_mode == "production" and action in {"pull", "push"} and not branch:
             raise ValueError("Operasi Git pull/push wajib menyebutkan branch tujuan secara eksplisit.")
         actions: dict[str, list[str]] = {
             "fetch": ["fetch", "--prune", "origin"],

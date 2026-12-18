@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import re
-import secrets
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +11,6 @@ _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,80}$")
 _ENV_VALUE = re.compile(r"^[A-Za-z0-9_ ./,@:+-]{1,4096}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
 _BROKER_SOCKET = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
-_INSTANCE_ID = re.compile(r"^[A-Fa-f0-9-]{32,128}$")
 _RUNTIME_KEYS = frozenset({
     "NEXBRIDGE_AGENT_UID",
     "NEXBRIDGE_BROKER_UID",
@@ -253,149 +251,6 @@ def load_ed25519_public_key(path: Path):
         expected_mode=0o644,
     )
     return Ed25519PublicKey.from_public_bytes(content)
-
-
-def load_grant_key(path: Path, *, expected_gid: int) -> bytes:
-    content, _info = _read_open_file(
-        Path(path),
-        expected_gid=expected_gid,
-        min_size=32,
-        max_size=4096,
-    )
-    return content
-
-
-def load_executor_instance_id(
-    path: Path,
-    *,
-    expected_gid: int,
-    expected_owner_uid: int,
-) -> str:
-    content, _info = _read_open_file(
-        Path(path),
-        expected_gid=expected_gid,
-        min_size=64,
-        max_size=64,
-        expected_owner_uid=expected_owner_uid,
-        expected_mode=0o640,
-    )
-    try:
-        instance_id = content.decode("ascii")
-    except UnicodeDecodeError as exc:
-        raise PermissionError("Executor instance identifier must be ASCII hexadecimal.") from exc
-    if not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id):
-        raise PermissionError("Executor instance identifier must be exactly 64 hexadecimal characters.")
-    return instance_id
-
-
-def _write_executor_instance_file(target: Path, instance_id: str, *, shared_gid: int) -> None:
-    parent_info = target.parent.lstat()
-    if (
-        not stat.S_ISDIR(parent_info.st_mode)
-        or target.parent.is_symlink()
-        or parent_info.st_uid != os.geteuid()
-        or parent_info.st_gid != shared_gid
-        or stat.S_IMODE(parent_info.st_mode) != 0o750
-    ):
-        raise PermissionError("Executor runtime directory must be owned by Executor, group-shared, and mode 0750.")
-
-    temporary = target.parent / f".{target.name}.{secrets.token_hex(12)}.tmp"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(temporary, flags, 0o600)
-    try:
-        os.fchown(descriptor, os.geteuid(), shared_gid)
-        os.fchmod(descriptor, 0o640)
-        payload = instance_id.encode("ascii")
-        view = memoryview(payload)
-        while view:
-            written = os.write(descriptor, view)
-            if written <= 0:
-                raise OSError("Could not write Executor instance identifier.")
-            view = view[written:]
-        os.fsync(descriptor)
-    except Exception:
-        os.close(descriptor)
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
-        raise
-    else:
-        os.close(descriptor)
-    try:
-        os.replace(temporary, target)
-        directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0))
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
-    finally:
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
-
-
-def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int) -> None:
-    target = Path(path)
-    if (
-        not target.is_absolute()
-        or target.parent != Path("/run/nexbridge")
-        or target.name != "executor.instance"
-        or not isinstance(instance_id, str)
-        or not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id)
-        or type(shared_gid) is not int
-        or shared_gid <= 0
-    ):
-        raise ValueError("Executor instance file configuration is invalid.")
-    _write_executor_instance_file(target, instance_id, shared_gid=shared_gid)
-
-
-def validate_executor_socket_metadata(
-    parent_info: object,
-    socket_info: object,
-    *,
-    expected_uid: int,
-    expected_gid: int,
-) -> None:
-    if (
-        not stat.S_ISDIR(parent_info.st_mode)
-        or parent_info.st_uid != expected_uid
-        or parent_info.st_gid != expected_gid
-        or stat.S_IMODE(parent_info.st_mode) != 0o750
-    ):
-        raise PermissionError("Executor socket directory must be owned by Executor:shared and mode 0750.")
-    if (
-        not stat.S_ISSOCK(socket_info.st_mode)
-        or socket_info.st_uid != expected_uid
-        or socket_info.st_gid != expected_gid
-        or stat.S_IMODE(socket_info.st_mode) != 0o660
-        or socket_info.st_nlink != 1
-    ):
-        raise PermissionError("Executor socket must be a single-link Executor:shared socket with mode 0660.")
-
-
-def validate_executor_socket_file(path: Path, *, expected_uid: int, expected_gid: int) -> Path:
-    target = Path(path)
-    if (
-        not target.is_absolute()
-        or target.parent != Path("/run/nexbridge")
-        or not re.fullmatch(r"executor-[a-f0-9]{64}\.sock", target.name)
-        or target.parent.is_symlink()
-        or target.is_symlink()
-    ):
-        raise PermissionError("Executor socket path is not a valid per-instance runtime socket.")
-    parent_info = target.parent.lstat()
-    socket_info = target.lstat()
-    validate_executor_socket_metadata(
-        parent_info,
-        socket_info,
-        expected_uid=expected_uid,
-        expected_gid=expected_gid,
-    )
-    if not os.access(target, os.W_OK, effective_ids=True):
-        raise PermissionError("Broker UID cannot connect to the protected Executor socket.")
-    return target
 
 
 def validate_service_identity(

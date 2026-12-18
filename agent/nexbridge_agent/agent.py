@@ -480,6 +480,16 @@ class ProcessManager:
             raise RuntimeError(f"Isolated Broker/Executor rejected {action}: {error}")
         return result
 
+    def _trim_remote_history(self) -> None:
+        if len(self.remote_processes) <= MAX_PROCESS_HISTORY:
+            return
+        completed = sorted(
+            (item for item in self.remote_processes.values() if item.status not in {"running", "stopping"}),
+            key=lambda item: item.started_at,
+        )
+        for record in completed[:max(0, len(self.remote_processes) - MAX_PROCESS_HISTORY)]:
+            self.remote_processes.pop(record.process_id, None)
+
     async def _poll_remote_process(self, record: RemoteManagedProcess) -> None:
         failures = 0
         while record.status in {"running", "stopping"}:
@@ -490,6 +500,8 @@ class ProcessManager:
                 )
                 failures = 0
                 for item in result.get("lines", []):
+                    if not isinstance(item, dict):
+                        continue
                     sequence, line = item.get("sequence"), item.get("line")
                     if type(sequence) is int and sequence > record.sequence and isinstance(line, str):
                         record.sequence = sequence
@@ -526,6 +538,7 @@ class ProcessManager:
             status=result.get("status", "running"), exit_code=result.get("exit_code"),
             operator_email=operator_email)
         self.remote_processes[process_id] = record
+        self._trim_remote_history()
         await self.send({"type": "process_started", "request_id": request_id, **record.public()})
         if record.status in {"running", "stopping"}:
             record.poller = asyncio.create_task(self._poll_remote_process(record))

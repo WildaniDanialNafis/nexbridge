@@ -1,6 +1,6 @@
 # Landlock Filesystem Boundary
 
-**Status:** Implemented as a standalone policy function; not wired into a process launcher or Executor runtime yet.
+**Status:** Wired into the Broker-approved package-script process lifecycle. The launcher integration is covered by CI tests, but one-shot command execution and real multi-UID Ubuntu host validation remain outstanding.
 
 ## Supported kernel interface
 
@@ -34,17 +34,27 @@ Therefore this policy provides **content-write isolation, not complete snapshot 
 
 ## Process requirements
 
-`apply_landlock` restricts the calling thread and its future descendants. It refuses multi-threaded callers. The production integration must run it inside a fresh single-threaded launcher process created with `close_fds=True`, with no inherited project file descriptors. If `PR_SET_NO_NEW_PRIVS` or any Landlock syscall fails, the launcher must terminate and must never execute the requested command.
+`apply_landlock` restricts the calling thread and its future descendants. It refuses multi-threaded callers. The package-script path now starts a fresh single-threaded `nexbridge_agent.landlock_launcher` process with `close_fds=True`, changes into the per-process writable workspace, applies Landlock, and then calls `execvpe` with the exact approved package-manager argv. The launcher inherits only stdin/stdout/stderr; the source project is not passed as a working directory or inherited project file descriptor.
 
-The module does not itself spawn or execute commands. A future launcher must apply the policy and then `exec` the requested argv directly, preserving bounded output, timeout, and process-group controls.
+Before launch, the Executor:
+1. Uses the race-checked snapshot scanner to copy the granted project into a content-addressed snapshot store.
+2. Rechecks that the snapshot's exact `package.json` bytes match the owner-approved command fingerprint.
+3. Copies the snapshot into a fresh per-process workspace. Package scripts run only from this workspace; package-manager caches and temporary files are placed inside it.
+4. Gives the launcher explicit runtime directories, the read-only snapshot, and the writable workspace. Any unsupported kernel, ABI, path, or syscall failure prevents `exec`.
+
+The original project tree is not granted to the child. The snapshot receives read/execute-only Landlock rights; the workspace receives the bounded writable rights described above. The process table retains output/timeout/process-group supervision.
+
+This is currently integrated only for the Broker-approved package-script lifecycle RPC (`start/read/list/stop`). The one-shot Executor operations (`command_console`, `bash_script`, and `git_*`) still use the separate one-shot execution implementation and are **not yet Landlock-confined**. They must be migrated before the complete execution surface can be considered isolated.
+
+The snapshot digest is currently returned as process metadata, but the signed owner grant still binds the exact package manifest and argv, not the entire project snapshot digest. The full snapshot content is captured race-safely at launch, but binding the full digest into the approval protocol remains follow-up work.
 
 ## Not yet provided
 
-- No Agent/Broker approval integration or signed snapshot digest claim.
-- No Executor-side snapshot creation/verification integration.
-- No process launcher or command-route migration.
-- No per-project UID, read-only mount, or metadata isolation.
+- No per-project execution UID or trusted snapshot-owner UID/read-only mount; the Executor and its child currently share one UID.
+- No full snapshot digest binding in the signed owner grant.
+- One-shot command_console/bash_script/git_* execution remains outside this Landlock launcher.
+- No per-project UID, trusted snapshot-owner UID, read-only mount, or metadata isolation.
 - No network isolation, credential isolation, or remote Git destination binding.
 - No workspace cleanup/quota policy or writeback/export behavior.
 
-Production remains **NO-GO** until the launcher is integrated into every user-controlled execution path and adversarial Ubuntu multi-UID tests pass.
+Production remains **NO-GO** until one-shot execution is also confined, snapshot digests are bound into owner grants, per-project execution/snapshot identities or a read-only mount are provisioned, and adversarial Ubuntu multi-UID tests pass.

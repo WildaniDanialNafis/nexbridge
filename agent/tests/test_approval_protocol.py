@@ -176,13 +176,20 @@ class ApprovalProtocolTest(unittest.TestCase):
         self.now += 2
         self.assertFalse(self.verifier.consume(grant, self.request))
 
+    def test_rejects_malformed_token_segments(self):
+        for token in ("!", "a.b.c", "%%%." + "A" * 43, "A." + "!" * 43):
+            with self.subTest(token=token):
+                self.assertFalse(self.verifier.consume(type(self.signer.issue(self.request))(token), self.request))
+
     def test_rejects_short_key_and_invalid_ttl(self):
         with self.assertRaises(ValueError):
             HMACGrantAuthority(b"short", "executor")
         with self.assertRaises(ValueError):
             self.signer.issue(self.request, ttl_seconds=31)
         with self.assertRaises(ValueError):
-            command_digest(["x" * 16000] * 4, self.project)
+            self.signer.issue(self.request, ttl_seconds=float("nan"))
+        with self.assertRaises(ValueError):
+            self.signer.issue(self.request, ttl_seconds=True)
         with self.assertRaises(ValueError):
             command_digest(["x" * 16000] * 4, self.project)
 

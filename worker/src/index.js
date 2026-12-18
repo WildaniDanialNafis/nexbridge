@@ -13,6 +13,15 @@ const DASHBOARD_REQUESTS = new Set([
   "run_shell_script",
 ]);
 
+const COMMAND_REQUESTS = new Set([
+  "run_script",
+  "run_terminal_command",
+  "run_shell_script",
+  "git_action",
+  "stop_process",
+  "restart_process",
+]);
+
 const AGENT_RESPONSES = new Set([
   "folder_list",
   "folder_created",
@@ -30,6 +39,12 @@ const AGENT_RESPONSES = new Set([
 export class DeviceRoom {
   sockets = new Map();
   socketIdentities = new Map();
+  socketIps = new Map();
+
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
 
   async fetch(request) {
     const url = new URL(request.url);
@@ -49,6 +64,7 @@ export class DeviceRoom {
         if (peerRole !== "agent") continue;
         this.sockets.delete(peer);
         this.socketIdentities.delete(peer);
+        this.socketIps.delete(peer);
         try { peer.close(1012, "Agent session replaced by a newer connection"); } catch { /* stale socket */ }
       }
     }
@@ -60,6 +76,8 @@ export class DeviceRoom {
     this.sockets.set(server, role);
     const operatorEmail = role === "dashboard" ? request.headers.get("X-NexBridge-Access-Email") : null;
     if (operatorEmail) this.socketIdentities.set(server, operatorEmail);
+    const clientIp = request.headers.get("X-NexBridge-Client-IP");
+    if (clientIp) this.socketIps.set(server, clientIp);
 
     const send = (peer, payload) => {
       try {
@@ -67,6 +85,7 @@ export class DeviceRoom {
       } catch {
         this.sockets.delete(peer);
         this.socketIdentities.delete(peer);
+        this.socketIps.delete(peer);
       }
     };
 
@@ -80,7 +99,7 @@ export class DeviceRoom {
       send(server, { type: "agent_status", message: agentOnline ? "online" : "offline" });
     }
 
-    server.addEventListener("message", (event) => {
+    server.addEventListener("message", async (event) => {
       const raw = String(event.data);
       if (raw.length > 48_000) {
         send(server, { type: "error", message: "Message is too large. Maximum WebSocket message size is 48 KB." });
@@ -109,6 +128,39 @@ export class DeviceRoom {
       if (!message || typeof message.type !== "string" || !allowed.has(message.type)) {
         send(server, { type: "error", request_id: message?.request_id, message: "Operation is not permitted." });
         return;
+      }
+
+      if (role === "dashboard" && COMMAND_REQUESTS.has(message.type)) {
+        const verifiedEmail = this.socketIdentities.get(server);
+        const clientIp = this.socketIps.get(server);
+        const rateLimitKey = verifiedEmail ? `user:${verifiedEmail}` : `ip:${clientIp || "unknown"}`;
+        if (this.env?.DASHBOARD_COMMAND_LIMITER) {
+          try {
+            const rateLimit = await this.env.DASHBOARD_COMMAND_LIMITER.limit({ key: rateLimitKey });
+            if (!rateLimit.success) {
+              send(server, {
+                type: "error",
+                request_id: message.request_id,
+                message: "Batas perintah tercapai. Tunggu satu menit sebelum mencoba lagi.",
+              });
+              return;
+            }
+          } catch {
+            send(server, {
+              type: "error",
+              request_id: message.request_id,
+              message: "Pembatasan perintah tidak tersedia. Operasi ditolak.",
+            });
+            return;
+          }
+        } else if (this.env?.REQUIRE_ACCESS_IDENTITY === "true") {
+          send(server, {
+            type: "error",
+            request_id: message.request_id,
+            message: "Pembatasan perintah belum dikonfigurasi. Operasi ditolak.",
+          });
+          return;
+        }
       }
 
       // Route dashboard commands only to the Agent. Route Agent output to dashboards.
@@ -141,6 +193,7 @@ export class DeviceRoom {
       const wasCurrentAgent = role === "agent" && this.sockets.get(server) === "agent";
       this.sockets.delete(server);
       this.socketIdentities.delete(server);
+      this.socketIps.delete(server);
       if (wasCurrentAgent && ![...this.sockets.values()].includes("agent")) {
         for (const [peer, peerRole] of this.sockets) {
           if (peerRole === "dashboard") send(peer, { type: "agent_status", message: "offline" });
@@ -151,6 +204,7 @@ export class DeviceRoom {
     server.addEventListener("error", () => {
       this.sockets.delete(server);
       this.socketIdentities.delete(server);
+      this.socketIps.delete(server);
     });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -235,7 +289,10 @@ const worker = {
     const headers = new Headers(request.headers);
     // Never trust identity headers supplied by a browser or Agent.
     headers.delete("x-nexbridge-access-email");
+    headers.delete("x-nexbridge-client-ip");
     if (accessEmail) headers.set("X-NexBridge-Access-Email", accessEmail);
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp) headers.set("X-NexBridge-Client-IP", clientIp);
     const roomRequest = new Request(request, { headers });
 
     console.log(`[NexBridge] WebSocket accepted: role=${role}, device=${match[1]}, access=${accessRequired ? "required" : "local-token"}`);

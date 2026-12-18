@@ -202,7 +202,7 @@ class HMACGrantAuthority:
         return SignedApprovalGrant(token)
 
     def consume(self, grant: SignedApprovalGrant, request: ApprovalRequest) -> bool:
-        if not isinstance(grant, SignedApprovalGrant) or not isinstance(grant.token, str):
+        if not isinstance(grant, SignedApprovalGrant) or not isinstance(grant.token, str) or len(grant.token) > 8192:
             return False
         try:
             encoded_payload, encoded_signature = grant.token.split(".", 1)

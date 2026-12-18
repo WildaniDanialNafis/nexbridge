@@ -155,9 +155,13 @@ def apply_execution_landlock(*, snapshot_path: Path, workspace_path: Path) -> in
 
     try:
         # Only system runtime files are readable/executable outside the project.
+        seen_system_paths: set[Path] = set()
         for system_path in (Path("/usr"), Path("/bin"), Path("/sbin"), Path("/lib"), Path("/lib64")):
             if system_path.exists():
-                _add_path_rule(libc, add_number, ruleset_fd, system_path, _READ_EXECUTE)
+                resolved = system_path.resolve(strict=True)
+                if resolved not in seen_system_paths:
+                    _add_path_rule(libc, add_number, ruleset_fd, resolved, _READ_EXECUTE)
+                    seen_system_paths.add(resolved)
         for system_file in (Path("/etc/ld.so.cache"), Path("/dev/null"), Path("/dev/urandom")):
             if system_file.exists():
                 rights = _READ_FILE if system_file != Path("/dev/null") else _READ_FILE | _WRITE_FILE
@@ -171,10 +175,15 @@ def apply_execution_landlock(*, snapshot_path: Path, workspace_path: Path) -> in
             if child.exists():
                 _add_path_rule(libc, add_number, ruleset_fd, child, _WORKSPACE_ACCESS)
 
-        # Landlock v6 supports atomic no_new_privs setup and abstract-socket
-        # scoping. This launcher is single-threaded, so TSYNC is unnecessary.
+        # The launcher is a fresh, single-threaded process. Set no_new_privs
+        # explicitly, then enforce the complete ruleset with no optional flags.
         try:
-            _syscall(libc, restrict_number, ctypes.c_int(ruleset_fd), ctypes.c_uint32(1))
+            libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+            libc.prctl.restype = ctypes.c_int
+            if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error))
+            _syscall(libc, restrict_number, ctypes.c_int(ruleset_fd), ctypes.c_uint32(0))
         except OSError as exc:
             raise LandlockError("Could not enforce the Landlock ruleset.") from exc
     finally:

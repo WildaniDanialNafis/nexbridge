@@ -294,7 +294,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         )
         websocket = RecordingWebSocket()
         manager.set_websocket(websocket)
-        response = {"ok": True, "exit_code": 0, "output": "terminal-ok\\n", "timed_out": False}
+        response = {"ok": True, "exit_code": 0, "output": "terminal-ok\n", "timed_out": False}
 
         with patch("nexbridge_agent.agent.request_execution", new=AsyncMock(return_value=response)) as request:
             record = await manager.start_terminal("sample-app", "pwd", approved=False, request_id="terminal-one-shot")
@@ -317,7 +317,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             broker_uid=os.getuid(), broker_projects={"sample-app"},
         )
         with patch("nexbridge_agent.agent.request_execution", new=AsyncMock(return_value={
-            "ok": True, "exit_code": 0, "output": "broker-bash-ok\\n", "timed_out": False,
+            "ok": True, "exit_code": 0, "output": "broker-bash-ok\n", "timed_out": False,
         })) as request:
             record = await manager.start_shell_script(
                 "sample-app", "printf 'broker-bash-ok'", approved=True,
@@ -338,7 +338,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         )
         websocket = RecordingWebSocket()
         manager.set_websocket(websocket)
-        status_output = "## main...origin/main [ahead 2, behind 1]\\n M README.md\\n?? notes.txt\\n"
+        status_output = "## main...origin/main [ahead 2, behind 1]\n M README.md\n?? notes.txt\n"
 
         async def broker_execution(**kwargs):
             if kwargs["operation"] == "command_console":

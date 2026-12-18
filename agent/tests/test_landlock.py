@@ -176,12 +176,16 @@ else:
     raise AssertionError("snapshot write was not denied")
 
 python_executable = str(Path(sys.executable).resolve())
+child_code = (
+    "import os,sys\\n"
+    "try:\\n"
+    " os.open(sys.argv[1], os.O_RDONLY)\\n"
+    "except PermissionError:\\n"
+    " raise SystemExit(0)\\n"
+    "raise SystemExit(9)\\n"
+)
 child = subprocess.run(
-    [python_executable, "-S", "-c",
-     "import pathlib,sys; "
-     "p=pathlib.Path(sys.argv[1]); "
-     "exec('try:\\n p.open(\\\'rb\\\').read()\\nexcept PermissionError:\\n raise SystemExit(0)\\nraise SystemExit(9)')",
-     str(sibling_file)],
+    [python_executable, "-S", "-c", child_code, str(sibling_file)],
     capture_output=True,
     text=True,
     timeout=10,

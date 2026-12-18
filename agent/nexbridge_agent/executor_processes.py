@@ -22,6 +22,8 @@ _MAX_RUNTIME_SECONDS = 24 * 60 * 60
 class _ProcessRecord:
     process_id: str
     project: str
+    script: str
+    package_manager: str
     process: subprocess.Popen[bytes]
     started_at: float
     deadline: float
@@ -52,7 +54,7 @@ class ExecutorProcessTable:
         self._records: dict[str, _ProcessRecord] = {}
         self._lock = threading.RLock()
 
-    def start(self, *, project: Path, argv: list[str], environment: dict[str, str]) -> dict[str, Any]:
+    def start(self, *, project: Path, argv: list[str], environment: dict[str, str], script: str = "", package_manager: str = "") -> dict[str, Any]:
         project = Path(project).resolve(strict=True)
         if not project.is_dir() or not isinstance(argv, list) or not argv:
             raise ValueError("Proyek atau argumen proses tidak valid.")
@@ -78,6 +80,8 @@ class ExecutorProcessTable:
             record = _ProcessRecord(
                 process_id=process_id,
                 project=str(project),
+                script=script,
+                package_manager=package_manager,
                 process=process,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
@@ -209,6 +213,8 @@ class ExecutorProcessTable:
         return {
             "process_id": record.process_id,
             "project": Path(record.project).name,
+            "script": record.script,
+            "package_manager": record.package_manager,
             "pid": record.process.pid,
             "started_at_monotonic": record.started_at,
             "status": record.status,

@@ -205,6 +205,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             sandbox_required=False,
             execution_mode="production",
         )
+        manager.approval_gate.approve = AsyncMock(return_value=True)
         with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
             await manager.start("sample-app", "build", require_local_approval=False)
         with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):

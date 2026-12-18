@@ -1,0 +1,41 @@
+[Unit]
+Description=NexBridge isolated relay-facing Agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=nexbridge-agent
+Group=nexbridge-agent
+SupplementaryGroups=nexbridge-project-read
+WorkingDirectory=/opt/nexbridge/agent
+EnvironmentFile=/etc/nexbridge/agent.env
+Environment=NEXBRIDGE_AUDIT_LOG=/var/lib/nexbridge-agent/audit.jsonl
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.agent
+Restart=on-failure
+RestartSec=3
+StateDirectory=nexbridge-agent
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/srv/nexbridge/projects
+ReadWritePaths=/var/lib/nexbridge-agent
+InaccessiblePaths=/etc/nexbridge /run/nexbridge-executor
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

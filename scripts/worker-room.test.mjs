@@ -111,3 +111,91 @@ test("Agent disconnect notifies dashboards only when the active Agent leaves", a
 test.after(() => {
   globalThis.Response = OriginalResponse;
 });
+
+
+function relayRequest(path, { role, token, upgrade = true } = {}) {
+  const url = new URL(path, "https://relay.example");
+  if (role) url.searchParams.set("role", role);
+  if (token) url.searchParams.set("token", token);
+  return new Request(url, {
+    headers: upgrade ? { Upgrade: "websocket" } : {},
+  });
+}
+
+function relayEnvironment() {
+  const routed = [];
+  return {
+    routed,
+    env: {
+      AGENT_TOKEN: "agent-secret",
+      DASHBOARD_TOKEN: "dashboard-secret",
+      BRIDGE_ROOMS: {
+        idFromName(deviceId) { return deviceId; },
+        get(deviceId) {
+          return {
+            async fetch(request) {
+              routed.push({ deviceId, url: request.url });
+              return new Response(null, { status: 101 });
+            },
+          };
+        },
+      },
+    },
+  };
+}
+
+test("relay rejects a missing or invalid bearer token", async () => {
+  const { env } = relayEnvironment();
+  const missing = await worker.fetch(relayRequest("/ws/ubuntu-main", { role: "agent" }), env);
+  const invalid = await worker.fetch(relayRequest("/ws/ubuntu-main", { role: "agent", token: "wrong" }), env);
+  assert.equal(missing.status, 401);
+  assert.equal(invalid.status, 401);
+});
+
+test("relay keeps Agent and Dashboard credentials separate", async () => {
+  const { env } = relayEnvironment();
+  const agentWithDashboardToken = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: env.DASHBOARD_TOKEN }),
+    env,
+  );
+  const dashboardWithAgentToken = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "dashboard", token: env.AGENT_TOKEN }),
+    env,
+  );
+  assert.equal(agentWithDashboardToken.status, 401);
+  assert.equal(dashboardWithAgentToken.status, 401);
+});
+
+test("relay rejects unknown roles and non-WebSocket requests", async () => {
+  const { env } = relayEnvironment();
+  const unknownRole = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "admin", token: "dashboard-secret" }),
+    env,
+  );
+  const noUpgrade = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret", upgrade: false }),
+    env,
+  );
+  assert.equal(unknownRole.status, 401);
+  assert.equal(noUpgrade.status, 426);
+});
+
+test("relay routes authenticated connections to the requested device room", async () => {
+  const { env, routed } = relayEnvironment();
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+  );
+  assert.equal(response.status, 101);
+  assert.equal(routed.length, 1);
+  assert.equal(routed[0].deviceId, "ubuntu-main");
+  assert.equal(new URL(routed[0].url).searchParams.get("role"), "agent");
+});
+
+test("relay status endpoint remains available without WebSocket authentication", async () => {
+  const { env, routed } = relayEnvironment();
+  const response = await worker.fetch(new Request("https://relay.example/"), env);
+  assert.equal(response.status, 200);
+  assert.match(response.body, /NexBridge relay is running/);
+  assert.equal(routed.length, 0);
+});

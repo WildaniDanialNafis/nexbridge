@@ -90,6 +90,16 @@ NEXBRIDGE_LAN_IP_OVERRIDE=192.168.18.248 npm run start:lan
 
 Ganti alamat contoh dengan IPv4 Wi-Fi/Ethernet laptop yang benar-benar dapat dijangkau HP. Override hanya diterima bila alamat tersebut terdeteksi aktif pada laptop.
 
+## Mode Dashboard saja saat sandbox Agent gagal
+
+Jika launcher normal berhenti karena preflight systemd sandbox gagal, dashboard tetap bisa dibuka untuk pemeriksaan UI/status tanpa menjalankan Agent:
+
+```bash
+npm run start:lan:dashboard
+```
+
+Mode ini hanya menyalakan Worker (8787) dan Next.js (3001). Python Agent sengaja tidak dijalankan sehingga status Agent harus tetap **Offline**. Operasi proyek, Git, dan eksekusi command tidak tersedia karena tidak ada Agent yang tersambung. Ini bukan perbaikan sandbox, bukan mode eksekusi, dan bukan bukti keamanan produksi. Hentikan dengan Ctrl+C. Jangan mengubah konfigurasi agar Agent dipaksa berjalan di luar sandbox. Setelah integrasi Broker–Executor dan isolasi dedicated UID selesai serta diuji, gunakan kembali `npm run start:lan`.
+
 ## 6. Project Manager dan Git Manager
 
 - Proyek harus berada langsung di `~/Downloads` dan memiliki `package.json` reguler.

@@ -1,14 +1,39 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import struct
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
 
 _MAX_FRAME_BYTES = 64 * 1024
 _PEERCRED_STRUCT = struct.Struct("3i")
 _FRAME_LENGTH = struct.Struct("!I")
+_ABSTRACT_SOCKET = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
+_FILESYSTEM_SOCKETS = {
+    "/run/nexbridge-broker/agent.sock",
+    "/run/nexbridge-executor/executor.sock",
+}
+
+
+def unix_socket_address(name: str | Path) -> str:
+    """Resolve only the two protected production paths or test abstract names."""
+    value = str(name)
+    if _ABSTRACT_SOCKET.fullmatch(value):
+        return "\\0" + value[1:]
+    if value not in _FILESYSTEM_SOCKETS:
+        raise ValueError("NexBridge IPC socket path is not an approved protected endpoint.")
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("NexBridge IPC socket path must be absolute and traversal-free.")
+    for parent in path.parents:
+        if parent == Path("/"):
+            continue
+        if parent.is_symlink():
+            raise PermissionError("NexBridge IPC socket path contains a symlinked parent.")
+    return value
 
 
 @dataclass(frozen=True, slots=True)

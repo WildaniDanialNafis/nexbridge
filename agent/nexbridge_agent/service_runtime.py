@@ -177,8 +177,8 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
             raise ValueError("Ed25519 key files must be stored under /etc/nexbridge without traversal.")
     if private_key_file == public_key_file:
         raise ValueError("Ed25519 private and public key paths must be different.")
-    if not _BROKER_SOCKET.fullmatch(executor_socket) or executor_socket == values["NEXBRIDGE_BROKER_SOCKET"]:
-        raise ValueError("Executor socket must use a distinct reserved @nexbridge- abstract namespace.")
+    if executor_socket != "/run/nexbridge/executor.sock":
+        raise ValueError("Executor socket must use the protected /run/nexbridge/executor.sock runtime path.")
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")

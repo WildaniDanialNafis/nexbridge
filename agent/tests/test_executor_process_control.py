@@ -16,7 +16,7 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         (self.project / "package.json").write_text(
             '{"scripts":{"dev":"node server.js","build":"node build.js"}}'
         )
-        self.bin = self.root / "bin"
+        self.bin = self.project / "bin"
         self.bin.mkdir()
         self.npm = self.bin / "npm"
         self.npm.write_text(

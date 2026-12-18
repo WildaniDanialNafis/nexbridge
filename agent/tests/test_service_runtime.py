@@ -182,7 +182,8 @@ class RuntimeEntrypointTests(unittest.TestCase):
         self.assertIn("load_ed25519_public_key(", executor)
         self.assertIn('require_systemd_unit("nexbridge-executor.service")', executor)
         self.assertIn("socket_path=Path(config.executor_socket)", executor)
-        self.assertIn("socket_mode=0o600", executor)
+        self.assertIn("socket_mode=0o660", executor)
+        self.assertIn("socket_gid=config.shared_gid", executor)
 
 
 class SystemdTemplateTests(unittest.TestCase):
@@ -199,7 +200,9 @@ class SystemdTemplateTests(unittest.TestCase):
             self.assertIn("CapabilityBoundingSet=", content)
         self.assertIn("ReadOnlyPaths=/opt/nexbridge /var/lib/nexbridge/projects", agent)
         self.assertIn("ReadWritePaths=/var/lib/nexbridge/projects", executor)
-        self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
+        self.assertIn("Group=nexbridge-shared", executor)
+        self.assertIn("RuntimeDirectory=nexbridge", executor)
+        self.assertIn("RuntimeDirectoryMode=0750", executor)
         self.assertNotIn("SupplementaryGroups=nexbridge-shared", agent)
         self.assertNotIn("RuntimeDirectory=", executor)
         self.assertNotIn("/run/nexbridge", executor)

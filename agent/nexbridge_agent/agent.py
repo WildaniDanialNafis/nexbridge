@@ -1013,7 +1013,7 @@ class ProcessManager:
         git = shutil.which("git")
         if not git:
             raise ValueError("Git belum terpasang di laptop.")
-        if branch and (branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/")):
+        if branch and (not isinstance(branch, str) or branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/")):
             raise ValueError("Nama branch tidak valid.")
         if self.execution_mode == "production" and action in {"pull", "push"} and not branch:
             raise ValueError("Operasi Git pull/push wajib menyebutkan branch tujuan secara eksplisit.")

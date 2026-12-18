@@ -14,6 +14,7 @@ from .service_runtime import (
     load_grant_key,
     load_runtime_config,
     require_controlling_tty,
+    validate_executor_socket_file,
     validate_project_access,
     validate_service_identity,
 )
@@ -41,6 +42,11 @@ def run(env_file: Path) -> None:
         expected_gid=config.shared_gid,
         expected_owner_uid=config.executor_uid,
     )
+    executor_socket = validate_executor_socket_file(
+        Path(f"/run/nexbridge/executor-{instance_id}.sock"),
+        expected_uid=config.executor_uid,
+        expected_gid=config.shared_gid,
+    )
     authority = HMACGrantAuthority(secret, instance_id)
 
     # The Broker deliberately stays attached to the owner's terminal. A
@@ -49,7 +55,7 @@ def run(env_file: Path) -> None:
     server = OwnerBrokerServer(
         socket_name=config.broker_socket,
         agent_uid=config.agent_uid,
-        executor_socket_name=f"/run/nexbridge/executor-{instance_id}.sock",
+        executor_socket_name=str(executor_socket),
         executor_uid=config.executor_uid,
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),

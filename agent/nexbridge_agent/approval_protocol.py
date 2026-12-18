@@ -51,7 +51,14 @@ def _validate_git_operation_argv(operation: str, argv: list[str]) -> None:
     branch_pattern = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 
     def valid_branch(value: str) -> bool:
-        return bool(branch_pattern.fullmatch(value)) and ".." not in value.split("/")
+        return (
+            bool(branch_pattern.fullmatch(value))
+            and not value.startswith(("-", "/"))
+            and not value.endswith(("/", ".lock"))
+            and "//" not in value
+            and ".." not in value.split("/")
+            and "@{" not in value
+        )
 
     valid = False
     if operation == "git_fetch":

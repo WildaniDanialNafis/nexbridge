@@ -11,7 +11,7 @@ The repository already has an executor-local `ExecutorProcessTable` and an `Exec
 
 Add a strict, bounded Broker → Executor RPC surface for process lifecycle operations:
 
-- `start`: requires owner approval and a one-time HMAC grant bound to request ID, canonical project, `package_script` operation, argv, cwd, and the current package manifest digest.
+- `start`: requires owner approval and a one-time HMAC grant bound to request ID, canonical project, `package_script` operation, argv, cwd, and the exact package manifest bytes shown to the owner. Command/script text is JSON-escaped in the TTY prompt to prevent terminal-control injection.
 - `stop`: requires owner approval and a one-time grant bound to the exact opaque process ID and project.
 - `read`: read-only, broker-UID authenticated, and bound to the granted project and process ID.
 - `list`: read-only, broker-UID authenticated, and restricted to one explicitly granted project.

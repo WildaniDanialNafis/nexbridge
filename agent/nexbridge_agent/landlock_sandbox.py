@@ -221,10 +221,10 @@ def launcher_environment(workspace: Path, *, application_root: Path) -> dict[str
 def launcher_argv(*, snapshot_path: Path, workspace_path: Path, argv: list[str], python: str, application_root: Path) -> list[str]:
     if not isinstance(argv, list) or not argv or any(not isinstance(item, str) or not item or "\x00" in item for item in argv):
         raise ValueError("Sandbox command argv is invalid.")
-    launcher = Path(application_root) / "nexbridge_agent" / "sandbox_launcher.py"
     return [
         python,
-        str(launcher),
+        "-m",
+        "nexbridge_agent.sandbox_launcher",
         "--snapshot",
         str(Path(snapshot_path).resolve(strict=True)),
         "--workspace",

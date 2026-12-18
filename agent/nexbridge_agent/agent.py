@@ -1,0 +1,795 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+try:
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import ConnectionClosed, InvalidStatus
+except ImportError:  # Unit tests for local filesystem/process logic need no network package.
+    connect = None
+
+    class ConnectionClosed(Exception):
+        pass
+
+    class InvalidStatus(Exception):
+        pass
+
+NAME_PATTERN = re.compile(r"^[a-zA-Z0-9._ -]{1,64}$")
+SCRIPT_PATTERN = re.compile(r"^[a-zA-Z0-9:_-]{1,80}$")
+ALLOWED_MESSAGES = {
+    "list_folders", "create_folder", "list_projects", "list_processes",
+    "run_script", "stop_process", "restart_process",
+    "git_status", "git_action", "run_terminal_command", "run_shell_script",
+}
+MAX_ACTIVE_PROCESSES = 8
+MAX_PROCESS_HISTORY = 40
+MAX_LOG_LINE = 3000
+MAX_TERMINAL_COMMAND = 1000
+MAX_SHELL_SCRIPT = 16000
+TERMINAL_COMMANDS = {"git", "npm", "pnpm", "yarn", "bun", "node", "python", "python3", "pip", "pip3", "ls", "pwd", "cat", "head", "tail", "grep"}
+GIT_SUBCOMMANDS = {"status", "diff", "log", "branch", "remote", "fetch", "pull", "push", "add", "commit", "switch"}
+GIT_MUTATING = {"fetch", "pull", "push", "add", "commit", "switch"}
+
+
+def allowed_directory() -> Path:
+    path = (Path.home() / "Downloads").resolve(strict=True)
+    if not path.is_dir():
+        raise RuntimeError(f"Allowed path is not a directory: {path}")
+    return path
+
+
+def list_folders(root: Path) -> list[dict[str, str]]:
+    return [
+        {"name": item.name}
+        for item in sorted(root.iterdir(), key=lambda entry: entry.name.casefold())
+        if item.is_dir() and not item.is_symlink()
+    ]
+
+
+def create_folder(root: Path, name: str) -> Path:
+    if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name) or name in {".", ".."}:
+        raise ValueError("Nama folder harus 1–64 karakter: huruf, angka, titik, spasi, _ atau -.")
+    target = (root / name).resolve(strict=False)
+    if target.parent != root or target == root:
+        raise ValueError("Path folder berada di luar direktori yang diizinkan.")
+    target.mkdir(mode=0o755, exist_ok=False)
+    return target
+
+
+def project_directory(root: Path, project_name: str) -> Path:
+    if not isinstance(project_name, str) or not project_name or project_name in {".", ".."}:
+        raise ValueError("Nama proyek tidak valid.")
+    if "/" in project_name or "\\" in project_name or "\x00" in project_name:
+        raise ValueError("Proyek harus berupa folder langsung di ~/Downloads.")
+    candidate = root / project_name
+    if candidate.is_symlink() or not candidate.is_dir():
+        raise ValueError("Folder proyek tidak ditemukan atau tidak diizinkan.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != root:
+        raise ValueError("Proyek harus berada langsung di ~/Downloads.")
+    package_file = resolved / "package.json"
+    if package_file.is_symlink() or not package_file.is_file():
+        raise ValueError("package.json tidak ditemukan pada proyek ini.")
+    return resolved
+
+
+def read_package(project_path: Path) -> dict:
+    package_file = project_path / "package.json"
+    if package_file.is_symlink() or not package_file.is_file():
+        raise ValueError("package.json tidak ditemukan.")
+    try:
+        package = json.loads(package_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"package.json tidak valid: {exc}") from exc
+    if not isinstance(package, dict):
+        raise ValueError("Format package.json tidak valid.")
+    return package
+
+
+def detect_package_manager(project_path: Path, package: dict | None = None) -> str:
+    if (project_path / "bun.lockb").exists() or (project_path / "bun.lock").exists():
+        return "bun"
+    if (project_path / "pnpm-lock.yaml").exists():
+        return "pnpm"
+    if (project_path / "yarn.lock").exists():
+        return "yarn"
+    declared = package.get("packageManager", "") if isinstance(package, dict) else ""
+    if isinstance(declared, str):
+        manager = declared.split("@", 1)[0]
+        if manager in {"npm", "pnpm", "yarn", "bun"}:
+            return manager
+    return "npm"
+
+
+def detect_framework(package: dict) -> str:
+    deps: dict[str, str] = {}
+    for key in ("dependencies", "devDependencies"):
+        value = package.get(key, {})
+        if isinstance(value, dict):
+            deps.update({str(name): str(version) for name, version in value.items()})
+    if "next" in deps:
+        return "Next.js"
+    if "vite" in deps:
+        return "Vite"
+    if "nuxt" in deps:
+        return "Nuxt"
+    if "@angular/core" in deps:
+        return "Angular"
+    if "react-scripts" in deps:
+        return "Create React App"
+    if "astro" in deps:
+        return "Astro"
+    return "Node.js"
+
+
+def list_projects(root: Path) -> list[dict]:
+    projects: list[dict] = []
+    for item in sorted(root.iterdir(), key=lambda entry: entry.name.casefold()):
+        if item.is_symlink() or not item.is_dir():
+            continue
+        package_file = item / "package.json"
+        if package_file.is_symlink() or not package_file.is_file():
+            continue
+        try:
+            package = read_package(item.resolve(strict=True))
+        except (OSError, ValueError):
+            continue
+        raw_scripts = package.get("scripts", {})
+        scripts = []
+        if isinstance(raw_scripts, dict):
+            for name, command in raw_scripts.items():
+                if isinstance(name, str) and SCRIPT_PATTERN.fullmatch(name) and isinstance(command, str):
+                    scripts.append({"name": name, "command": command[:240]})
+        projects.append({
+            "name": item.name,
+            "package_name": str(package.get("name") or item.name)[:120],
+            "framework": detect_framework(package),
+            "package_manager": detect_package_manager(item, package),
+            "dependencies_installed": (item / "node_modules").is_dir(),
+            "scripts": scripts,
+        })
+    return projects
+
+
+def build_script_command(manager: str, script_name: str) -> list[str]:
+    if manager not in {"npm", "pnpm", "yarn", "bun"}:
+        raise ValueError("Package manager tidak didukung.")
+    if not isinstance(script_name, str) or not SCRIPT_PATTERN.fullmatch(script_name):
+        raise ValueError("Nama script tidak valid.")
+    executable = shutil.which(manager)
+    if not executable:
+        raise ValueError(f"Package manager '{manager}' belum terpasang di laptop.")
+    if manager == "yarn":
+        return [executable, "run", script_name]
+    if manager == "bun":
+        return [executable, "run", script_name]
+    return [executable, "run", script_name]
+
+
+def parse_terminal_command(command: str) -> tuple[list[str], str, bool]:
+    """Parse one safe, non-shell command for a project-scoped command console.
+
+    Shell syntax, chaining, expansions, redirects, absolute paths and parent
+    traversal are rejected. Commands are always launched with shell=False.
+    """
+    if not isinstance(command, str) or not command.strip() or len(command) > MAX_TERMINAL_COMMAND:
+        raise ValueError("Perintah kosong atau melebihi 1000 karakter.")
+    if any(ch in command for ch in "\n\r;&|<>`$()"):
+        raise ValueError("Command Console menerima satu perintah tanpa pipe, redirect, chaining, atau ekspansi shell.")
+    try:
+        argv = shlex.split(command, posix=True)
+    except ValueError as exc:
+        raise ValueError(f"Format command tidak valid: {exc}") from exc
+    if not argv or len(argv) > 32:
+        raise ValueError("Format command tidak valid atau argumen terlalu banyak.")
+    executable = Path(argv[0]).name
+    if executable not in TERMINAL_COMMANDS:
+        raise ValueError(f"Command '{executable}' tidak diizinkan di Command Console.")
+    if any("\x00" in token for token in argv):
+        raise ValueError("Argumen command tidak valid.")
+    for token in argv[1:]:
+        if token.startswith(("/", "~")) or any(part == ".." for part in token.replace("\\", "/").split("/")):
+            raise ValueError("Path absolut dan parent traversal tidak diizinkan di Command Console.")
+        if any(ch in token for ch in "\n\r;&|<>`$"):
+            raise ValueError("Karakter shell tidak diizinkan.")
+
+    mutating = False
+    if executable == "git":
+        if len(argv) < 2 or argv[1] not in GIT_SUBCOMMANDS:
+            raise ValueError("Git command yang diizinkan: status, diff, log, branch, remote -v, fetch, pull, push, add, commit, switch, checkout, tag.")
+        sub = argv[1]
+        args = argv[2:]
+        if any(arg in {"--force", "-f", "--hard", "--delete", "-D", "-C", "--git-dir", "--work-tree", "--config-env", "--output", "--upload-pack", "--receive-pack"} or arg.startswith("-c") for arg in args):
+            raise ValueError("Opsi Git berisiko tinggi tidak diizinkan melalui Command Console.")
+        if sub == "status" and any(arg not in {"--short", "-s", "--branch", "-b", "-sb", "--porcelain", "--porcelain=v1", "--untracked-files=no"} for arg in args):
+            raise ValueError("Opsi git status tidak diizinkan.")
+        if sub == "diff" and any(arg not in {"--stat", "--name-only", "--cached", "--color=never", "--no-color"} for arg in args):
+            raise ValueError("Command Console hanya mengizinkan git diff --stat/--name-only.")
+        if sub == "log":
+            index = 0
+            while index < len(args):
+                arg = args[index]
+                if arg in {"--oneline", "--decorate", "--graph", "--no-color"}:
+                    index += 1
+                elif arg in {"-n", "--max-count"} and index + 1 < len(args) and args[index + 1].isdigit() and int(args[index + 1]) <= 100:
+                    index += 2
+                else:
+                    raise ValueError("Opsi git log tidak diizinkan.")
+        if sub == "remote" and args not in ([], ["-v"]):
+            raise ValueError("Command Console hanya mengizinkan 'git remote -v'.")
+        if sub == "branch" and any(arg not in {"-a", "-vv", "--show-current", "-r"} for arg in args):
+            raise ValueError("Opsi git branch tidak diizinkan.")
+        if sub == "fetch" and args not in ([], ["origin"], ["--prune", "origin"]):
+            raise ValueError("Gunakan git fetch [--prune] [origin].")
+        if sub == "pull":
+            valid_pull = args in ([], ["origin"])
+            if len(args) == 2 and args[0] == "origin" and not args[1].startswith("-") and re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", args[1]) and ".." not in args[1].split("/"):
+                valid_pull = True
+            if not valid_pull:
+                raise ValueError("Gunakan git pull [origin [branch]]. Pull Command Console selalu fast-forward-only.")
+            argv.insert(2, "--ff-only")
+        if sub == "push":
+            valid_push = args in ([], ["origin"])
+            if len(args) == 2 and args[0] == "origin" and not args[1].startswith("-") and re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", args[1]) and ".." not in args[1].split("/"):
+                valid_push = True
+            if not valid_push:
+                raise ValueError("Gunakan git push [origin [branch]] tanpa force push.")
+        if sub == "add" and (not args or any(arg != "--all" and (arg.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", arg) or ".." in arg.split("/")) for arg in args)):
+            raise ValueError("Gunakan git add --all atau path relatif di dalam proyek.")
+        if sub == "commit" and (len(args) != 2 or args[0] != "-m" or not args[1].strip() or len(args[1]) > 160):
+            raise ValueError("Gunakan format: git commit -m \"pesan commit\".")
+        if sub == "switch" and (len(args) != 1 or args[0].startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", args[0]) or ".." in args[0].split("/")):
+            raise ValueError("Gunakan git switch <nama-branch>.")
+        if sub in GIT_MUTATING:
+            mutating = True
+    elif executable in {"npm", "pnpm", "yarn", "bun"}:
+        if len(argv) < 2:
+            raise ValueError("Perintah package manager belum lengkap.")
+        sub = argv[1]
+        allowed = {"run", "install", "ci", "test", "audit", "outdated", "list", "--version", "-v"}
+        if sub not in allowed:
+            raise ValueError(f"Subcommand {executable} {sub} tidak diizinkan.")
+        if sub == "run" and (len(argv) < 3 or not SCRIPT_PATTERN.fullmatch(argv[2])):
+            raise ValueError("Gunakan format: npm run <nama-script>.")
+        if sub != "run" and len(argv) > 2:
+            raise ValueError(f"Argumen tambahan untuk {executable} {sub} tidak diizinkan melalui Command Console.")
+        mutating = sub in {"run", "install", "ci", "test"}
+    elif executable in {"node", "python", "python3", "pip", "pip3"}:
+        if len(argv) == 1:
+            raise ValueError("Command membutuhkan argumen.")
+        # Executing arbitrary source files or package installers is broader than
+        # the initial command-console scope; allow version and read-only info only.
+        if argv[1] not in {"--version", "-v", "--help", "--version-info"}:
+            raise ValueError(f"{executable} hanya diizinkan untuk pemeriksaan versi di Command Console.")
+    elif executable in {"cat", "head", "tail", "grep"}:
+        if len(argv) < 2:
+            raise ValueError(f"{executable} membutuhkan target di dalam proyek.")
+    elif executable == "ls":
+        if len(argv) > 5:
+            raise ValueError("Terlalu banyak argumen untuk ls.")
+
+    resolved = shutil.which(executable)
+    if not resolved:
+        raise ValueError(f"Command '{executable}' belum terpasang di laptop.")
+    argv[0] = resolved
+    return argv, command.strip(), mutating
+
+
+def normalize_pasted_shell_script(script: str) -> str:
+    """Normalize common copy/paste wrappers without changing shell semantics.
+
+    Accepts a plain multi-line Bash script, a fenced Markdown code block, or
+    copied terminal lines prefixed with a familiar `user@host:path$` prompt.
+    The resulting string is intentionally passed to Bash as one script.
+    """
+    if not isinstance(script, str) or not script.strip():
+        raise ValueError("Tempelkan perintah Bash terlebih dahulu.")
+    if len(script) > MAX_SHELL_SCRIPT:
+        raise ValueError(f"Script terlalu panjang. Batasnya {MAX_SHELL_SCRIPT} karakter.")
+    if "\x00" in script:
+        raise ValueError("Script mengandung karakter NUL yang tidak valid.")
+
+    normalized = script.replace("\r\n", "\n").replace("\r", "\n").strip()
+    lines = normalized.split("\n")
+    if len(lines) >= 2 and re.fullmatch(r"```(?:bash|sh|shell)?", lines[0].strip(), re.IGNORECASE) and lines[-1].strip() == "```":
+        lines = lines[1:-1]
+
+    prompt_pattern = re.compile(r"^\s*[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[^\n$#]*[$#]\s?")
+    cleaned: list[str] = []
+    for line in lines:
+        cleaned.append(prompt_pattern.sub("", line, count=1))
+    result = "\n".join(cleaned).strip()
+    if not result:
+        raise ValueError("Tidak ada perintah yang dapat dijalankan setelah membersihkan prompt terminal.")
+    return result
+
+
+def is_git_repository(project_path: Path) -> bool:
+    git_marker = project_path / ".git"
+    return (git_marker.is_dir() or git_marker.is_file()) and not git_marker.is_symlink()
+
+
+def _sanitize_remote(value: str) -> str:
+    # Avoid exposing embedded HTTP credentials in dashboard status.
+    return re.sub(r"(https?://)[^/@]+@", r"\1***@", value)
+
+
+@dataclass
+class ManagedProcess:
+    process_id: str
+    project: str
+    script: str
+    package_manager: str
+    command: str
+    kind: str
+    argv: list[str]
+    raw_command: str | None
+    cwd: str
+    process: asyncio.subprocess.Process
+    started_at: str
+    status: str = "running"
+    exit_code: int | None = None
+    output: deque[str] = field(default_factory=lambda: deque(maxlen=100))
+    watcher: asyncio.Task | None = None
+    stop_requested: bool = False
+
+    def public(self) -> dict:
+        return {
+            "process_id": self.process_id,
+            "project": self.project,
+            "script": self.script,
+            "package_manager": self.package_manager,
+            "kind": self.kind,
+            "command": self.command,
+            "cwd": self.cwd,
+            "pid": self.process.pid,
+            "started_at": self.started_at,
+            "status": self.status,
+            "exit_code": self.exit_code,
+        }
+
+
+class ProcessManager:
+    def __init__(self, root: Path):
+        self.root = root
+        self.websocket = None
+        self.processes: dict[str, ManagedProcess] = {}
+
+    def set_websocket(self, websocket) -> None:
+        self.websocket = websocket
+
+    async def send(self, payload: dict) -> None:
+        ws = self.websocket
+        if ws is None:
+            return
+        try:
+            await ws.send(json.dumps(payload, ensure_ascii=False))
+        except (ConnectionClosed, OSError, RuntimeError):
+            return
+
+    def _trim_history(self) -> None:
+        if len(self.processes) <= MAX_PROCESS_HISTORY:
+            return
+        completed = [p for p in self.processes.values() if p.status != "running"]
+        completed.sort(key=lambda p: p.started_at)
+        for record in completed[: max(0, len(self.processes) - MAX_PROCESS_HISTORY)]:
+            self.processes.pop(record.process_id, None)
+
+    async def _launch(
+        self,
+        project: str,
+        argv: list[str],
+        command: str,
+        kind: str,
+        script: str,
+        package_manager: str,
+        raw_command: str | None = None,
+        request_id: str | None = None,
+    ) -> ManagedProcess:
+        active = sum(1 for item in self.processes.values() if item.status in {"running", "stopping"})
+        if active >= MAX_ACTIVE_PROCESSES:
+            raise ValueError(f"Maksimal {MAX_ACTIVE_PROCESSES} proses dikelola berjalan bersamaan.")
+        path = project_directory(self.root, project)
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=str(path),
+            env={**os.environ.copy(), "GIT_TERMINAL_PROMPT": "0"},
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        process_id = secrets.token_hex(6)
+        record = ManagedProcess(
+            process_id=process_id,
+            project=project,
+            script=script,
+            package_manager=package_manager,
+            command=command,
+            kind=kind,
+            argv=argv,
+            raw_command=raw_command,
+            cwd=str(path),
+            process=process,
+            started_at=datetime.now(timezone.utc).isoformat(),
+        )
+        self.processes[process_id] = record
+        self._trim_history()
+        await self.send({"type": "process_started", "request_id": request_id, **record.public()})
+        record.watcher = asyncio.create_task(self._watch(record))
+        return record
+
+    async def start(self, project: str, script: str, request_id: str | None = None) -> ManagedProcess:
+        path = project_directory(self.root, project)
+        package = read_package(path)
+        scripts = package.get("scripts", {})
+        if not isinstance(scripts, dict) or script not in scripts or not isinstance(scripts[script], str):
+            raise ValueError("Script tidak ditemukan pada package.json proyek ini.")
+        manager = detect_package_manager(path, package)
+        argv = build_script_command(manager, script)
+        return await self._launch(
+            project, argv, f"{manager} run {script}", "script", script, manager,
+            request_id=request_id,
+        )
+
+    async def start_terminal(self, project: str, command: str, approved: bool, request_id: str | None = None) -> ManagedProcess:
+        path = project_directory(self.root, project)
+        argv, display_command, mutating = parse_terminal_command(command)
+        if mutating and not approved:
+            raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
+        # For package-manager run commands, require the script to exist in package.json.
+        executable = Path(argv[0]).name
+        if executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) >= 3 and argv[1] == "run":
+            package = read_package(path)
+            scripts = package.get("scripts", {})
+            if not isinstance(scripts, dict) or argv[2] not in scripts:
+                raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
+        return await self._launch(
+            project, argv, display_command, "terminal", "terminal", "command-console",
+            raw_command=command, request_id=request_id,
+        )
+
+    async def start_shell_script(self, project: str, script: str, approved: bool, request_id: str | None = None) -> ManagedProcess:
+        """Run a pasted multi-line Bash script as a managed process.
+
+        This is deliberately a full user-shell execution feature, not a
+        sandbox. It always requires an explicit dashboard approval and runs
+        with the Ubuntu account's normal permissions in the selected project
+        working directory. stdin is closed, so interactive prompts/PTY apps
+        are not supported in this release.
+        """
+        path = project_directory(self.root, project)
+        clean_script = normalize_pasted_shell_script(script)
+        if not approved:
+            raise ValueError("Eksekusi Bash membutuhkan persetujuan eksplisit.")
+        bash = shutil.which("bash")
+        if not bash:
+            raise ValueError("Bash tidak ditemukan di laptop.")
+        line_count = len([line for line in clean_script.splitlines() if line.strip()])
+        first_line = next((line.strip() for line in clean_script.splitlines() if line.strip()), "Bash script")
+        label = first_line[:100] + (f" … (+{line_count - 1} baris)" if line_count > 1 else "")
+        argv = [bash, "--noprofile", "--norc", "-c", clean_script]
+        return await self._launch(
+            project, argv, label, "shell", "shell-script", "bash",
+            raw_command=clean_script, request_id=request_id,
+        )
+
+    async def git_status(self, project: str, request_id: str | None = None) -> None:
+        path = project_directory(self.root, project)
+        if not is_git_repository(path):
+            await self.send({"type": "git_status", "request_id": request_id, "project": project, "is_git": False, "message": "Folder ini belum memiliki repository Git lokal."})
+            return
+        git = shutil.which("git")
+        if not git:
+            raise ValueError("Git belum terpasang di laptop.")
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        async def capture(*args: str) -> tuple[int, str]:
+            proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+            return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
+
+        code, top = await capture("rev-parse", "--show-toplevel")
+        if code != 0 or Path(top.strip()).resolve() != path:
+            raise ValueError("Repository Git harus berada tepat di root proyek terpilih.")
+        code, status = await capture("status", "--porcelain=v1", "-b")
+        if code != 0:
+            raise ValueError(status.strip() or "Gagal membaca git status.")
+        lines = status.splitlines()
+        header = lines[0] if lines else "## (unknown)"
+        branch = header[3:].split("...", 1)[0].split(" [", 1)[0] if header.startswith("## ") else "(unknown)"
+        upstream = header.split("...", 1)[1].split(" [", 1)[0] if "..." in header else None
+        ahead = behind = 0
+        match = re.search(r"\[([^]]+)\]", header)
+        if match:
+            ahead_match = re.search(r"ahead (\d+)", match.group(1))
+            behind_match = re.search(r"behind (\d+)", match.group(1))
+            ahead = int(ahead_match.group(1)) if ahead_match else 0
+            behind = int(behind_match.group(1)) if behind_match else 0
+        staged, modified, untracked = [], [], []
+        for line in lines[1:]:
+            if len(line) < 4:
+                continue
+            code_pair, filename = line[:2], line[3:]
+            if code_pair == "??":
+                untracked.append(filename)
+            else:
+                if code_pair[0] != " ": staged.append(filename)
+                if code_pair[1] != " ": modified.append(filename)
+        _, remotes_raw = await capture("remote", "-v")
+        remotes = []
+        seen = set()
+        for line in remotes_raw.splitlines():
+            bits = line.split()
+            if len(bits) >= 3 and bits[0] not in seen:
+                seen.add(bits[0])
+                remotes.append({"name": bits[0], "url": _sanitize_remote(bits[1]), "kind": bits[2].strip("()")})
+        _, recent = await capture("log", "-5", "--oneline", "--decorate")
+        await self.send({
+            "type": "git_status", "request_id": request_id, "project": project,
+            "is_git": True, "branch": branch[:120], "upstream": upstream[:180] if upstream else None,
+            "ahead": ahead, "behind": behind,
+            "staged": [name[:180] for name in staged[:20]],
+            "modified": [name[:180] for name in modified[:20]],
+            "untracked": [name[:180] for name in untracked[:20]],
+            "remotes": [{**item, "url": item["url"][:300]} for item in remotes[:8]],
+            "recent_commits": [line[:300] for line in recent.splitlines()[:5]],
+        })
+
+    async def git_action(self, project: str, action: str, approved: bool, message: str = "", branch: str = "", request_id: str | None = None) -> None:
+        path = project_directory(self.root, project)
+        if not is_git_repository(path):
+            raise ValueError("Proyek ini belum memiliki repository Git lokal.")
+        git = shutil.which("git")
+        if not git:
+            raise ValueError("Git belum terpasang di laptop.")
+        if branch and (branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/")):
+            raise ValueError("Nama branch tidak valid.")
+        actions: dict[str, list[str]] = {
+            "fetch": ["fetch", "--prune", "origin"],
+            "pull": ["pull", "--ff-only", "origin", branch] if branch else ["pull", "--ff-only"],
+            "push": ["push", "origin", branch] if branch else ["push"],
+            "stage_all": ["add", "--all"],
+            "branch_list": ["branch", "-a", "-vv"],
+            "remote_list": ["remote", "-v"],
+            "log": ["log", "-12", "--oneline", "--decorate"],
+            "diff": ["diff", "--stat"],
+        }
+        if action == "commit":
+            if not isinstance(message, str):
+                raise ValueError("Pesan commit tidak valid.")
+            clean_message = message.strip()
+            if not clean_message or len(clean_message) > 160 or "\n" in clean_message or "\r" in clean_message:
+                raise ValueError("Pesan commit wajib 1–160 karakter.")
+            args = ["commit", "-m", clean_message]
+        elif action == "checkout":
+            if not isinstance(branch, str) or branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/"):
+                raise ValueError("Nama branch tidak valid.")
+            args = ["switch", branch]
+        else:
+            args = actions.get(action, [])
+        if not args:
+            raise ValueError("Operasi Git tidak dikenal.")
+        mutating = action in {"fetch", "pull", "push", "stage_all", "commit", "checkout"}
+        if mutating and not approved:
+            raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        try:
+            proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
+            output = raw.decode("utf-8", errors="replace")[-10000:]
+            await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
+            await self.git_status(project)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise ValueError("Operasi Git melewati batas waktu 90 detik.")
+
+    async def _watch(self, record: ManagedProcess) -> None:
+        assert record.process.stdout is not None
+        try:
+            while True:
+                raw = await record.process.stdout.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if len(line) > MAX_LOG_LINE:
+                    line = line[:MAX_LOG_LINE] + " … [line truncated]"
+                record.output.append(line)
+                await self.send({
+                    "type": "process_log",
+                    "process_id": record.process_id,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "line": line,
+                })
+            exit_code = await record.process.wait()
+            record.exit_code = exit_code
+            if record.stop_requested:
+                record.status = "stopped"
+            else:
+                record.status = "completed" if exit_code == 0 else "failed"
+            await self.send({
+                "type": "process_exit",
+                "process_id": record.process_id,
+                "exit_code": exit_code,
+                "status": record.status,
+            })
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # Keep the agent alive if a process stream fails.
+            record.status = "failed"
+            await self.send({"type": "process_exit", "process_id": record.process_id, "exit_code": record.exit_code, "status": "failed", "message": str(exc)[:300]})
+
+    async def stop(self, process_id: str, request_id: str | None = None) -> None:
+        record = self.processes.get(process_id)
+        if not record:
+            raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
+        if record.status != "running" or record.process.returncode is not None:
+            raise ValueError("Proses tersebut sudah selesai.")
+        record.stop_requested = True
+        record.status = "stopping"
+        try:
+            os.killpg(record.process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(record.process.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            try:
+                os.killpg(record.process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await record.process.wait()
+        await self.send({"type": "process_stopped", "request_id": request_id, "process_id": process_id})
+
+    async def restart(self, process_id: str, request_id: str | None = None, approved: bool = False) -> ManagedProcess:
+        record = self.processes.get(process_id)
+        if not record:
+            raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
+        project, script, kind, raw_command = record.project, record.script, record.kind, record.raw_command
+        if record.status in {"running", "stopping"} or record.process.returncode is None:
+            await self.stop(process_id)
+        if kind == "shell" and raw_command:
+            return await self.start_shell_script(project, raw_command, approved=approved, request_id=request_id)
+        if kind == "terminal" and raw_command:
+            return await self.start_terminal(project, raw_command, approved=approved, request_id=request_id)
+        return await self.start(project, script, request_id)
+
+    async def handle(self, raw: str) -> None:
+        request_id = None
+        try:
+            message = json.loads(raw)
+            if isinstance(message, dict) and message.get("type") == "connected":
+                return
+            if not isinstance(message, dict) or message.get("type") not in ALLOWED_MESSAGES:
+                raise ValueError("Operasi tidak didukung.")
+            request_id = message.get("request_id")
+            kind = message["type"]
+            if kind == "list_folders":
+                await self.send({"type": "folder_list", "request_id": request_id, "folders": list_folders(self.root)})
+            elif kind == "create_folder":
+                target = create_folder(self.root, message.get("name"))
+                await self.send({"type": "folder_created", "request_id": request_id, "name": target.name, "path": f"~/Downloads/{target.name}"})
+            elif kind == "list_projects":
+                await self.send({"type": "projects_list", "request_id": request_id, "projects": list_projects(self.root)})
+            elif kind == "list_processes":
+                records = sorted(self.processes.values(), key=lambda p: p.started_at, reverse=True)[:MAX_PROCESS_HISTORY]
+                items = [p.public() for p in records]
+                await self.send({"type": "processes_list", "request_id": request_id, "processes": items})
+                # Replay a short tail so a dashboard opened after process start can still inspect logs.
+                replayable = [p for p in records if p.status in {"running", "stopping"}][:MAX_ACTIVE_PROCESSES]
+                for record in replayable:
+                    for line in list(record.output)[-20:]:
+                        await self.send({"type": "process_log", "process_id": record.process_id, "line": line, "replay": True})
+            elif kind == "run_script":
+                await self.start(message.get("project"), message.get("script"), request_id)
+            elif kind == "stop_process":
+                await self.stop(message.get("process_id"), request_id)
+            elif kind == "restart_process":
+                await self.restart(message.get("process_id"), request_id, bool(message.get("approved")))
+            elif kind == "git_status":
+                await self.git_status(message.get("project"), request_id)
+            elif kind == "git_action":
+                await self.git_action(
+                    message.get("project"), message.get("action"),
+                    bool(message.get("approved")), message.get("message", ""),
+                    message.get("branch", ""), request_id,
+                )
+            elif kind == "run_terminal_command":
+                await self.start_terminal(
+                    message.get("project"), message.get("command", ""),
+                    bool(message.get("approved")), request_id,
+                )
+            elif kind == "run_shell_script":
+                await self.start_shell_script(
+                    message.get("project"), message.get("script", ""),
+                    bool(message.get("approved")), request_id,
+                )
+        except FileExistsError:
+            await self.send({"type": "error", "request_id": request_id, "message": "Folder dengan nama tersebut sudah ada."})
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            await self.send({"type": "error", "request_id": request_id, "message": str(exc)})
+        except asyncio.TimeoutError:
+            await self.send({"type": "error", "request_id": request_id, "message": "Operasi melewati batas waktu."})
+        except OSError as exc:
+            await self.send({"type": "error", "request_id": request_id, "message": f"Operasi gagal: {exc.strerror or 'system error'}"})
+
+    async def shutdown(self) -> None:
+        running = [p for p in self.processes.values() if p.status in {"running", "stopping"} and p.process.returncode is None]
+        for record in running:
+            record.stop_requested = True
+            try:
+                os.killpg(record.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        for record in running:
+            try:
+                await asyncio.wait_for(record.process.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                try:
+                    os.killpg(record.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await record.process.wait()
+        tasks = [p.watcher for p in running if p.watcher and not p.watcher.done()]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def run() -> None:
+    if connect is None:
+        raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
+    base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
+    device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
+    token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
+    root = allowed_directory()
+    if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
+        raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
+    url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent&token={quote(token, safe='')}"
+    manager = ProcessManager(root)
+    print(f"NexBridge Agent starting. Project root: {root}")
+    print("Project access is restricted to immediate child folders containing package.json.")
+    try:
+        while True:
+            try:
+                async with connect(url, ping_interval=20, ping_timeout=20, max_size=64 * 1024) as ws:
+                    manager.set_websocket(ws)
+                    print("Connected to NexBridge relay. Waiting for project and process actions…")
+                    async for raw in ws:
+                        await manager.handle(raw)
+            except InvalidStatus as exc:
+                manager.set_websocket(None)
+                response = getattr(exc, "response", None)
+                status = getattr(response, "status_code", "unknown")
+                print(f"Relay rejected Agent connection (HTTP {status}). Check AGENT_TOKEN and device ID. Retrying in 5 seconds…")
+                await asyncio.sleep(5)
+            except (OSError, ConnectionClosed) as exc:
+                manager.set_websocket(None)
+                print(f"Connection lost ({exc}). Reconnecting in 3 seconds…")
+                await asyncio.sleep(3)
+    finally:
+        await manager.shutdown()
+
+
+if __name__ == "__main__":
+    def _handle_sigterm(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        print("\nNexBridge Agent stopped. Managed project processes have been stopped.")

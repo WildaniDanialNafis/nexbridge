@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
+from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
@@ -103,9 +104,57 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
         }
+        controller = ExecutorProcessController(
+            granted_root=self.root,
+            granted_projects={"demo"},
+            authority=self.authority,
+        )
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid(),
+            authority=self.authority,
+            process_controller=controller,
+        )
+        rpc = {
+            "action": "start",
+            "request_id": request.request_id,
+            "project_path": request.project_path,
+            "operation": request.operation,
+            "argv": ["/usr/bin/npm", "run", "test"],
+            "cwd": request.project_path,
+        }
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            send_json(client, {"request": payload, "grant": grant.token})
+            send_json(client, {"rpc": rpc, "grant": grant.token})
+            with self.assertRaises(PermissionError):
+                handler.handle(server)
+        finally:
+            client.close()
+            server.close()
+            controller.shutdown()
+
+    def test_rejects_lifecycle_operation_on_one_shot_envelope(self):
+        request = ApprovalRequest.create(
+            request_id="one-shot-package-script",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "test"],
+            working_directory=self.project,
+        )
+        grant = self.authority.issue(request)
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {
+                "request": {
+                    "request_id": request.request_id,
+                    "project_path": request.project_path,
+                    "operation": request.operation,
+                    "argv": ["/usr/bin/npm", "run", "test"],
+                    "cwd": request.project_path,
+                },
+                "grant": grant.token,
+            })
             with self.assertRaises(PermissionError):
                 self.handler.handle(server)
         finally:

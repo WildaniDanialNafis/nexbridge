@@ -9,6 +9,7 @@ from typing import Protocol
 
 from .approval_protocol import (
     ApprovalRequest,
+    Ed25519GrantAuthority,
     HMACGrantAuthority,
     SignedApprovalGrant,
     command_digest,

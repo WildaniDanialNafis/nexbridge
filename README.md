@@ -21,6 +21,7 @@ Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 
 - Dashboard melakukan status handshake eksplisit dan polling status Agent setiap 3 detik selama WebSocket aktif (dan melanjutkan polling saat Agent offline).
 - Worker dapat mengganti sesi Agent lama yang stale, tanpa meninggalkan dashboard dalam keadaan offline.
+- Mode produksi dapat mewajibkan hostname-based Cloudflare Access untuk relay, memvalidasi email operator terhadap allowlist, dan mencatat identitas tersebut pada perintah yang diteruskan ke Agent.
 - Log Worker mencatat role/device ketika autentikasi WebSocket ditolak (tanpa mencatat token).
 - Launcher mendeteksi IPv4 LAN dari interface fisik Wi-Fi/Ethernet, bukan hanya source route default yang bisa menunjuk ke VPN/Docker/bridge.
 - Semua IPv4 LAN fisik aktif ditambahkan ke `allowedDevOrigins`; launcher mencetak URL untuk setiap alamat yang terdeteksi.
@@ -55,13 +56,14 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 ## Keamanan — baca sebelum menggunakan
 
 - Rilis ini ditujukan untuk satu pengguna pada Wi-Fi pribadi tepercaya. Jangan mengekspos port 3001/8787 ke internet.
-- Dashboard prototype menggunakan bearer token yang tersedia di browser, dan koneksi LAN memakai HTTP/`ws://` tanpa TLS.
+- Mode LAN lokal memakai bearer token di browser dan HTTP/`ws://` tanpa TLS. Mode produksi Access tidak mengirim Dashboard bearer token di WebSocket URL; browser memakai cookie Access pada hostname relay.
 - Agent menemukan proyek satu tingkat di bawah `~/Downloads`; proyek harus berupa folder non-symlink dengan `package.json` reguler.
 - Managed commands dijalankan di systemd user-scope sandbox: hanya proyek terpilih dan cache NexBridge yang writable, dengan NoNewPrivileges dan private user namespace. Proses tetap memakai UID Ubuntu yang sama, masih dapat membaca file yang dapat dibaca akun tersebut, dan tetap memiliki akses jaringan. Ini bukan pengganti dedicated unprivileged Agent account atau container/VM terisolasi.
-- Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menekan Run.
+- Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menyetujui di dashboard maupun terminal Agent.
 - Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.
-- Dashboard login/MFA, TLS, verified server-side remote approval, remote tamper-resistant audit, dan dedicated unprivileged Agent account belum termasuk. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval diwajibkan.
+- Verifikasi identitas Cloudflare Access dan pengikatan email operator ke setiap perintah tersedia di relay Worker, tetapi hanya aktif jika Access dikonfigurasi dan `REQUIRE_ACCESS_IDENTITY=true`. Agent memerlukan Service Token Cloudflare Access untuk mode ini.
+- Dashboard HTTP rate limiting, remote tamper-resistant audit, dan dedicated unprivileged Agent account/container masih belum tersedia. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval tetap diwajibkan.
 
 ## QA
 

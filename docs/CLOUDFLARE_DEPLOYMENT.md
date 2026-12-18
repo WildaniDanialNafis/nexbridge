@@ -11,9 +11,11 @@ The GitHub Actions workflows validate both targets. Production deployment is man
 
 The dashboard can send Bash scripts to the Python Agent. Managed commands now use a systemd user-scope sandbox with a private user namespace, no-new-privileges, a read-only host filesystem, and writable access limited to the selected project and NexBridge cache. The Agent also requires a fresh local TTY challenge for every command execution or mutation; the dashboard's `approved` flag alone is never sufficient. This reduces risk but does not yet provide a dedicated Agent UID or prevent reads of other files accessible to the same Ubuntu account.
 
-The dashboard token is compiled into browser JavaScript as `NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN`. Treat it as a bearer credential, not as a server-only secret. Do not expose the dashboard through an **unprotected** `workers.dev` URL. A `workers.dev` hostname protected by hostname-based Cloudflare Access is supported; a custom domain is not required.
+Production no longer embeds a Dashboard bearer token in browser JavaScript. The browser authenticates to the relay using its Cloudflare Access session cookie. Local LAN mode continues to use the separate Dashboard token from `worker/.dev.vars`. Do not expose either production hostname through an **unprotected** route. Hostname-based Cloudflare Access supports WebSocket connections; Worker-level Access policies do not. A `workers.dev` hostname is supported, so a custom domain is not required.
 
-The dashboard Wrangler config publishes a `workers.dev` hostname. A custom domain is **not required**. Before deploying the dashboard, create a **hostname-based Cloudflare Access application** for the exact future dashboard hostname (for example, `nexbridge-dashboard.<account-subdomain>.workers.dev`) and restrict its Allow policy to your own identity. Cloudflare supports Access protection for `workers.dev` URLs. Do not use a Worker-level Access policy for WebSocket endpoints: Cloudflare documents that Worker-level Access policies do not support WebSocket upgrades. Protect only the dashboard hostname; keep the relay public with its separate role-specific bearer tokens. Keep the hostname-based Access application and policy in place before enabling the GitHub readiness flag.
+Both the dashboard and relay use their own **hostname-based Cloudflare Access applications**. Protect the dashboard hostname (for example, `nexbridge-dashboard.<account-subdomain>.workers.dev`) with an Allow policy restricted to your own identity. Protect the relay hostname (for example, `nexbridge-relay.<account-subdomain>.workers.dev`) with two policies: an Allow policy for your own browser identity and a Service Auth policy for the Agent's dedicated Cloudflare Access Service Token. Configure `NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID` with that token's exact Client ID; the Worker rejects human identities and all other service-token IDs for the Agent role. The relay Worker additionally verifies `ctx.access`, checks the browser email against `ACCESS_ALLOWED_EMAILS`, and stamps that verified email onto each dashboard command before forwarding it to the Agent. The Agent still requires its separate bearer token.
+
+Do not use Worker-level Access policies for either WebSocket endpoint; Cloudflare documents that those policies reject WebSocket upgrades. Use hostname-based applications instead. The browser must first visit the relay hostname and complete Access login so its Access cookie is available to the dashboard's cross-host WebSocket connection. The Agent authenticates with Service Token headers and does not use an interactive login. A custom domain is not required; `workers.dev` hostnames are supported.
 
 ## 1. GitHub production Environment
 
@@ -26,7 +28,6 @@ Add these Environment **secrets**:
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token scoped to the target account and required Workers permissions |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier |
 | `AGENT_TOKEN` | Long random token used only by the Ubuntu Agent |
-| `DASHBOARD_TOKEN` | Separate long random token used by the dashboard |
 | `NEXT_PUBLIC_BRIDGE_WS_URL` | Relay WebSocket origin, for example `wss://nexbridge-relay.<account-subdomain>.workers.dev` |
 | `NEXT_PUBLIC_BRIDGE_DEVICE_ID` | Stable device identifier, for example `ubuntu-main` |
 
@@ -37,18 +38,22 @@ Add these Environment **variables**:
 | Variable | Purpose |
 |---|---|
 | `NEXBRIDGE_DASHBOARD_HOSTNAME` | Hostname attached to the dashboard Worker and protected by Access, without scheme or path |
-| `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to the literal `true` only after the dashboard hostname and Access policy have been configured and independently tested |
-| `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY` | Set to the literal `true` only after every item in the security checklist below is implemented and verified |
+| `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to `true` only after the dashboard hostname and Access policy have been configured and independently tested |
+| `NEXBRIDGE_RELAY_HOSTNAME` | Relay Worker hostname protected by hostname-based Access, without scheme or path |
+| `NEXBRIDGE_RELAY_ACCESS_READY` | Set to `true` only after relay browser Allow and Agent Service Auth policies have been configured and tested |
+| `NEXBRIDGE_ACCESS_ALLOWED_EMAILS` | Comma-separated exact email allowlist enforced by the relay Worker |
+| `NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID` | Exact Client ID of the dedicated Agent Access Service Token; the Worker rejects other service tokens and human sessions attempting to use the Agent role |
+| `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY` | Set to `true` only after every item in the security checklist below is implemented and verified |
 
-The deployment workflow blocks both relay and dashboard deployment unless `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true`. The dashboard workflow additionally fails if the Access readiness variable or dashboard hostname is missing.
+The deployment workflow blocks both relay and dashboard deployment unless `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true`. It also requires relay Access readiness, a relay hostname, and an explicit email allowlist. Dashboard deployment additionally requires its own Access readiness variable and hostname.
 
 ## 2. Deploy the relay
 
 Run **Actions → Deploy NexBridge to Cloudflare → Run workflow** and select `relay`. Confirm the production deployment checkbox.
 
-The workflow deploys `worker/wrangler.toml` and writes `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets. The Durable Object migration is applied by `wrangler deploy`.
+The workflow deploys `worker/wrangler.toml`, writes `AGENT_TOKEN` as a Worker secret, and sets `REQUIRE_ACCESS_IDENTITY=true`, the exact `ACCESS_ALLOWED_EMAILS` allowlist, and `ACCESS_AGENT_SERVICE_TOKEN_ID` as Worker variables. The Durable Object migration is applied by `wrangler deploy`. A production Dashboard token is not deployed; browser identity is provided by Cloudflare Access.
 
-The relay endpoint should use `wss://`. The Agent sends its role-specific token in an `Authorization: Bearer` header; it is not placed in the WebSocket URL. The dashboard token remains in the browser WebSocket URL because the browser WebSocket API does not allow arbitrary request headers; treat it as browser-visible and rely on the Access-protected dashboard hostname. The Worker validates role-specific credentials before upgrading the WebSocket. Never log request query strings or publish either token.
+The relay endpoint must use `wss://` and be protected by a hostname-based Access application. The Agent sends its role-specific token in an `Authorization: Bearer` header and its Cloudflare Access Service Token in `CF-Access-Client-Id` / `CF-Access-Client-Secret` headers; none are placed in the URL. The browser WebSocket automatically uses its Access session cookie for the relay hostname and no longer sends a Dashboard token in the URL. The Worker validates Access identity and the Agent bearer token before upgrading. Never log request query strings or publish any token.
 
 The relay Worker also uses a Cloudflare Rate Limiting binding to cap WebSocket connection attempts at 60 per minute per source IP and Cloudflare location. Cloudflare documents these limits as approximate and eventually consistent, not strict global limits. IP-based limits can affect multiple people behind the same NAT. This is a basic abuse-control layer, not a substitute for authenticated per-operator limits. Dashboard HTTP rate limiting remains a separate release requirement and must be configured and tested at the edge.
 
@@ -58,7 +63,7 @@ The simplest setup is to use the Worker's built-in `workers.dev` hostname. The e
 
 1. In Cloudflare Zero Trust, create a **Self-hosted / hostname-based Access application** for the exact dashboard hostname. Cloudflare supports hostname-based Access for `workers.dev` URLs.
 2. Add an Allow policy restricted to your own identity (for example, your exact email address). Never use a public/Everyone allow policy.
-3. Keep the application scoped to the dashboard hostname only. Do not apply Access to the relay hostname: the Agent and dashboard connect to the relay using role-specific bearer tokens, and Worker-level Access policies do not support WebSocket upgrades.
+3. Keep this application scoped to the dashboard hostname. The relay has its own hostname-based Access application and policies as described in the previous section; do not use Worker-level Access policies for either WebSocket endpoint.
 4. Verify in a private browser session that an unauthenticated visitor is redirected to Access and cannot load the dashboard.
 5. Sign in as the allowed identity and verify the dashboard loads only after Access authentication.
 6. Confirm the dashboard's `workers.dev` hostname is covered by the Access application.
@@ -70,23 +75,23 @@ A custom domain can be used instead if you already have one, but it is not a pre
 
 The existing `docs/SECURITY.md` explicitly limits NexBridge to trusted LAN use until additional controls exist. Cloudflare Access is necessary but is **not sufficient** by itself. Do not set `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true` until all of these are complete:
 
-- [ ] Cloudflare Access protects the dashboard hostname, with MFA and an allow policy restricted to your own identity.
+- [ ] Hostname-based Cloudflare Access protects both dashboard and relay hostnames. The browser Allow policy is restricted to your identity and MFA; the relay also has a Service Auth policy for the Agent's dedicated Service Token. The relay Worker enforces the allowlisted email using `ctx.access.getIdentity()` and stamps it onto commands.
 - [ ] Dashboard traffic uses HTTPS and the Agent-to-relay connection uses WSS. No HTTP/WS fallback or public tunnel bypass is enabled.
-- [ ] Cloudflare Access identity is verified server-side and bound to each command authorization. The Agent additionally requires a fresh host-terminal challenge; a dashboard-supplied approval flag alone cannot authorize execution. The local TTY gate is an interim out-of-band safeguard, not verified remote identity.
+- [ ] The relay Worker requires an Access-authenticated request, validates the dashboard email against `ACCESS_ALLOWED_EMAILS`, and stamps the verified identity onto each command. The Agent records that identity in its audit log and displays it in the local TTY approval prompt. The Agent still requires a fresh host-terminal challenge; a dashboard-supplied approval flag alone cannot authorize execution.
 - [ ] Dashboard HTTP rate limiting is configured and tested at the edge. The relay Worker has an approximate 60-connection-attempts-per-minute-per-IP/per-location binding; confirm it behaves correctly for the Agent and dashboard, and add stricter per-credential/per-operator controls if required.
 - [ ] A remotely retained or tamper-resistant audit service records command requests, explicit approvals, execution start/result, timestamps, and a verified operator identity. The Agent now writes a local owner-only JSONL trail at `~/.local/state/nexbridge/audit.jsonl` (override with `NEXBRIDGE_AUDIT_LOG`) including request, client approval flag, and process outcome events. It does not authenticate the operator and can be modified by the same Ubuntu account, so it does not satisfy this release gate.
 - [ ] The Agent runs under a dedicated unprivileged Linux account or a restricted container/VM with explicitly shared project directories and network controls. The current systemd user-scope sandbox is a partial mitigation: it requires a non-root Agent, uses `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, and allows writes only to the project and cache, but it retains the same host UID and network access. It does not satisfy this release gate.
 - [ ] Preview/deployment URLs and alternate routes cannot bypass the Access-protected dashboard hostname.
 
-The local Agent audit trail and host-terminal approval are initial safeguards, and the systemd sandbox is a partial OS-hardening step. Verified remote identity/authorization, dedicated Agent isolation, dashboard rate limiting, and remote tamper-resistant audit remain unimplemented. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
+The relay now verifies Cloudflare Access identity and binds the verified email to each command. The local Agent audit trail and host-terminal approval remain initial safeguards, and the systemd sandbox is a partial OS-hardening step. Dedicated Agent isolation, dashboard rate limiting, and remote tamper-resistant audit remain unimplemented. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
 
-Cloudflare Access is a perimeter control; it does not replace server-side command authorization or isolate Bash execution. The Agent-host TTY prompt requires a person at the Ubuntu terminal, which means unattended remote command execution is intentionally unavailable until a verified remote approval design is implemented. Use a dedicated unprivileged OS account and OS/container restrictions before treating this as a high-assurance remote administration system.
+Cloudflare Access is a perimeter control; it does not replace server-side command authorization or isolate Bash execution. The Agent-host TTY prompt still requires a person at the Ubuntu terminal, so unattended remote command execution is intentionally unavailable until a safer remote approval workflow replaces or supplements it. Use a dedicated unprivileged OS account and OS/container restrictions before treating this as a high-assurance remote administration system.
 
 ## 5. Deploy the dashboard
 
 Run the workflow and select `dashboard` or `both`. Confirm the production deployment checkbox.
 
-The workflow requires the Access readiness variable and hostname, validates the WebSocket origin uses `wss://`, and supplies the dashboard build-time configuration from Environment secrets. The dashboard deployment is blocked until the hostname-based Access readiness gate passes.
+The workflow requires dashboard and relay Access readiness, validates the relay WebSocket origin uses `wss://`, and builds the dashboard with `NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED=true`. It does not embed a Dashboard bearer token in the production bundle.
 
 If the hostname or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again. If any security control in the checklist changes or is disabled, also clear `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY`.
 
@@ -94,14 +99,14 @@ If the hostname or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS
 
 Perform these checks manually after the workflow reports a successful deployment:
 
-1. Open the dashboard workers.dev hostname or custom hostname in a private browser session; verify Cloudflare Access authentication is required.
-2. Sign in with the allowed identity and confirm the dashboard loads.
-3. Open the relay base URL; confirm it responds with the relay status message.
-4. Start the NexBridge Python Agent on the Ubuntu laptop using its separately configured Agent token.
-5. Confirm the dashboard reports the Agent online.
+1. Open the dashboard hostname in a private browser session; verify Cloudflare Access authentication is required.
+2. Open the relay hostname in the same browser and complete its hostname-based Access login. This primes the relay-host Access cookie used by the browser WebSocket.
+3. Confirm the relay base URL displays its status message after Access authentication.
+4. Configure the Agent's `NEXBRIDGE_ACCESS_REQUIRED=true`, `NEXBRIDGE_ACCESS_CLIENT_ID`, and `NEXBRIDGE_ACCESS_CLIENT_SECRET` in the owner-only `agent/.env`, alongside its Agent bearer token.
+5. Start the NexBridge Python Agent on Ubuntu and confirm the dashboard reports it online.
 6. Run only a harmless read-only action such as listing projects or checking Git status.
 7. Confirm a non-allowed Access identity cannot reach the dashboard.
-8. Confirm the Agent token never appears in a URL, and neither token appears in application logs, workflow output, or repository files. The dashboard token is currently present in its browser WebSocket handshake URL due to browser API limitations; keep that hostname Access-protected and ensure request URLs are not logged.
+8. Confirm no Agent or Access Service Token appears in URLs, application logs, workflow output, or repository files. The browser no longer sends a Dashboard bearer token in its WebSocket URL.
 
 Do not use destructive Bash commands as a deployment smoke test.
 

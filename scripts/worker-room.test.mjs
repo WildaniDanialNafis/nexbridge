@@ -44,14 +44,14 @@ globalThis.Response = MockResponse;
 globalThis.WebSocketPair = MockWebSocketPair;
 const { default: worker, DeviceRoom } = await import("../worker/src/index.js?worker-room-tests=1");
 
-function upgrade(role) {
-  return new Request(`http://nexbridge.local/ws/ubuntu-main?role=${role}`, {
-    headers: { Upgrade: "websocket" },
-  });
+function upgrade(role, operatorEmail = null) {
+  const headers = { Upgrade: "websocket" };
+  if (operatorEmail) headers["X-NexBridge-Access-Email"] = operatorEmail;
+  return new Request(`http://nexbridge.local/ws/ubuntu-main?role=${role}`, { headers });
 }
 
-async function connect(room, role) {
-  const response = await room.fetch(upgrade(role));
+async function connect(room, role, operatorEmail = null) {
+  const response = await room.fetch(upgrade(role, operatorEmail));
   assert.equal(response.status, 101);
   return response;
 }
@@ -88,6 +88,24 @@ test("dashboard requests are forwarded to the Agent", async () => {
   assert.ok(agentServer.decoded().some((item) => item.type === "list_projects" && item.request_id === "projects-1"));
 });
 
+test("DeviceRoom stamps the authenticated Access email over forged dashboard identity fields", async () => {
+  const room = new DeviceRoom();
+  await connect(room, "agent");
+  await connect(room, "dashboard", "owner@example.com");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  dashboardServer.message({
+    type: "run_shell_script",
+    request_id: "access-identity-1",
+    operator_email: "attacker@example.com",
+    operator_authentication: "forged",
+    script: "printf safe",
+  });
+  const forwarded = agentServer.decoded().find((item) => item.request_id === "access-identity-1");
+  assert.equal(forwarded.operator_email, "owner@example.com");
+  assert.equal(forwarded.operator_authentication, "cloudflare_access");
+});
+
 test("a replacement Agent supersedes a stale socket without rejecting the new one", async () => {
   const room = new DeviceRoom();
   await connect(room, "agent");
@@ -114,10 +132,10 @@ test.after(() => {
 });
 
 
-function relayRequest(path, { role, token, upgrade = true } = {}) {
+function relayRequest(path, { role, token, upgrade = true, headers: extraHeaders = {} } = {}) {
   const url = new URL(path, "https://relay.example");
   if (role) url.searchParams.set("role", role);
-  const headers = upgrade ? { Upgrade: "websocket" } : {};
+  const headers = { ...(upgrade ? { Upgrade: "websocket" } : {}), ...extraHeaders };
   if (token && role === "agent") headers.Authorization = `Bearer ${token}`;
   if (token && role === "dashboard") url.searchParams.set("token", token);
   return new Request(url, { headers });
@@ -130,6 +148,9 @@ function relayEnvironment() {
     env: {
       AGENT_TOKEN: "agent-secret",
       DASHBOARD_TOKEN: "dashboard-secret",
+      REQUIRE_ACCESS_IDENTITY: "false",
+      ACCESS_ALLOWED_EMAILS: "",
+      ACCESS_AGENT_SERVICE_TOKEN_ID: "agent-service-token-id",
       RELAY_CONNECTION_LIMITER: {
         async limit() { return { success: true }; },
       },
@@ -138,7 +159,7 @@ function relayEnvironment() {
         get(deviceId) {
           return {
             async fetch(request) {
-              routed.push({ deviceId, url: request.url });
+              routed.push({ deviceId, url: request.url, headers: new Headers(request.headers) });
               return new Response(null, { status: 101 });
             },
           };
@@ -199,7 +220,7 @@ test("relay rejects unknown roles and non-WebSocket requests", async () => {
     relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret", upgrade: false }),
     env,
   );
-  assert.equal(unknownRole.status, 401);
+  assert.equal(unknownRole.status, 400);
   assert.equal(noUpgrade.status, 426);
 });
 
@@ -214,6 +235,122 @@ test("relay routes authenticated connections to the requested device room", asyn
   assert.equal(routed[0].deviceId, "ubuntu-main");
   assert.equal(new URL(routed[0].url).searchParams.get("role"), "agent");
   assert.equal(new URL(routed[0].url).searchParams.has("token"), false);
+});
+
+test("hostname Access identity is mandatory when remote identity mode is enabled", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  env.ACCESS_ALLOWED_EMAILS = "owner@example.com";
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "dashboard" }),
+    env,
+  );
+  assert.equal(response.status, 403);
+  assert.equal(routed.length, 0);
+});
+
+test("Access dashboard session is bound to an allowlisted email and browser headers cannot spoof it", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  env.ACCESS_ALLOWED_EMAILS = "owner@example.com";
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", {
+      role: "dashboard",
+      headers: { "X-NexBridge-Access-Email": "attacker@example.com" },
+    }),
+    env,
+    { access: { async getIdentity() { return { email: "OWNER@example.com" }; } } },
+  );
+  assert.equal(response.status, 101);
+  assert.equal(routed[0].headers.get("x-nexbridge-access-email"), "owner@example.com");
+});
+
+test("Access dashboard rejects service-token identities", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  env.ACCESS_ALLOWED_EMAILS = "owner@example.com";
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "dashboard" }),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com", service_token_status: true }; } } },
+  );
+  assert.equal(response.status, 403);
+  assert.equal(routed.length, 0);
+});
+
+test("Access dashboard rejects an authenticated but non-allowlisted identity", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  env.ACCESS_ALLOWED_EMAILS = "owner@example.com";
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "dashboard" }),
+    env,
+    { access: { async getIdentity() { return { email: "other@example.com" }; } } },
+  );
+  assert.equal(response.status, 403);
+  assert.equal(routed.length, 0);
+});
+
+test("Access Agent session requires Access service authentication and the separate Agent bearer token", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  const noAccess = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+  );
+  const valid = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+    { access: { async getIdentity() { return { service_token_status: true, service_token_id: "agent-service-token-id" }; } } },
+  );
+  assert.equal(noAccess.status, 403);
+  assert.equal(valid.status, 101);
+  assert.equal(routed.length, 1);
+});
+
+test("Access Agent role rejects a human identity and a different service token", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  const human = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com" }; } } },
+  );
+  const wrongService = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+    { access: { async getIdentity() { return { service_token_status: true, service_token_id: "other-token" }; } } },
+  );
+  assert.equal(human.status, 403);
+  assert.equal(wrongService.status, 403);
+  assert.equal(routed.length, 0);
+});
+
+test("local dashboard token mode strips untrusted identity headers", async () => {
+  const { env, routed } = relayEnvironment();
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", {
+      role: "dashboard",
+      token: "dashboard-secret",
+      headers: { "X-NexBridge-Access-Email": "attacker@example.com" },
+    }),
+    env,
+  );
+  assert.equal(response.status, 101);
+  assert.equal(routed[0].headers.has("x-nexbridge-access-email"), false);
+});
+
+test("Access-required relay protects the status route as well as WebSockets", async () => {
+  const { env } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  const denied = await worker.fetch(new Request("https://relay.example/"), env);
+  const allowed = await worker.fetch(
+    new Request("https://relay.example/"),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com" }; } } },
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(allowed.status, 200);
 });
 
 test("relay status endpoint remains available without WebSocket authentication", async () => {

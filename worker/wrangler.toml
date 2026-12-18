@@ -14,3 +14,8 @@ class_name = "DeviceRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DeviceRoom"]
+
+[vars]
+REQUIRE_ACCESS_IDENTITY = "false"
+ACCESS_ALLOWED_EMAILS = ""
+ACCESS_AGENT_SERVICE_TOKEN_ID = ""

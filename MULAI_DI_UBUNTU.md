@@ -116,6 +116,27 @@ Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, c
 
 Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jangan jalankan script yang tidak kamu pahami.
 
+## Remote Access mode (advanced; production deployment remains blocked)
+
+NexBridge now has an optional Cloudflare Access identity mode in the relay Worker. It is not enabled by the LAN launcher and does not make the prototype production-ready by itself.
+
+1. Create a hostname-based Cloudflare Access application for the dashboard hostname. Add an Allow policy restricted to your exact identity and require MFA.
+2. Create a separate hostname-based Access application for the relay hostname. Add an Allow policy for your browser identity and a Service Auth policy for a dedicated Agent Service Token. Set GitHub Environment variable `NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID` to that token's exact Client ID. The relay Worker accepts the Agent role only from that exact service token, not from a human Access session or another service token. Do not use Worker-level Access policies for WebSocket endpoints.
+3. Set the GitHub `production` Environment variables `NEXBRIDGE_DASHBOARD_HOSTNAME`, `NEXBRIDGE_DASHBOARD_ACCESS_READY`, `NEXBRIDGE_RELAY_HOSTNAME`, `NEXBRIDGE_RELAY_ACCESS_READY`, and `NEXBRIDGE_ACCESS_ALLOWED_EMAILS` only after the hostname applications and policies have been tested. Keep `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY` unset until every item in `docs/CLOUDFLARE_DEPLOYMENT.md` is complete.
+4. Create a Cloudflare Access Service Token for the relay's Service Auth policy. On the Ubuntu laptop, edit the owner-only `agent/.env` and set:
+
+```dotenv
+NEXBRIDGE_ACCESS_REQUIRED=true
+NEXBRIDGE_ACCESS_CLIENT_ID=your-service-token-client-id
+NEXBRIDGE_ACCESS_CLIENT_SECRET=your-service-token-client-secret
+```
+
+Keep the existing `NEXBRIDGE_AGENT_TOKEN` and `NEXBRIDGE_WS_URL=wss://...` values. Never commit or paste the Service Token into chat.
+5. In the same browser you use for the dashboard, open the relay hostname once and complete its Access login. Then open the dashboard hostname and complete its Access login. The browser's relay-host cookie is used for its WebSocket connection.
+6. The relay validates the Access email against the configured allowlist and stamps that identity onto each command. The Ubuntu Agent records the email and shows it in the local approval prompt. You must still inspect the command and type its one-time approval challenge on the laptop.
+
+**Important:** do not enable public deployment yet. Dedicated Agent isolation, dashboard HTTP rate limiting, remote tamper-resistant audit, and independent end-to-end security verification remain outstanding. The GitHub production workflow intentionally blocks deployment until the full checklist is satisfied.
+
 ## 8. Troubleshooting
 
 - **Project tidak terdeteksi:** folder harus berada langsung di `~/Downloads` dan berisi `package.json` reguler.

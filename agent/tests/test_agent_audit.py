@@ -12,6 +12,11 @@ class RejectingApprovalGate:
         return False
 
 
+class AcceptingApprovalGate:
+    async def approve(self, **_kwargs):
+        return True
+
+
 class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
     async def test_dashboard_approval_flag_cannot_bypass_local_agent_approval(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -40,7 +45,8 @@ class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
             project.mkdir(parents=True)
             (project / "package.json").write_text('{"name":"sample-app","scripts":{}}', encoding="utf-8")
             audit_path = Path(temp) / "state" / "audit.jsonl"
-            manager = ProcessManager(root, audit_log=AuditLog(audit_path), require_local_approval=False, sandbox_required=False)
+            manager = ProcessManager(root, audit_log=AuditLog(audit_path), require_local_approval=True, sandbox_required=False)
+            manager.approval_gate = AcceptingApprovalGate()
             try:
                 await manager.handle(json.dumps({
                     "type": "run_shell_script",
@@ -48,6 +54,8 @@ class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     "project": "sample-app",
                     "script": "printf 'audit-ok\\n'",
                     "approved": True,
+                    "operator_email": "owner@example.com",
+                    "operator_authentication": "cloudflare_access",
                 }))
                 record = next(iter(manager.processes.values()))
                 await record.watcher
@@ -58,7 +66,12 @@ class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("execution_starting", event_names)
                 self.assertIn("execution_started", event_names)
                 self.assertIn("execution_finished", event_names)
+                approval = next(event for event in events if event["event"] == "local_approval_result")
+                requested = next(event for event in events if event["event"] == "command_requested")
                 finished = next(event for event in events if event["event"] == "execution_finished")
+                self.assertEqual(approval["operator_email"], "owner@example.com")
+                self.assertEqual(requested["operator_email"], "owner@example.com")
+                self.assertEqual(finished["operator_email"], "owner@example.com")
                 self.assertEqual(finished["status"], "completed")
                 self.assertEqual(finished["exit_code"], 0)
                 self.assertNotIn("printf 'audit-ok", audit_path.read_text(encoding="utf-8"))

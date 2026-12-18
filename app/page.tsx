@@ -79,6 +79,8 @@ type BridgeMessage = {
 const CONFIGURED_WS_URL = process.env.NEXT_PUBLIC_BRIDGE_WS_URL ?? "";
 const DEVICE_ID = process.env.NEXT_PUBLIC_BRIDGE_DEVICE_ID ?? "ubuntu-main";
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN ?? "";
+const ACCESS_AUTH_ENABLED = process.env.NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED === "true";
+const DASHBOARD_AUTH_CONFIGURED = ACCESS_AUTH_ENABLED || Boolean(DASHBOARD_TOKEN);
 
 function scriptCommand(project: Project, script: string) {
   return `${project.package_manager} run ${script}`;
@@ -94,7 +96,7 @@ function statusText(status: ManagedProcess["status"]) {
 
 export default function Home() {
   const socket = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<"connecting" | "online" | "offline">(CONFIGURED_WS_URL && DASHBOARD_TOKEN ? "connecting" : "offline");
+  const [status, setStatus] = useState<"connecting" | "online" | "offline">(CONFIGURED_WS_URL && DASHBOARD_AUTH_CONFIGURED ? "connecting" : "offline");
   const [folders, setFolders] = useState<Folder[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [processes, setProcesses] = useState<ManagedProcess[]>([]);
@@ -102,7 +104,7 @@ export default function Home() {
   const [folderName, setFolderName] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(
-    CONFIGURED_WS_URL && DASHBOARD_TOKEN ? null : { kind: "error", text: "Konfigurasi dashboard belum lengkap. Jalankan npm run setup:lan, lalu restart NexBridge." },
+    CONFIGURED_WS_URL && DASHBOARD_AUTH_CONFIGURED ? null : { kind: "error", text: "Konfigurasi dashboard belum lengkap. Jalankan npm run setup:lan, lalu restart NexBridge." },
   );
   const [lastUpdated, setLastUpdated] = useState("");
   const [activeTab, setActiveTab] = useState<"projects" | "processes" | "folders" | "git" | "console">("projects");
@@ -130,7 +132,7 @@ export default function Home() {
 
   useEffect(() => {
     const wsUrl = resolveWebSocketUrl(CONFIGURED_WS_URL, typeof window === "undefined" ? undefined : window.location);
-    if (!wsUrl || !DASHBOARD_TOKEN) return;
+    if (!wsUrl || !DASHBOARD_AUTH_CONFIGURED) return;
 
     let retry: ReturnType<typeof setTimeout> | undefined;
     let handshakeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -142,7 +144,8 @@ export default function Home() {
       setStatus("connecting");
       let ws: WebSocket;
       try {
-        const endpoint = `${wsUrl}/ws/${encodeURIComponent(DEVICE_ID)}?role=dashboard&token=${encodeURIComponent(DASHBOARD_TOKEN)}`;
+        const tokenQuery = ACCESS_AUTH_ENABLED ? "" : `&token=${encodeURIComponent(DASHBOARD_TOKEN)}`;
+        const endpoint = `${wsUrl}/ws/${encodeURIComponent(DEVICE_ID)}?role=dashboard${tokenQuery}`;
         ws = new WebSocket(endpoint);
       } catch {
         setStatus("offline");
@@ -300,7 +303,9 @@ export default function Home() {
       };
 
       ws.onerror = () => {
-        setNotice({ kind: "error", text: "WebSocket gagal. Periksa jaringan dan Worker laptop." });
+        setNotice({ kind: "error", text: ACCESS_AUTH_ENABLED
+          ? "WebSocket gagal. Pastikan kamu sudah membuka hostname relay di browser dan menyelesaikan Cloudflare Access login."
+          : "WebSocket gagal. Periksa jaringan dan Worker laptop." });
         try { ws.close(); } catch { /* ignore close errors */ }
       };
     };

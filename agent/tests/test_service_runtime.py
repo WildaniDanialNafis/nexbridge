@@ -16,6 +16,7 @@ from nexbridge_agent.service_runtime import (
     parse_runtime_values,
     require_controlling_tty,
     require_systemd_unit,
+    validate_ed25519_key_pair,
     validate_project_access,
     validate_protected_file_metadata,
     validate_service_identity,
@@ -122,6 +123,15 @@ class RuntimeConfigFileTests(unittest.TestCase):
         self.assertEqual(read_public.call_args.kwargs["expected_gid"], 0)
         self.assertEqual(read_public.call_args.kwargs["expected_mode"], 0o644)
 
+    def test_broker_rejects_mismatched_ed25519_key_pair(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        private = Ed25519PrivateKey.generate()
+        matching = private.public_key()
+        validate_ed25519_key_pair(private, matching)
+        with self.assertRaises(PermissionError):
+            validate_ed25519_key_pair(private, Ed25519PrivateKey.generate().public_key())
+
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (
             "NEXBRIDGE_AGENT_UID=1101\n"
@@ -164,6 +174,7 @@ class RuntimeEntrypointTests(unittest.TestCase):
         executor = (root / "agent/nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
         self.assertIn("request_executor_instance_id(", broker)
         self.assertIn("load_ed25519_private_key(", broker)
+        self.assertIn("validate_ed25519_key_pair(", broker)
         self.assertIn("require_controlling_tty()", broker)
         self.assertIn("secrets.token_hex(32)", executor)
         self.assertIn("load_ed25519_public_key(", executor)

@@ -284,6 +284,81 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read"])
         await manager.shutdown()
 
+    async def test_production_terminal_one_shot_uses_broker_and_can_be_restarted(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects={"sample-app"},
+        )
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+        response = {"ok": True, "exit_code": 0, "output": "terminal-ok\\n", "timed_out": False}
+
+        with patch("nexbridge_agent.agent.request_execution", new=AsyncMock(return_value=response)) as request:
+            record = await manager.start_terminal("sample-app", "pwd", approved=False, request_id="terminal-one-shot")
+            self.assertEqual(record.kind, "terminal")
+            self.assertEqual(record.status, "completed")
+            self.assertEqual(record.raw_command, "pwd")
+            self.assertEqual(request.await_args.kwargs["operation"], "command_console")
+            self.assertNotIn("grant", request.await_args.kwargs)
+            restarted = await manager.restart(record.process_id, request_id="terminal-restart", approved=True)
+            self.assertEqual(request.await_count, 2)
+            self.assertNotEqual(record.process_id, restarted.process_id)
+            self.assertEqual(request.await_args_list[1].kwargs["request_id"], "terminal-restart:start")
+            self.assertTrue(any(item.get("line") == "terminal-ok" for item in websocket.messages))
+        await manager.shutdown()
+
+    async def test_production_bash_script_uses_broker_one_shot_approval(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects={"sample-app"},
+        )
+        with patch("nexbridge_agent.agent.request_execution", new=AsyncMock(return_value={
+            "ok": True, "exit_code": 0, "output": "broker-bash-ok\\n", "timed_out": False,
+        })) as request:
+            record = await manager.start_shell_script(
+                "sample-app", "printf 'broker-bash-ok\\n'", approved=True,
+                request_id="bash-one-shot",
+            )
+            self.assertEqual(record.kind, "shell")
+            self.assertEqual(record.status, "completed")
+            self.assertEqual(request.await_args.kwargs["operation"], "bash_script")
+            self.assertEqual(request.await_args.kwargs["argv"][-1], "printf 'broker-bash-ok\\n'")
+        await manager.shutdown()
+
+    async def test_production_git_status_and_mutations_use_broker(self):
+        (self.project / ".git").mkdir()
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects={"sample-app"},
+        )
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+        status_output = "## main...origin/main [ahead 2, behind 1]\\n M README.md\\n?? notes.txt\\n"
+
+        async def broker_execution(**kwargs):
+            if kwargs["operation"] == "command_console":
+                return {"ok": True, "exit_code": 0, "output": status_output, "timed_out": False}
+            if kwargs["operation"] == "git_push":
+                return {"ok": True, "exit_code": 0, "output": "pushed", "timed_out": False}
+            raise AssertionError(kwargs["operation"])
+
+        with patch("nexbridge_agent.agent.request_execution", side_effect=broker_execution) as request:
+            await manager.git_status("sample-app", request_id="git-status-1")
+            status = next(item for item in websocket.messages if item["type"] == "git_status")
+            self.assertEqual(status["branch"], "main")
+            self.assertEqual(status["upstream"], "origin/main")
+            self.assertEqual(status["ahead"], 2)
+            self.assertEqual(status["behind"], 1)
+            self.assertEqual(status["modified"], ["README.md"])
+            self.assertEqual(status["untracked"], ["notes.txt"])
+            await manager.git_action("sample-app", "push", approved=True, request_id="git-push-1")
+            self.assertEqual([call.kwargs["operation"] for call in request.await_args_list], ["command_console", "git_push"])
+            self.assertTrue(any(item.get("action") == "push" and item["type"] == "git_result" for item in websocket.messages))
+        await manager.shutdown()
+
     async def test_production_restart_uses_separate_broker_stop_and_start_approvals(self):
         manager = ProcessManager(
             self.root, require_local_approval=True, sandbox_required=False,

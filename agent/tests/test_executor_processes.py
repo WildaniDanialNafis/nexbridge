@@ -23,12 +23,27 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 Path("/usr"),
                 Path("/lib"),
                 Path("/lib64"),
-                Path("/etc"),
+                Path("/etc/ssl/certs"),
                 Path(sys.prefix),
                 Path(sys.base_prefix),
                 Path(sys.executable).resolve(strict=True).parent,
             )
             if path.exists()
+        ]
+        self.runtime_files = [
+            path.resolve(strict=True)
+            for path in (
+                Path("/etc/ld.so.cache"),
+                Path("/etc/nsswitch.conf"),
+                Path("/etc/passwd"),
+                Path("/etc/group"),
+                Path("/etc/hosts"),
+                Path("/etc/resolv.conf"),
+                Path("/etc/gai.conf"),
+                Path("/etc/hostname"),
+                Path("/etc/localtime"),
+            )
+            if path.exists() and path.is_file()
         ]
         self.launcher_cwd = Path(__file__).resolve().parent.parent
         self.workspace_counter = 0
@@ -59,6 +74,8 @@ class ExecutorProcessTableTest(unittest.TestCase):
         ]
         for runtime_path in self.runtime_paths:
             launcher_argv.extend(["--runtime", str(runtime_path)])
+        for runtime_file in self.runtime_files:
+            launcher_argv.extend(["--runtime-file", str(runtime_file)])
         launcher_argv.extend(["--", sys.executable, "-c", code])
         return self.table.start(
             project=self.project,

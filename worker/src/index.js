@@ -74,14 +74,17 @@ export class DeviceRoom {
 
     // Retain at least 90 days; cap storage at 10,000 newest records.
     if (this.state.storage.list && this.state.storage.delete) {
-      const records = await this.state.storage.list({ prefix: "audit:", limit: 10_000 });
+      const records = await this.state.storage.list({ prefix: "audit:", limit: 10_001 });
       const cutoff = timestamp - 90 * 24 * 60 * 60 * 1000;
       const expired = [];
       for (const [recordKey, value] of records) {
         const recordTime = Date.parse(value?.timestamp || "");
         if (!Number.isFinite(recordTime) || recordTime < cutoff) expired.push(recordKey);
       }
-      if (expired.length) await this.state.storage.delete(expired);
+      const retained = [...records.keys()].filter((key) => !expired.includes(key));
+      const overflow = retained.slice(0, Math.max(0, retained.length - 10_000));
+      const remove = [...new Set([...expired, ...overflow])];
+      if (remove.length) await this.state.storage.delete(remove);
     }
   }
 

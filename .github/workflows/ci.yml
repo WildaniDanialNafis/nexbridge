@@ -10,6 +10,7 @@ on:
       - security/dashboard-command-rate-limit
       - security/agent-isolation-architecture
       - security/approval-grant-protocol
+      - security/owner-broker-ipc-core
   push:
     branches:
       - main

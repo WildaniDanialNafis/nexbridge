@@ -145,6 +145,15 @@ const worker = {
       return new Response("WebSocket upgrade required", { status: 426 });
     }
 
+    if (!env.RELAY_CONNECTION_LIMITER) {
+      return new Response("Relay rate limiting is not configured", { status: 503 });
+    }
+    const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+    const rateLimit = await env.RELAY_CONNECTION_LIMITER.limit({ key: clientIp });
+    if (!rateLimit.success) {
+      return new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "60" } });
+    }
+
     const role = url.searchParams.get("role");
     // Agent credentials travel in the Authorization header, never the URL.
     // Browser WebSocket clients cannot set custom headers, so the dashboard

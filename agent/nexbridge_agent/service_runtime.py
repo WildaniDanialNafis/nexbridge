@@ -107,12 +107,14 @@ def _read_open_file(
     descriptor = os.open(path, flags)
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
-            raise PermissionError("Protected runtime file must be a root-owned regular file.")
-        if stat.S_IMODE(info.st_mode) != 0o640 or info.st_nlink != 1:
-            raise PermissionError("Protected runtime file must be root-owned, mode 0640, with one hard link.")
-        if not min_size <= info.st_size <= max_size:
-            raise PermissionError("Protected runtime file size is outside the permitted range.")
+        validate_protected_file_metadata(
+            info,
+            expected_gid=info.st_gid,
+            expected_owner_uid=0,
+            expected_mode=0o640,
+            min_size=min_size,
+            max_size=max_size,
+        )
         if expected_gid is not None and info.st_gid != expected_gid:
             raise PermissionError("Protected runtime file group does not match the configured shared group.")
         chunks = bytearray()

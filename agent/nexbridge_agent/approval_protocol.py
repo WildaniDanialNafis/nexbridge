@@ -299,7 +299,7 @@ class _SignedGrantAuthority:
         if not math.isfinite(now):
             raise RuntimeError("Clock broker tidak valid.")
         claims = {
-            "v": 1,
+            "v": 2,
             "instance": self._instance_id,
             "nonce": secrets.token_urlsafe(24),
             "request": {
@@ -379,7 +379,7 @@ class _SignedGrantAuthority:
             not isinstance(claims, dict)
             or set(claims) != required_claims
             or type(claims.get("v")) is not int
-            or claims["v"] != 1
+            or claims["v"] != 2
             or claims.get("instance") != self._instance_id
         ):
             return False

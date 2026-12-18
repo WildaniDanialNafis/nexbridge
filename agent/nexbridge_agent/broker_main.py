@@ -7,14 +7,12 @@ import sys
 from pathlib import Path
 
 from .approval import LocalApprovalGate
-from .approval_protocol import HMACGrantAuthority
-from .broker_service import OwnerBrokerServer
+from .approval_protocol import Ed25519GrantAuthority
+from .broker_service import OwnerBrokerServer, request_executor_instance_id
 from .service_runtime import (
-    load_executor_instance_id,
-    load_grant_key,
+    load_ed25519_private_key,
     load_runtime_config,
     require_controlling_tty,
-    validate_executor_socket_file,
     validate_project_access,
     validate_service_identity,
 )
@@ -36,18 +34,19 @@ def run(env_file: Path) -> None:
         config.allowed_projects,
         role="broker",
     )
-    secret = load_grant_key(config.grant_key_file, expected_gid=config.shared_gid)
-    instance_id = load_executor_instance_id(
-        config.executor_instance_file,
-        expected_gid=config.shared_gid,
-        expected_owner_uid=config.executor_uid,
+    private_key = load_ed25519_private_key(
+        config.grant_private_key_file,
+        expected_owner_uid=config.broker_uid,
     )
-    executor_socket = validate_executor_socket_file(
-        Path(f"/run/nexbridge/executor-{instance_id}.sock"),
-        expected_uid=config.executor_uid,
-        expected_gid=config.shared_gid,
+    instance_id = request_executor_instance_id(
+        config.executor_socket,
+        executor_uid=config.executor_uid,
     )
-    authority = HMACGrantAuthority(secret, instance_id)
+    authority = Ed25519GrantAuthority(
+        executor_instance_id=instance_id,
+        private_key=private_key,
+        public_key=private_key.public_key(),
+    )
 
     # The Broker deliberately stays attached to the owner's terminal. A
     # detached service cannot safely satisfy the existing out-of-band prompt.
@@ -55,7 +54,7 @@ def run(env_file: Path) -> None:
     server = OwnerBrokerServer(
         socket_name=config.broker_socket,
         agent_uid=config.agent_uid,
-        executor_socket_name=str(executor_socket),
+        executor_socket_name=config.executor_socket,
         executor_uid=config.executor_uid,
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),

@@ -192,7 +192,7 @@ child = subprocess.run(
 )
 if child.returncode != 0:
     raise AssertionError(
-        f"Landlock child check failed (rc={child.returncode}): {child.stderr}"
+        f"Landlock child check failed (rc={{child.returncode}}): {{child.stderr}}"
     )
 """
             result = subprocess.run(

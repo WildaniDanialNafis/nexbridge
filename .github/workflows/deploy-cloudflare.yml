@@ -72,6 +72,7 @@ jobs:
         env:
           ACCESS_READY: ${{ vars.NEXBRIDGE_RELAY_ACCESS_READY }}
           RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_RELAY_HOSTNAME }}
+          RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
         run: |
           if [ "$ACCESS_READY" != "true" ]; then
@@ -80,6 +81,10 @@ jobs:
           fi
           case "$RELAY_HOSTNAME" in
             https://*|http://*|*/*|"") echo "::error::NEXBRIDGE_RELAY_HOSTNAME must be a hostname without scheme or path."; exit 1 ;;
+          esac
+          case "$RELAY_WS_URL" in
+            "wss://$RELAY_HOSTNAME") ;;
+            *) echo "::error::NEXBRIDGE_RELAY_HOSTNAME must match the hostname in NEXT_PUBLIC_BRIDGE_WS_URL."; exit 1 ;;
           esac
           python3 - "$ALLOWED_EMAILS" <<'PY'
           import re, sys

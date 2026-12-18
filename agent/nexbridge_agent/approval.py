@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import unicodedata
 from pathlib import Path
 
 
@@ -25,8 +26,13 @@ class LocalApprovalGate:
                 tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
                 tty.write(f"Proyek   : {project}\n")
                 tty.write(f"Operasi  : {operation}\n")
-                tty.write("Perintah yang akan dijalankan:\n")
-                tty.write(command.rstrip() + "\n")
+                tty.write("Perintah yang akan dijalankan (control characters escaped):\n")
+                for line in command.splitlines() or [""]:
+                    safe_line = "".join(
+                        f"\\u{ord(char):04x}" if unicodedata.category(char) in {"Cc", "Cf", "Cs"} else char
+                        for char in line
+                    )
+                    tty.write(f"  | {safe_line}\n")
                 tty.write(f"Untuk menyetujui, ketik tepat: APPROVE {challenge}\n")
                 tty.write("Input: ")
                 response = tty.readline(128).strip()

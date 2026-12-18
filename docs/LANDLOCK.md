@@ -1,6 +1,6 @@
 # Landlock Filesystem Boundary
 
-**Status:** Wired into the Broker-approved package-script process lifecycle. The launcher integration is covered by CI tests, but one-shot command execution and real multi-UID Ubuntu host validation remain outstanding.
+**Status:** Wired into Broker-approved package-script lifecycle and one-shot command execution. CI coverage exists for both paths; real multi-UID Ubuntu host validation remains outstanding.
 
 ## Supported kernel interface
 
@@ -42,9 +42,11 @@ Before launch, the Executor:
 3. Copies the snapshot into a fresh per-process workspace. Package scripts run only from this workspace; package-manager caches and temporary files are placed inside it.
 4. Gives the launcher explicit runtime directories, the read-only snapshot, and the writable workspace. Any unsupported kernel, ABI, path, or syscall failure prevents `exec`.
 
-The original project tree is not granted to the child. The snapshot receives read/execute-only Landlock rights; the workspace receives the bounded writable rights described above. The process table retains bounded output, timeout, and process-group supervision. Before `exec`, the launcher installs an architecture-checked seccomp filter that denies `setpgid` and `setsid`; descendants inherit the filter and cannot detach from the supervised process group. The Executor systemd unit also sets `RestrictNamespaces=yes`. The supervisor kills remaining group members before deleting the per-process workspace.
+For package-script lifecycle processes, the original project tree is not granted to the child. The Executor creates a content-addressed snapshot, checks the snapshot manifest against the owner-approved fingerprint, copies it into a per-process writable workspace, and launches the package manager from that workspace. The snapshot receives read/execute-only Landlock rights; the workspace receives the bounded writable rights described above. Output, timeout, and process-group supervision remain active. The package process operates on the copied workspace; changes it makes are not written back to the original project, and it does not see later source edits.
 
-This is currently integrated only for the Broker-approved package-script lifecycle RPC (`start/read/list/stop`). The one-shot Executor operations (`command_console`, `bash_script`, and `git_*`) still use the separate one-shot execution implementation and are **not yet Landlock-confined**. They must be migrated before the complete execution surface can be considered isolated.
+For one-shot `command_console`, `bash_script`, and `git_*` operations, the selected project itself is the writable Landlock workspace. A private empty sentinel directory is the read-only snapshot rule. The command can modify the selected project as intended, but cannot read or write sibling projects, the user's home, or other non-allowlisted paths. Commands requiring an executable outside the configured runtime roots fail closed.
+
+Before `exec`, the launcher installs an architecture-checked seccomp filter that denies `setpgid` and `setsid`; descendants inherit the filter and cannot detach from the supervised process group. The Executor systemd unit also sets `RestrictNamespaces=yes`. The supervisor kills remaining group members before deleting per-process workspaces or one-shot sentinels.
 
 The snapshot digest is currently returned as process metadata, but the signed owner grant still binds the exact package manifest and argv, not the entire project snapshot digest. The full snapshot content is captured race-safely at launch, but binding the full digest into the approval protocol remains follow-up work.
 
@@ -52,9 +54,8 @@ The snapshot digest is currently returned as process metadata, but the signed ow
 
 - No per-project execution UID or trusted snapshot-owner UID/read-only mount; the Executor and its child currently share one UID.
 - No full snapshot digest binding in the signed owner grant.
-- One-shot command_console/bash_script/git_* execution remains outside this Landlock launcher.
 - No per-project UID, trusted snapshot-owner UID, read-only mount, or metadata isolation.
 - No network isolation, credential isolation, or remote Git destination binding.
 - No workspace cleanup/quota policy or writeback/export behavior.
 
-Production remains **NO-GO** until one-shot execution is also confined, snapshot digests are bound into owner grants, per-project execution/snapshot identities or a read-only mount are provisioned, and adversarial Ubuntu multi-UID tests pass.
+Production remains **NO-GO** until snapshot digests are bound into owner grants, per-project execution/snapshot identities or a read-only mount are provisioned, workspace quotas and writeback semantics are defined, network/credential isolation is addressed, and adversarial Ubuntu multi-UID tests pass.

@@ -16,6 +16,7 @@ from .approval_protocol import (
 
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
+_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
 _MAX_MANIFEST_BYTES = 1_048_576
 _MAX_SCRIPT_BODY_CHARS = 8_000
 _MAX_PROMPT_COMMAND_BYTES = 48 * 1024
@@ -109,7 +110,7 @@ class OwnerApprovalBroker:
             raise ValueError("Daftar proyek yang diberikan harus eksplisit dan tidak kosong.")
         if any(
             not isinstance(name, str)
-            or not name
+            or not _PROJECT_NAME.fullmatch(name)
             or name in {".", ".."}
             or "/" in name
             or "\\" in name
@@ -140,7 +141,7 @@ class OwnerApprovalBroker:
     ) -> SignedApprovalGrant:
         if (
             not isinstance(project_name, str)
-            or not project_name
+            or not _PROJECT_NAME.fullmatch(project_name)
             or project_name in {".", ".."}
             or "/" in project_name
             or "\\" in project_name

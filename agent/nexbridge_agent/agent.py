@@ -382,6 +382,8 @@ class RemoteManagedProcess:
     sequence: int = 0
     poller: asyncio.Task | None = None
     operator_email: str | None = None
+    workspace_id: str | None = None
+    snapshot_sha256: str | None = None
 
     def public(self) -> dict:
         return {
@@ -390,6 +392,7 @@ class RemoteManagedProcess:
             "kind": self.kind, "command": self.command, "cwd": self.cwd,
             "pid": self.pid, "started_at": self.started_at,
             "status": self.status, "exit_code": self.exit_code,
+            "workspace_id": self.workspace_id, "snapshot_sha256": self.snapshot_sha256,
         }
 
 
@@ -530,6 +533,8 @@ class ProcessManager:
             argv=argv, cwd=str(path), pid=None,
             started_at=datetime.now(timezone.utc).isoformat(),
             raw_command=raw_command, status="running", operator_email=operator_email,
+            workspace_id=result.get("workspace_id") if isinstance(result.get("workspace_id"), str) else None,
+            snapshot_sha256=result.get("project_snapshot_sha256") if isinstance(result.get("project_snapshot_sha256"), str) else None,
         )
         self.remote_processes[process_id] = record
         self._trim_remote_history()
@@ -556,7 +561,8 @@ class ProcessManager:
         record.status = "completed" if result.get("ok") is True and result.get("timed_out") is not True else "failed"
         self._audit("isolated_execution_finished", request_id=effective_request_id,
             process_id=process_id, project=project, operation=operation,
-            status=record.status, exit_code=exit_code, operator_email=operator_email)
+            status=record.status, exit_code=exit_code, workspace_id=record.workspace_id,
+            snapshot_sha256=record.snapshot_sha256, operator_email=operator_email)
         await self.send({
             "type": "process_exit", "process_id": process_id,
             "exit_code": exit_code, "status": record.status,
@@ -629,11 +635,14 @@ class ProcessManager:
             argv=argv, cwd=str(path), pid=result.get("pid") if type(result.get("pid")) is int else None,
             started_at=datetime.now(timezone.utc).isoformat(),
             status=status, exit_code=exit_code if type(exit_code) is int else None,
-            operator_email=operator_email)
+            operator_email=operator_email,
+            workspace_id=result.get("workspace_id") if isinstance(result.get("workspace_id"), str) else None,
+            snapshot_sha256=result.get("snapshot_sha256") if isinstance(result.get("snapshot_sha256"), str) else None)
         self.remote_processes[process_id] = record
         self._trim_remote_history()
         self._audit("isolated_process_started", request_id=request_id, process_id=process_id,
-            project=project, pid=record.pid, status=record.status, operator_email=operator_email)
+            project=project, pid=record.pid, status=record.status, workspace_id=record.workspace_id,
+            snapshot_sha256=record.snapshot_sha256, operator_email=operator_email)
         await self.send({"type": "process_started", "request_id": request_id, **record.public()})
         if record.status in {"running", "stopping"}:
             record.poller = asyncio.create_task(self._poll_remote_process(record))

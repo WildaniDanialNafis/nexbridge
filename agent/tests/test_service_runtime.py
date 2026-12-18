@@ -172,6 +172,17 @@ class RuntimeEntrypointTests(unittest.TestCase):
         self.assertTrue(callable(broker_main.main))
         self.assertTrue(callable(executor_main.main))
 
+    def test_entrypoints_bind_owner_and_executor_identity_boundaries(self):
+        root = Path(__file__).resolve().parents[2]
+        broker = (root / "nexbridge_agent/broker_main.py").read_text(encoding="utf-8")
+        executor = (root / "nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
+        self.assertIn("load_executor_instance_id(", broker)
+        self.assertIn("require_controlling_tty()", broker)
+        self.assertIn("secrets.token_hex(32)", executor)
+        self.assertIn("write_executor_instance_id(", executor)
+        self.assertIn('require_systemd_unit("nexbridge-executor.service")', executor)
+        self.assertIn("socket_mode=0o600", executor)
+
 
 class SystemdTemplateTests(unittest.TestCase):
     def test_agent_and_executor_units_use_distinct_hardened_identities(self):

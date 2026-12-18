@@ -7,6 +7,11 @@ name = "RELAY_CONNECTION_LIMITER"
 namespace_id = "638241"
 simple = { limit = 60, period = 60 }
 
+[[ratelimits]]
+name = "DASHBOARD_COMMAND_LIMITER"
+namespace_id = "638243"
+simple = { limit = 10, period = 60 }
+
 [[durable_objects.bindings]]
 name = "BRIDGE_ROOMS"
 class_name = "DeviceRoom"

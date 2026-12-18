@@ -38,7 +38,7 @@ Steps:
 2. Download the selected commit archive via the GitHub API instead of `actions/checkout` (SHA-256 repository compatibility).
 3. Offer `relay`, `dashboard`, or `both` as the target.
 4. Require an explicit production confirmation and reject dispatches from any ref other than `main`.
-5. Put deploy jobs behind the GitHub `production` Environment.
+5. Put deploy jobs behind the GitHub `production` Environment and require `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true` for both Workers.
 6. Deploy relay using Wrangler and set `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets.
 7. Add a dashboard readiness gate that fails unless `NEXBRIDGE_DASHBOARD_ACCESS_READY=true`.
 8. Build/deploy the dashboard with the required public build variables sourced from Environment secrets.

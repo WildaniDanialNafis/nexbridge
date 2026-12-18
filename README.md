@@ -63,7 +63,7 @@ Development mode menjalankan Bash non-interaktif (`bash -c`) di systemd user-sco
 - Git development mode menggunakan konfigurasi/credential helper lokal Ubuntu. Production Executor menonaktifkan Git hooks, fsmonitor, system config, dan credential helper; secure remote credential provisioning belum tersedia, sehingga authenticated fetch/push dapat gagal.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.
 - Verifikasi identitas Cloudflare Access dan pengikatan email operator ke setiap perintah tersedia di relay Worker, tetapi hanya aktif jika Access dikonfigurasi dan `REQUIRE_ACCESS_IDENTITY=true`. Agent memerlukan Service Token Cloudflare Access untuk mode ini. Mode Access membatasi perintah dashboard hingga 10 per menit per operator (limit Cloudflare bersifat perkiraan per lokasi).
-- Dashboard HTTP rate limiting, remote tamper-resistant audit, dan dedicated unprivileged Agent account/container masih belum tersedia. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval tetap diwajibkan.
+- Dashboard/relay rate limiting dan remote audit retention sudah tersedia, tetapi batas Cloudflare bersifat approximate dan audit belum cryptographically immutable. Template service Agent/Executor dengan UID terpisah dan sandbox command scope sudah ada, tetapi belum dipasang atau diuji di Ubuntu. Immutable snapshot, project grant/revoke, host adversarial tests, dan independent review masih wajib; production tetap NO-GO.
 
 ## QA
 

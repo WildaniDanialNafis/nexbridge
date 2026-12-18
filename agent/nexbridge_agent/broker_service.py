@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .approval_broker import ApprovalPrompt, OwnerApprovalBroker
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority, canonical_project_path
+from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, canonical_project_path
 from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -274,6 +274,8 @@ class OwnerBrokerServer:
         request_id = payload["request_id"]
         if not isinstance(payload["project"], str) or not isinstance(payload["operation"], str):
             raise ValueError("Proyek atau operasi tidak valid.")
+        if payload["operation"] not in ONE_SHOT_OPERATIONS:
+            raise PermissionError("Operasi ini wajib memakai RPC process lifecycle khusus.")
         if not isinstance(payload["argv"], list) or not payload["argv"]:
             raise ValueError("Argumen eksekusi tidak valid.")
         if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
@@ -354,6 +356,8 @@ async def request_execution(
     operator_email: str | None = None,
 ) -> dict[str, Any]:
     """Agent client. It receives execution results only, never an approval grant."""
+    if operation not in ONE_SHOT_OPERATIONS:
+        raise ValueError("Operation requires the dedicated process lifecycle RPC.")
     payload = {
         "request_id": request_id,
         "project": project,

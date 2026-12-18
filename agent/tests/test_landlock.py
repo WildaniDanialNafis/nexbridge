@@ -68,10 +68,12 @@ class LandlockPolicyTests(unittest.TestCase):
             runtime.mkdir()
             script = f"""
 from pathlib import Path
+from unittest.mock import patch
 from nexbridge_agent.landlock import apply_landlock
-apply_landlock(snapshot_path=Path({str(snapshot)!r}),
-               workspace_path=Path({str(workspace)!r}),
-               runtime_paths=[Path({str(root)!r})])
+with patch("nexbridge_agent.landlock.query_landlock_abi", return_value=3):
+    apply_landlock(snapshot_path=Path({str(snapshot)!r}),
+                   workspace_path=Path({str(workspace)!r}),
+                   runtime_paths=[Path({str(root)!r})])
 """
             result = subprocess.run(
                 [sys.executable, "-c", script],
@@ -93,10 +95,12 @@ apply_landlock(snapshot_path=Path({str(snapshot)!r}),
             runtime_file.write_text("runtime", encoding="utf-8")
             script = f"""
 from pathlib import Path
+from unittest.mock import patch
 from nexbridge_agent.landlock import apply_landlock
-apply_landlock(snapshot_path=Path({str(snapshot)!r}),
-               workspace_path=Path({str(workspace)!r}),
-               runtime_paths=[Path({str(runtime_file)!r})])
+with patch("nexbridge_agent.landlock.query_landlock_abi", return_value=3):
+    apply_landlock(snapshot_path=Path({str(snapshot)!r}),
+                   workspace_path=Path({str(workspace)!r}),
+                   runtime_paths=[Path({str(runtime_file)!r})])
 """
             result = subprocess.run(
                 [sys.executable, "-c", script],

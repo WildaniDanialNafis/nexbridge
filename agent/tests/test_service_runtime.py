@@ -159,7 +159,15 @@ class RuntimeBoundaryTests(unittest.TestCase):
             project = root / "alpha"
             project.mkdir()
             (project / "package.json").write_text('{"scripts":{"build":"echo ok"}}', encoding="utf-8")
-            with patch("nexbridge_agent.service_runtime.os.access", return_value=True) as access:
+            def executor_access(path, mode, **_kwargs):
+                candidate = Path(path)
+                if candidate == root:
+                    return mode != os.W_OK
+                if candidate == project:
+                    return True
+                return mode == os.R_OK
+
+            with patch("nexbridge_agent.service_runtime.os.access", side_effect=executor_access) as access:
                 validate_project_access(root, {"alpha"}, role="executor")
                 self.assertTrue(access.called)
             with patch("nexbridge_agent.service_runtime.os.access", return_value=False):

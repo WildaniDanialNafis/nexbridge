@@ -343,7 +343,7 @@ test("local dashboard token mode strips untrusted identity headers", async () =>
 test("Access-required relay protects the status route as well as WebSockets", async () => {
   const { env } = relayEnvironment();
   env.REQUIRE_ACCESS_IDENTITY = "true";
-  const denied = await worker.fetch(new Request("https://relay.example/"));
+  const denied = await worker.fetch(new Request("https://relay.example/"), env);
   const allowed = await worker.fetch(
     new Request("https://relay.example/"),
     env,

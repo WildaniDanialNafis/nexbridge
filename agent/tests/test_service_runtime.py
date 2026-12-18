@@ -13,6 +13,7 @@ from nexbridge_agent.service_runtime import (
     parse_project_names,
     parse_uid,
     require_distinct_service_uids,
+    validate_agent_project_root,
     validate_project_root,
     validate_service_identity,
 )
@@ -68,6 +69,26 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             (root / "beta" / "package.json").symlink_to(project / "package.json")
             with self.assertRaises(ValueError):
                 validate_project_root(root, {"beta"})
+
+    def test_agent_project_root_requires_metadata_only_read_access_and_no_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "projects"
+            root.mkdir()
+            project = root / "alpha"
+            project.mkdir()
+            manifest = project / "package.json"
+            manifest.write_text("{}")
+            with self.assertRaises(PermissionError):
+                validate_agent_project_root(root, {"alpha"})
+            manifest.chmod(0o444)
+            project.chmod(0o511)
+            root.chmod(0o555)
+            try:
+                self.assertEqual(validate_agent_project_root(root, {"alpha"}), root.resolve())
+            finally:
+                root.chmod(0o755)
+                project.chmod(0o755)
+                manifest.chmod(0o644)
 
     def test_grant_key_requires_root_owned_group_readonly_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:

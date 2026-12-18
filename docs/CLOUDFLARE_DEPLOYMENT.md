@@ -9,7 +9,7 @@ The GitHub Actions workflows validate both targets. Production deployment is man
 
 ## Important security requirement
 
-The dashboard can send Bash scripts to the Python Agent. Bash runs with the full permissions of the Ubuntu account running the Agent; the project working directory is not a sandbox.
+The dashboard can send Bash scripts to the Python Agent. Managed commands now use a systemd user-scope sandbox with a private user namespace, no-new-privileges, a read-only host filesystem, and writable access limited to the selected project and NexBridge cache. The Agent also requires a fresh local TTY challenge for every command execution or mutation; the dashboard's `approved` flag alone is never sufficient. This reduces risk but does not yet provide a dedicated Agent UID or prevent reads of other files accessible to the same Ubuntu account.
 
 The dashboard token is compiled into browser JavaScript as `NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN`. Treat it as a bearer credential, not as a server-only secret. Do not expose the dashboard through an **unprotected** `workers.dev` URL. A `workers.dev` hostname protected by hostname-based Cloudflare Access is supported; a custom domain is not required.
 
@@ -72,15 +72,15 @@ The existing `docs/SECURITY.md` explicitly limits NexBridge to trusted LAN use u
 
 - [ ] Cloudflare Access protects the dashboard hostname, with MFA and an allow policy restricted to your own identity.
 - [ ] Dashboard traffic uses HTTPS and the Agent-to-relay connection uses WSS. No HTTP/WS fallback or public tunnel bypass is enabled.
-- [ ] The dashboard approval flow and Agent-side approval flag are verified; only an authenticated dashboard session can submit an approved command.
+- [ ] Cloudflare Access identity is verified server-side and bound to each command authorization. The Agent additionally requires a fresh host-terminal challenge; a dashboard-supplied approval flag alone cannot authorize execution. The local TTY gate is an interim out-of-band safeguard, not verified remote identity.
 - [ ] Dashboard HTTP rate limiting is configured and tested at the edge. The relay Worker has an approximate 60-connection-attempts-per-minute-per-IP/per-location binding; confirm it behaves correctly for the Agent and dashboard, and add stricter per-credential/per-operator controls if required.
 - [ ] A remotely retained or tamper-resistant audit service records command requests, explicit approvals, execution start/result, timestamps, and a verified operator identity. The Agent now writes a local owner-only JSONL trail at `~/.local/state/nexbridge/audit.jsonl` (override with `NEXBRIDGE_AUDIT_LOG`) including request, client approval flag, and process outcome events. It does not authenticate the operator and can be modified by the same Ubuntu account, so it does not satisfy this release gate.
-- [ ] The Agent runs under a dedicated unprivileged Linux account or a container with filesystem and network restrictions. It must not have sudo/root access or access to unrelated personal files and credentials.
+- [ ] The Agent runs under a dedicated unprivileged Linux account or a restricted container/VM with explicitly shared project directories and network controls. The current systemd user-scope sandbox is a partial mitigation: it requires a non-root Agent, uses `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, and allows writes only to the project and cache, but it retains the same host UID and network access. It does not satisfy this release gate.
 - [ ] Preview/deployment URLs and alternate routes cannot bypass the Access-protected dashboard hostname.
 
-The local Agent audit trail is an initial forensic improvement, but several required controls remain unimplemented and require separate hardening work. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
+The local Agent audit trail and host-terminal approval are initial safeguards, and the systemd sandbox is a partial OS-hardening step. Verified remote identity/authorization, dedicated Agent isolation, dashboard rate limiting, and remote tamper-resistant audit remain unimplemented. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
 
-Cloudflare Access is a perimeter control; it does not replace the dashboard's own authorization model or isolate Bash execution. Use a dedicated unprivileged OS account and OS/container restrictions for the Agent before treating this as a high-assurance remote administration system.
+Cloudflare Access is a perimeter control; it does not replace server-side command authorization or isolate Bash execution. The Agent-host TTY prompt requires a person at the Ubuntu terminal, which means unattended remote command execution is intentionally unavailable until a verified remote approval design is implemented. Use a dedicated unprivileged OS account and OS/container restrictions before treating this as a high-assurance remote administration system.
 
 ## 5. Deploy the dashboard
 

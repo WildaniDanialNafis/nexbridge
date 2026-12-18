@@ -59,11 +59,41 @@ jobs:
             exit 1
           fi
 
+  relay-access-gate:
+    name: Verify relay hostname Access and operator allowlist
+    needs:
+      - confirm
+      - remote-access-security-gate
+    if: inputs.target == 'relay' || inputs.target == 'dashboard' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Require hostname-based Access and an explicit operator allowlist
+        env:
+          ACCESS_READY: ${{ vars.NEXBRIDGE_RELAY_ACCESS_READY }}
+          RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_RELAY_HOSTNAME }}
+          ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
+        run: |
+          if [ "$ACCESS_READY" != "true" ]; then
+            echo "::error::Configure a hostname-based Cloudflare Access application for the relay workers.dev hostname, with an Allow policy for the owner and a Service Auth policy for the Agent token. Then set NEXBRIDGE_RELAY_ACCESS_READY=true."
+            exit 1
+          fi
+          case "$RELAY_HOSTNAME" in
+            https://*|http://*|*/*|"") echo "::error::NEXBRIDGE_RELAY_HOSTNAME must be a hostname without scheme or path."; exit 1 ;;
+          esac
+          python3 - "$ALLOWED_EMAILS" <<'PY'
+          import re, sys
+          values = [item.strip().lower() for item in sys.argv[1].split(",") if item.strip()]
+          if not values or any(not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,255}", value) for value in values):
+              raise SystemExit("::error::NEXBRIDGE_ACCESS_ALLOWED_EMAILS must contain one or more comma-separated email addresses.")
+          PY
+
   deploy-relay:
     name: Deploy WebSocket relay
     needs:
       - confirm
       - remote-access-security-gate
+      - relay-access-gate
     if: inputs.target == 'relay' || inputs.target == 'both'
     runs-on: ubuntu-latest
     environment: production
@@ -89,19 +119,19 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.176.0"
           workingDirectory: worker
-          command: deploy
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:$ACCESS_ALLOWED_EMAILS
           secrets: |
             AGENT_TOKEN
-            DASHBOARD_TOKEN
         env:
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
-          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          ACCESS_ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
 
   dashboard-access-gate:
     name: Verify dashboard access protection is ready
     needs:
       - confirm
       - remote-access-security-gate
+      - relay-access-gate
     if: inputs.target == 'dashboard' || inputs.target == 'both'
     runs-on: ubuntu-latest
     environment: production
@@ -157,12 +187,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
-          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED: "true"
           DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_DASHBOARD_HOSTNAME }}
         run: |
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$NEXT_PUBLIC_BRIDGE_DEVICE_ID"
-          test -n "$NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN"
+          test "$NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED" = "true"
           case "$NEXT_PUBLIC_BRIDGE_WS_URL" in
             wss://*) ;;
             *) echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must use wss://"; exit 1 ;;
@@ -177,5 +207,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
-          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED: "true"
         run: npm run cf:web:deploy

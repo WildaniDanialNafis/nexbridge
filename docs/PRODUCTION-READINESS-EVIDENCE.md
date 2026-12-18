@@ -4,14 +4,17 @@
 
 ## Verified repository facts
 
-- The Agent defaults `NEXBRIDGE_EXECUTION_MODE` to `production`.
-- The startup guard executes before the Agent constructs its `ProcessManager` or opens the relay WebSocket.
-- Production mode currently raises unconditionally. There is no environment-variable bypass.
-- Development mode is restricted to loopback WebSocket targets.
-- The current Agent `ProcessManager` still launches subprocesses itself. The Broker/Executor IPC implementation is not wired into all Agent command paths.
-- The Executor process lifecycle controller is not yet exposed through a broker-mediated, grant-checked process protocol.
-- Package-script approval fingerprints now include the exact `package.json` bytes, and the Executor recomputes that fingerprint before launch. This narrows the approval-to-execution mutation window but does not eliminate a filesystem race between verification and the package manager reopening the manifest.
-- The repository does not yet contain a complete, tested provisioning/lifecycle path for distinct non-login Agent and Executor identities, owner Broker startup, grant-key provisioning, and explicit per-project filesystem permissions.
+- The Agent defaults to production execution mode and fails closed when its Broker configuration, service UID identity, project root, or explicit project allowlist is missing or invalid.
+- In production mode the Agent does not run user commands directly. Package-script lifecycle, terminal, Bash, and Git operations route through the owner Broker and Executor. Development mode retains its local process implementation and is restricted to loopback targets.
+- The Agent production project root is explicit and outside owner/service home directories. Project discovery is filtered to the configured project list. Folder creation is disabled in production; the Agent root is intended to be read-only.
+- The Agent connects only to the Broker abstract socket and authenticates the Broker peer UID. The Broker authenticates the Agent UID and the Executor peer UID. The Executor authenticates the Broker UID with SO_PEERCRED.
+- The owner Broker entrypoint requires an interactive stdin/stdout TTY and an accessible /dev/tty. It is not supplied as a background service.
+- The Executor entrypoint validates distinct non-root service UIDs, approval-group membership, explicit project grants, root-owned grant-key file permissions, and an Executor-owned persistent replay database.
+- Consumed HMAC grant nonces can be stored in the persistent Executor replay database and remain rejected after an Executor restart.
+- Agent and Executor systemd unit templates are provided under deploy/systemd. The Executor unit requires a dedicated user manager; the command launcher applies a transient systemd user-scope sandbox with PrivateUsers, NoNewPrivileges, ProtectSystem, ProtectHome, private temporary/device namespaces, kernel hardening, and project/cache-only writable paths. Protected key/state/socket paths are hidden from command subprocesses.
+- The templates and entrypoints are repository code only. No Linux users/groups, ACLs, project mounts, keys, environment files, services, or host permissions have been created or validated by this change.
+- Package-script approval fingerprints include the exact package.json bytes, but the source tree is still mutable between approval and package-manager file access. Immutable Executor-owned snapshots are not implemented.
+- CI success does not establish actual SO_PEERCRED UID separation, systemd user-manager behavior, mount/ACL isolation, or command-sandbox enforcement on the target Ubuntu host.
 
 ## Release-blocking requirements
 
@@ -19,46 +22,49 @@ A production release MUST remain blocked until every requirement below has repro
 
 | Gate | Required implementation and evidence | Current state |
 |---|---|---|
-| Agent identity | Dedicated non-login UID; no owner home, SSH, cloud, or browser credentials; service-level filesystem restrictions | BLOCKED |
-| Owner Broker | Owner-session TTY approval; kernel peer UID verification; private IPC lifecycle; fail closed if unavailable | PARTIAL |
-| Executor identity | Dedicated non-login UID/container; no Agent-readable grant key; minimal environment and explicit mounts | PARTIAL |
-| Project grants | Explicit grant/revoke workflow; per-project isolation; no wildcard Downloads access; symlink and race-resistant path handling | BLOCKED |
-| All execution paths | Package scripts, Bash, terminal, Git, process start/read/stop/restart must use Broker→Executor; no direct Agent subprocess fallback | BLOCKED |
-| Approval integrity | Owner sees exact executable, argv, script content/digest, project and cwd; grant binds all of them, executor instance and expiry; replay/mismatch rejected | PARTIAL |
-| Long-running processes | Broker-mediated start/read/stop; stop requires fresh approval; bounded output, process groups, cleanup and restart semantics | BLOCKED |
-| Audit | Local and remote append-oriented records; audit failure blocks mutations; retention and operational access documented | PARTIAL |
-| Network identity | Cloudflare Access enforced for remote dashboard/operator; separate Agent service identity; rate limits and audit verified | PARTIAL |
-| Host integration | Real Ubuntu multi-UID tests for file reads/writes, socket peer identity, grant secrecy, service restart, shutdown and failure injection | BLOCKED |
+| Agent identity | Dedicated non-login UID; no owner home, SSH, cloud, or browser credentials; service-level filesystem restrictions | PARTIAL — unit template only; no host account or test |
+| Owner Broker | Owner-session TTY approval; kernel peer UID verification; private IPC lifecycle; fail closed if unavailable | PARTIAL — runtime entrypoint exists; no real owner/Agent UID test |
+| Executor identity | Dedicated non-login UID/container; no Agent-readable grant key; minimal environment and explicit mounts | PARTIAL — runtime entrypoint, replay DB, and unit template exist; no host validation |
+| Project grants | Explicit grant/revoke workflow; per-project isolation; no wildcard Downloads access; symlink and race-resistant path handling | BLOCKED — static allowlists only; no provisioning/revocation or race-safe handoff |
+| All execution paths | Package scripts, Bash, terminal, Git, process start/read/stop/restart use Broker→Executor; no direct Agent subprocess fallback | PARTIAL — code paths migrated; live service integration not host-tested |
+| Approval integrity | Owner sees exact executable, argv, script content/digest, project and cwd; grant binds all of them, executor instance and expiry; replay/mismatch rejected | PARTIAL — signed grants and persistent Executor nonce storage implemented; no host adversarial proof |
+| Long-running processes | Broker-mediated start/read/stop; stop requires fresh approval; bounded output, process groups, cleanup and restart semantics | PARTIAL — lifecycle RPC and sandbox command builder exist; service runtime and process cleanup unverified on Ubuntu |
+| Audit | Local and remote append-oriented records; audit failure blocks mutations; retention and operational access documented | PARTIAL — local/remote records exist; cryptographic tamper evidence and key lifecycle remain |
+| Network identity | Cloudflare Access enforced for remote dashboard/operator; separate Agent service identity; rate limits and audit verified | PARTIAL — Worker controls exist; account configuration and end-to-end host verification remain |
+| Host integration | Real Ubuntu multi-UID tests for file reads/writes, socket peer identity, grant secrecy, service restart, shutdown and failure injection | BLOCKED — not run |
 | Deployment | Environment/secret review, least-privilege Cloudflare bindings, rollback, backup/restore, monitoring and incident procedure | BLOCKED |
 | Independent review | Threat-model review and penetration test of the final integrated build | BLOCKED |
 
 ## Required adversarial acceptance tests
 
-1. A compromised Agent cannot read owner home files, SSH keys, cloud credentials, or another project.
+1. A compromised Agent cannot read owner home files, SSH keys, cloud credentials, project source files outside its metadata ACL, or another project.
 2. Agent cannot connect to Executor IPC directly or impersonate the Broker.
 3. A request without owner approval cannot start, mutate, restart, or stop a process.
-4. Changing argv, cwd, project, package script body, or script file after approval invalidates the grant.
-5. Expired, replayed, wrong-instance, revoked, or malformed grants are rejected.
+4. Changing argv, cwd, project, package script body, snapshot bytes, or project grant after approval invalidates the grant.
+5. Expired, replayed, wrong-instance, revoked, or malformed grants are rejected, including after Executor restart.
 6. Broker, Executor, audit, or grant-key provisioning failure never falls back to Agent-side subprocess execution.
-7. Executor cannot access an ungranted project, including through symlinks, renamed paths, or path replacement races.
-8. Process output and resource use remain bounded; shutdown and timeout kill the complete process group.
-9. Tests run under the actual distinct Linux UIDs and systemd/container policy, not merely mocked credentials or the developer's desktop UID.
+7. Executor cannot access an ungranted project, including through symlinks, renamed paths, bind-mount changes, or path replacement races.
+8. Command sandboxes cannot read the grant key, replay database, service socket/config, owner home, or Agent state; only the selected project and dedicated cache are writable.
+9. Process output and resource use remain bounded; shutdown and timeout kill the complete process group and transient scope.
+10. Tests run under actual distinct Linux UIDs and systemd/container policy, not merely mocked credentials or the developer's desktop UID.
 
 ## Evidence policy
 
 - CI success is necessary but does not prove Linux UID/filesystem isolation.
 - Unit tests do not substitute for host integration tests.
 - A passing sandbox preflight under the same owner UID does not prove the Agent cannot read owner-readable files.
+- Templates, environment examples, and mocked peer credentials are not host deployment evidence.
 - Do not merge the production gate away, enable remote Agent execution, or deploy production while any release-blocking gate remains open.
-- A GO decision requires test logs, exact commit SHA, host configuration evidence, reviewer sign-off, and an explicit residual-risk acceptance.
+- A GO decision requires test logs, exact commit SHA, host configuration evidence, reviewer sign-off, and explicit residual-risk acceptance.
 
 ## Next implementation sequence
 
-1. Build and provision distinct Agent, owner Broker, and Executor identities without recursive ownership changes to the user's Downloads directory.
-2. Integrate every Agent execution and process-lifecycle route through the Broker/Executor protocol.
-3. Bind approvals to package script content and eliminate path TOCTOU windows.
-4. Close the remaining package-manifest verification-to-open race with an immutable execution snapshot or equivalent race-resistant mechanism.
-5. Add explicit project grant/revoke tooling and per-project confinement.
-6. Run adversarial multi-UID Ubuntu integration tests and failure-injection tests.
-7. Complete Cloudflare/deployment operations review and independent security review.
-8. Only then reconsider the production fail-closed guard.
+1. Implement immutable Executor-owned project snapshots and bind the complete snapshot digest to owner approval before launch.
+2. Implement a safe owner-managed project grant/revoke workflow and reversible per-project ACL/mount provisioning.
+3. Run adversarial multi-UID Ubuntu tests for Agent/Broker/Executor socket identity, key secrecy, project metadata ACLs, command sandbox boundaries, replay persistence, shutdown, and failure injection.
+4. Verify actual systemd user-manager behavior and transient-scope cleanup on supported Ubuntu versions.
+5. Complete secure Git remote/config binding, credential provisioning/rotation, and tamper-evident audit lifecycle.
+6. Complete Cloudflare/deployment operations review, rollback/restore procedure, monitoring, and independent security review.
+7. Only then reconsider the production fail-closed guard.
+
+Until all acceptance criteria are checked with reproducible evidence on the target Ubuntu host, production remains **NO-GO**.

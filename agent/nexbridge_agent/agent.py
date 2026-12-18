@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+
+from .audit import AuditLog
 
 try:
     from websockets.asyncio.client import connect
@@ -362,10 +365,15 @@ class ManagedProcess:
 
 
 class ProcessManager:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, audit_log: AuditLog | None = None):
         self.root = root
         self.websocket = None
         self.processes: dict[str, ManagedProcess] = {}
+        self.audit_log = audit_log
+
+    def _audit(self, event: str, **fields) -> None:
+        if self.audit_log is not None:
+            self.audit_log.record(event, **fields)
 
     def set_websocket(self, websocket) -> None:
         self.websocket = websocket
@@ -402,6 +410,9 @@ class ProcessManager:
         if active >= MAX_ACTIVE_PROCESSES:
             raise ValueError(f"Maksimal {MAX_ACTIVE_PROCESSES} proses dikelola berjalan bersamaan.")
         path = project_directory(self.root, project)
+        process_id = secrets.token_hex(6)
+        command_digest = hashlib.sha256((raw_command or command).encode("utf-8")).hexdigest()
+        self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest)
         process = await asyncio.create_subprocess_exec(
             *argv,
             cwd=str(path),
@@ -411,7 +422,15 @@ class ProcessManager:
             stderr=asyncio.subprocess.STDOUT,
             start_new_session=True,
         )
-        process_id = secrets.token_hex(6)
+        try:
+            self._audit("execution_started", request_id=request_id, process_id=process_id, project=project, kind=kind, pid=process.pid)
+        except Exception:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
+            raise
         record = ManagedProcess(
             process_id=process_id,
             project=project,
@@ -591,11 +610,13 @@ class ProcessManager:
             proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
             output = raw.decode("utf-8", errors="replace")[-10000:]
+            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=proc.returncode == 0, exit_code=proc.returncode)
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
+            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=False, outcome="timeout")
             raise ValueError("Operasi Git melewati batas waktu 90 detik.")
 
     async def _watch(self, record: ManagedProcess) -> None:
@@ -621,6 +642,7 @@ class ProcessManager:
                 record.status = "stopped"
             else:
                 record.status = "completed" if exit_code == 0 else "failed"
+            self._audit("execution_finished", process_id=record.process_id, project=record.project, kind=record.kind, status=record.status, exit_code=exit_code)
             await self.send({
                 "type": "process_exit",
                 "process_id": record.process_id,
@@ -678,6 +700,14 @@ class ProcessManager:
                 raise ValueError("Operasi tidak didukung.")
             request_id = message.get("request_id")
             kind = message["type"]
+            if kind in {"run_script", "run_terminal_command", "run_shell_script", "git_action", "stop_process", "restart_process"}:
+                self._audit(
+                    "command_requested", request_id=request_id, operation=kind,
+                    project=message.get("project") if isinstance(message.get("project"), str) else None,
+                    client_approval_flag=bool(message.get("approved")),
+                )
+                if message.get("approved") is True:
+                    self._audit("client_approval_flag_received", request_id=request_id, operation=kind)
             if kind == "list_folders":
                 await self.send({"type": "folder_list", "request_id": request_id, "folders": list_folders(self.root)})
             elif kind == "create_folder":
@@ -759,7 +789,7 @@ async def run() -> None:
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent&token={quote(token, safe='')}"
-    manager = ProcessManager(root)
+    manager = ProcessManager(root, audit_log=AuditLog.default())
     print(f"NexBridge Agent starting. Project root: {root}")
     print("Project access is restricted to immediate child folders containing package.json.")
     try:

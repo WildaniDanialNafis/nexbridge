@@ -59,8 +59,8 @@ class ExecutorProcessController:
         self.granted_projects = frozenset(granted_projects)
         self.authority = authority
         self.snapshot_store = snapshot_store or ProjectSnapshotStore(
-            snapshot_root=self.granted_root.parent / "snapshots",
-            workspace_root=self.granted_root.parent / "workspaces",
+            snapshot_root=self.granted_root.parent / f".nexbridge-snapshots-{self.granted_root.name}",
+            workspace_root=self.granted_root.parent / f".nexbridge-workspaces-{self.granted_root.name}",
         )
         self.process_table = process_table or ExecutorProcessTable(
             cleanup_workspace=self.snapshot_store.cleanup_workspace,

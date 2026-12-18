@@ -178,6 +178,8 @@ class RuntimeEntrypointTests(unittest.TestCase):
         self.assertIn("secrets.token_hex(32)", executor)
         self.assertIn("write_executor_instance_id(", executor)
         self.assertIn('require_systemd_unit("nexbridge-executor.service")', executor)
+        self.assertIn('Path(f"@nexbridge-executor-{instance_id}")', executor)
+        self.assertIn('f"@nexbridge-executor-{instance_id}"', broker)
         self.assertIn("socket_mode=0o600", executor)
 
 

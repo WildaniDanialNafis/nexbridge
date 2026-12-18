@@ -11,7 +11,7 @@ The GitHub Actions workflows validate both targets. Production deployment is man
 
 The dashboard can send Bash scripts to the Python Agent. Bash runs with the full permissions of the Ubuntu account running the Agent; the project working directory is not a sandbox.
 
-The dashboard token is compiled into browser JavaScript as `NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN`. Treat it as a bearer credential, not as a server-only secret. Do not expose the dashboard through a public `workers.dev` URL.
+The dashboard token is compiled into browser JavaScript as `NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN`. Treat it as a bearer credential, not as a server-only secret. Do not expose the dashboard through an **unprotected** `workers.dev` URL. A `workers.dev` hostname protected by hostname-based Cloudflare Access is supported; a custom domain is not required.
 
 The dashboard Wrangler config publishes a `workers.dev` hostname. A custom domain is **not required**. Before deploying the dashboard, create a **hostname-based Cloudflare Access application** for the exact future dashboard hostname (for example, `nexbridge-dashboard.<account-subdomain>.workers.dev`) and restrict its Allow policy to your own identity. Cloudflare supports Access protection for `workers.dev` URLs. Do not use a Worker-level Access policy for WebSocket endpoints: Cloudflare documents that Worker-level Access policies do not support WebSocket upgrades. Protect only the dashboard hostname; keep the relay public with its separate role-specific bearer tokens. Keep the hostname-based Access application and policy in place before enabling the GitHub readiness flag.
 
@@ -37,9 +37,9 @@ Add these Environment **variables**:
 | Variable | Purpose |
 |---|---|
 | `NEXBRIDGE_DASHBOARD_HOSTNAME` | Hostname attached to the dashboard Worker and protected by Access, without scheme or path |
-| `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to the literal `true` only after the custom domain and Access policy have been configured and independently tested |
+| `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to the literal `true` only after the dashboard hostname and Access policy have been configured and independently tested |
 
-The dashboard workflow intentionally fails if the Access readiness variable or custom hostname is missing.
+The dashboard workflow intentionally fails if the Access readiness variable or dashboard hostname is missing.
 
 ## 2. Deploy the relay
 
@@ -71,7 +71,7 @@ Run the workflow and select `dashboard` or `both`. Confirm the production deploy
 
 The workflow requires the Access readiness variable and hostname, validates the WebSocket origin uses `wss://`, and supplies the dashboard build-time configuration from Environment secrets. The dashboard deployment is blocked until the hostname-based Access readiness gate passes.
 
-If the domain or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again.
+If the hostname or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again.
 
 ## 5. Smoke tests after deployment
 

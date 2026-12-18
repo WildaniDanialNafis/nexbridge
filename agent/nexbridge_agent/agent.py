@@ -479,6 +479,7 @@ class ProcessManager:
                 project=project,
                 kind=kind,
                 reason=type(exc).__name__,
+                operator_email=operator_email,
             )
             raise
         process = await asyncio.create_subprocess_exec(
@@ -589,11 +590,11 @@ class ProcessManager:
     ) -> ManagedProcess:
         """Run a pasted multi-line Bash script as a managed process.
 
-        This is deliberately a full user-shell execution feature, not a
-        sandbox. It always requires an explicit dashboard approval and runs
-        with the Ubuntu account's normal permissions in the selected project
-        working directory. stdin is closed, so interactive prompts/PTY apps
-        are not supported in this release.
+        This is a full user-shell feature executed inside the required
+        systemd user-scope filesystem/privilege sandbox. It still runs under
+        the Agent's host UID and retains network access. Both dashboard and
+        local TTY approval are required. stdin is closed, so interactive
+        prompts/PTY apps are not supported in this release.
         """
         path = project_directory(self.root, project)
         clean_script = normalize_pasted_shell_script(script)
@@ -766,7 +767,7 @@ class ProcessManager:
                 record.status = "stopped"
             else:
                 record.status = "completed" if exit_code == 0 else "failed"
-            self._audit("execution_finished", process_id=record.process_id, project=record.project, kind=record.kind, status=record.status, exit_code=exit_code)
+            self._audit("execution_finished", process_id=record.process_id, project=record.project, kind=record.kind, status=record.status, exit_code=exit_code, operator_email=record.operator_email)
             await self.send({
                 "type": "process_exit",
                 "process_id": record.process_id,
@@ -943,20 +944,32 @@ async def run() -> None:
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
+    access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()
+    access_client_secret = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_SECRET", "").strip()
+    access_required = os.environ.get("NEXBRIDGE_ACCESS_REQUIRED", "false").strip().lower() == "true"
+    if bool(access_client_id) != bool(access_client_secret):
+        raise RuntimeError("NEXBRIDGE_ACCESS_CLIENT_ID dan NEXBRIDGE_ACCESS_CLIENT_SECRET harus diisi berpasangan.")
+    if access_required and not access_client_id:
+        raise RuntimeError("Cloudflare Access diwajibkan tetapi Service Token ID/Secret belum dikonfigurasi di agent/.env.")
     root = allowed_directory()
     await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True)
+    access_headers = {"Authorization": f"Bearer {token}"}
+    if access_client_id and access_client_secret:
+        access_headers["CF-Access-Client-Id"] = access_client_id
+        access_headers["CF-Access-Client-Secret"] = access_client_secret
     print(f"NexBridge Agent starting. Project root: {root}")
+    print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")
     print("Project access is restricted to immediate child folders containing package.json.")
     try:
         while True:
             try:
                 async with connect(
                     url,
-                    additional_headers={"Authorization": f"Bearer {token}"},
+                    additional_headers=access_headers,
                     ping_interval=20,
                     ping_timeout=20,
                     max_size=64 * 1024,
@@ -969,7 +982,7 @@ async def run() -> None:
                 manager.set_websocket(None)
                 response = getattr(exc, "response", None)
                 status = getattr(response, "status_code", "unknown")
-                print(f"Relay rejected Agent connection (HTTP {status}). Check AGENT_TOKEN and device ID. Retrying in 5 seconds…")
+                print(f"Relay rejected Agent connection (HTTP {status}). Check AGENT_TOKEN, Cloudflare Access Service Token, and device ID. Retrying in 5 seconds…")
                 await asyncio.sleep(5)
             except (OSError, ConnectionClosed) as exc:
                 manager.set_websocket(None)

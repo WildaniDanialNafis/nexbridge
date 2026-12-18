@@ -35,12 +35,23 @@ async def verify_sandbox(project_path: Path) -> None:
     python = sys.executable
     blocked_probe = Path.home() / f".nexbridge-sandbox-probe-{secrets.token_hex(8)}"
     probe_code = (
-        "from pathlib import Path; import sys; "
-        "project, cache, blocked = map(Path, sys.argv[1:]); "
-        "a = project / '.nexbridge-sandbox-probe'; "
-        "b = cache / '.nexbridge-sandbox-probe'; "
-        "a.write_text('ok'); b.write_text('ok'); "
-        "blocked.write_text('unexpected')"
+        "from pathlib import Path\\n"
+        "import sys\\n"
+        "project, cache, blocked = map(Path, sys.argv[1:])\\n"
+        "a = project / '.nexbridge-sandbox-probe'\\n"
+        "b = cache / '.nexbridge-sandbox-probe'\\n"
+        "try:\\n"
+        "    a.write_text('ok')\\n"
+        "    b.write_text('ok')\\n"
+        "    blocked.write_text('unexpected')\\n"
+        "except OSError:\\n"
+        "    pass\\n"
+        "else:\\n"
+        "    blocked.unlink(missing_ok=True)\\n"
+        "    raise SystemExit('filesystem sandbox allowed a write outside approved paths')\\n"
+        "finally:\\n"
+        "    a.unlink(missing_ok=True)\\n"
+        "    b.unlink(missing_ok=True)\\n"
     )
     argv = build_sandbox_command(
         [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],

@@ -58,6 +58,8 @@ def command_digest(argv: list[str], working_directory: Path) -> str:
         for part in argv
     ):
         raise ValueError("Argumen eksekusi tidak valid.")
+    if sum(len(part.encode("utf-8")) for part in argv) > 48 * 1024:
+        raise ValueError("Total ukuran argumen eksekusi melebihi batas.")
     cwd = Path(working_directory).resolve(strict=True)
     if not cwd.is_dir():
         raise ValueError("Working directory bukan direktori.")

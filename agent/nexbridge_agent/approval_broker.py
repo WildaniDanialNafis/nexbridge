@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import json
 import re
-import shlex
 from pathlib import Path
 from typing import Protocol
 
@@ -18,7 +17,8 @@ from .approval_protocol import (
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
 _MAX_MANIFEST_BYTES = 1_048_576
-_MAX_SCRIPT_BODY_CHARS = 16_000
+_MAX_SCRIPT_BODY_CHARS = 8_000
+_MAX_PROMPT_COMMAND_BYTES = 48 * 1024
 
 
 class ApprovalPrompt(Protocol):
@@ -30,6 +30,13 @@ class ApprovalPrompt(Protocol):
         command: str,
         operator: str | None = None,
     ) -> bool: ...
+
+
+def _safe_argv_display(argv: list[str]) -> str:
+    rendered = json.dumps(argv, ensure_ascii=True)
+    if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:
+        raise ValueError("Command terlalu besar untuk ditampilkan dengan aman pada prompt owner.")
+    return rendered
 
 
 def _package_script_prompt(
@@ -75,12 +82,16 @@ def _package_script_prompt(
         raise ValueError("Isi package script melebihi batas tampilan persetujuan.")
 
     manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
-    return (
-        f"{shlex.join(argv)}\n"
-        f"package.json script ({argv[2]}):\n{script_body}\n"
+    display_script = json.dumps(script_body, ensure_ascii=True)
+    rendered = (
+        f"argv: {_safe_argv_display(argv)}\n"
+        f"package.json script ({argv[2]}): {display_script}\n"
         f"package.json SHA-256: {manifest_sha256}\n"
         f"approval fingerprint: {request.command_sha256}"
     )
+    if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:
+        raise ValueError("Detail package script terlalu besar untuk prompt owner.")
+    return rendered
 
 
 class OwnerApprovalBroker:
@@ -151,7 +162,7 @@ class OwnerApprovalBroker:
         display_command = (
             _package_script_prompt(project, argv, request)
             if operation == "package_script"
-            else shlex.join(argv)
+            else f"argv: {_safe_argv_display(argv)}"
         )
         approved = await self.prompt.approve(
             project=project.name,

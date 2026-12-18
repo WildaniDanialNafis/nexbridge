@@ -73,7 +73,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             path = Path(temporary) / "grant.key"
             path.write_bytes(b"k" * 32)
             os.chmod(path, 0o640)
-            os.chown(path, 0, os.getgid())
+            os.chown(path, os.getuid(), os.getgid())
             self.assertEqual(
                 load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=os.getuid()),
                 b"k" * 32,

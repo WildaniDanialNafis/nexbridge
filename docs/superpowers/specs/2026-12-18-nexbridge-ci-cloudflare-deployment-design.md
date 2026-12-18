@@ -39,14 +39,14 @@ The dashboard is a remote-control surface for an Ubuntu Agent. Successful deploy
 
 1. **CI only, manual deployment outside GitHub.** Lowest initial complexity, but repeats manual build/deploy steps and provides no consistent release gate.
 2. **CI plus automatic production deployment on main.** Convenient, but unsafe while access controls and production configuration are not verified.
-3. **CI plus manually triggered, environment-gated deployment (selected).** Provides repeatable tests, independent relay/dashboard deployment, GitHub Environment approvals, and an explicit dashboard Access readiness gate. This is the safest fit for the current prototype.
+3. **CI plus manually triggered, environment-gated deployment (selected).** Provides repeatable tests, independent relay/dashboard deployment, GitHub Environment approvals, and explicit remote-access security and dashboard Access readiness gates. This is the safest fit for the current prototype.
 
 ## Design
 
 ### Continuous integration
 
 On pull requests to `main` and pushes to `main`:
-1. Check out source.
+1. Download the selected source archive through the GitHub API (the repository uses SHA-256 Git objects, incompatible with the default SHA-1 checkout action).
 2. Install Node.js 24 and Python 3.12.
 3. Run `npm ci`.
 4. Run `npm run qa:local`.
@@ -62,7 +62,8 @@ On pull requests to `main` and pushes to `main`:
 - Use `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as environment secrets.
 - Relay deployment sets `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets.
 - Dashboard deployment requires `DASHBOARD_TOKEN`, `NEXT_PUBLIC_BRIDGE_WS_URL`, and `NEXT_PUBLIC_BRIDGE_DEVICE_ID`.
-- Dashboard deployment is blocked unless the `NEXBRIDGE_DASHBOARD_ACCESS_READY=true` environment variable is configured.
+- Both Worker deployments are blocked unless `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true` is configured after all remote-access security checklist items are implemented and verified.
+- Dashboard deployment is additionally blocked unless `NEXBRIDGE_DASHBOARD_ACCESS_READY=true` and `NEXBRIDGE_DASHBOARD_HOSTNAME` are configured.
 - The dashboard Worker uses a `workers.dev` hostname protected by a hostname-based Cloudflare Access application. A custom domain is optional. The dashboard readiness variable must only be enabled after the Access policy is tested.
 - The relay may use a `workers.dev` hostname because its WebSocket endpoint independently validates distinct Agent and Dashboard bearer tokens. It must not log those tokens.
 

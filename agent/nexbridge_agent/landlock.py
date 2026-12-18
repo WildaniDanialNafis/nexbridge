@@ -292,7 +292,7 @@ def apply_landlock(
             _add_path_rule(
                 ruleset_fd,
                 parent,
-                allowed_access=_FS_EXECUTE,
+                allowed_access=_FS_READ_DIR,
                 require_directory=True,
             )
             rules_added += 1

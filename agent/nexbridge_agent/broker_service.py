@@ -22,7 +22,7 @@ _REQUEST_FIELDS = {"request_id", "project", "operation", "argv", "operator_email
 def _abstract_address(name: str) -> str:
     if not isinstance(name, str) or not _SOCKET_NAME.fullmatch(name):
         raise ValueError("Nama abstract socket NexBridge tidak valid.")
-    return "\\0" + name[1:]
+    return "\0" + name[1:]
 
 
 class OwnerBrokerServer:

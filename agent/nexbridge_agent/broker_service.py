@@ -46,8 +46,17 @@ class OwnerBrokerServer:
         if type(executor_uid) is not int or executor_uid < 0:
             raise ValueError("Executor UID tidak valid.")
         self.socket_address = _abstract_address(socket_name)
-        self.executor_socket_name = executor_socket_name
-        _abstract_address(executor_socket_name)
+        if not isinstance(executor_socket_name, str) or not executor_socket_name:
+            raise ValueError("Executor socket path is required.")
+        if executor_socket_name.startswith("@"):
+            _abstract_address(executor_socket_name)
+        else:
+            executor_path = Path(executor_socket_name)
+            if not executor_path.is_absolute() or executor_path.is_symlink() or executor_path.parent.is_symlink():
+                raise ValueError("Executor filesystem socket must be absolute and must not traverse symlinks.")
+            self.executor_socket_name = str(executor_path)
+        if executor_socket_name.startswith("@"):
+            self.executor_socket_name = executor_socket_name
         self.agent_uid = agent_uid
         self.executor_uid = executor_uid
         self.granted_root = Path(granted_root)

@@ -9,7 +9,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _MAX_ACTIVE = 8
 _MAX_HISTORY = 40
@@ -44,13 +44,20 @@ class ExecutorProcessTable:
     sequence-numbered ring buffer; clients cannot request arbitrary file paths.
     """
 
-    def __init__(self, *, max_active: int = _MAX_ACTIVE, max_runtime_seconds: int = _MAX_RUNTIME_SECONDS):
+    def __init__(
+        self,
+        *,
+        max_active: int = _MAX_ACTIVE,
+        max_runtime_seconds: int = _MAX_RUNTIME_SECONDS,
+        command_builder: Callable[[list[str], Path, dict[str, str]], list[str]] | None = None,
+    ):
         if type(max_active) is not int or not 1 <= max_active <= _MAX_ACTIVE:
             raise ValueError("Batas proses aktif tidak valid.")
         if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= _MAX_RUNTIME_SECONDS:
             raise ValueError("Batas runtime proses tidak valid.")
         self.max_active = max_active
         self.max_runtime_seconds = max_runtime_seconds
+        self.command_builder = command_builder
         self._records: dict[str, _ProcessRecord] = {}
         self._lock = threading.RLock()
 
@@ -64,8 +71,14 @@ class ExecutorProcessTable:
             active = sum(record.status in {"running", "stopping"} for record in self._records.values())
             if active >= self.max_active:
                 raise RuntimeError("Batas proses aktif executor tercapai.")
+            execution_argv = (
+                self.command_builder(argv, project, environment)
+                if self.command_builder is not None else argv
+            )
+            if not isinstance(execution_argv, list) or not execution_argv:
+                raise RuntimeError("Executor command sandbox returned invalid argv.")
             process = subprocess.Popen(
-                argv,
+                execution_argv,
                 cwd=project,
                 env=environment,
                 stdin=subprocess.DEVNULL,

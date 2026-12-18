@@ -219,8 +219,14 @@ def apply_no_socket_seccomp() -> None:
     if blocked is None:
         raise LandlockError("No verified seccomp syscall table exists for this architecture.")
 
+    audit_arch = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}[machine]
     instructions: list[_SockFilter] = [
-        _SockFilter(0x20, 0, 0, 0),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.nr
+        _SockFilter(0x20, 0, 0, 4),  # seccomp_data.arch
+        _SockFilter(0x15, 1, 0, audit_arch),  # kill unknown syscall ABI
+        _SockFilter(0x06, 0, 0, 0x80000000),  # SECCOMP_RET_KILL_PROCESS
+        _SockFilter(0x20, 0, 0, 0),  # seccomp_data.nr
+        _SockFilter(0x35, 0, 1, 0x40000000),  # reject x32 syscall-number aliases
+        _SockFilter(0x06, 0, 0, 0x80000000),
     ]
     for syscall_number in blocked:
         instructions.append(_SockFilter(0x15, 0, 1, syscall_number))  # BPF_JMP | BPF_JEQ | BPF_K

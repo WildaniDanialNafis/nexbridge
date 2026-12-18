@@ -296,6 +296,7 @@ def apply_landlock(
     snapshot_path: Path,
     workspace_path: Path,
     runtime_paths: Iterable[Path],
+    require_workspace_owner: bool = True,
 ) -> LandlockResult:
     """Restrict the current single-threaded process and all future descendants.
 
@@ -326,8 +327,11 @@ def apply_landlock(
         require_directory=True,
     )
     try:
-        if os.fstat(workspace_fd).st_uid != os.geteuid():
+        workspace_info = os.fstat(workspace_fd)
+        if require_workspace_owner and workspace_info.st_uid != os.geteuid():
             raise PermissionError("Writable workspace must be owned by the Executor UID.")
+        if not os.access(workspace, os.W_OK | os.X_OK, effective_ids=True):
+            raise PermissionError("Executor must have effective write/traverse access to the workspace.")
     finally:
         os.close(workspace_fd)
     if _overlaps(snapshot, workspace):

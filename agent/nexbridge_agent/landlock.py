@@ -203,6 +203,8 @@ def apply_landlock(
     are read/execute-only. All other handled filesystem access is denied.
     Network access is not restricted by this filesystem-only policy.
     """
+    if not hasattr(os, "O_PATH") or not hasattr(os, "O_NOFOLLOW"):
+        raise LandlockUnavailable("Landlock path rules require O_PATH and O_NOFOLLOW support.")
     _require_single_threaded_process()
     abi_version = query_landlock_abi()
     handled_rights = _handled_filesystem_rights(abi_version)
@@ -213,13 +215,21 @@ def apply_landlock(
         allow_symlinks=False,
         require_directory=True,
     )
-    os.close(snapshot_fd)
+    try:
+        if os.fstat(snapshot_fd).st_uid != os.geteuid():
+            raise PermissionError("Snapshot directory must be owned by the Executor UID.")
+    finally:
+        os.close(snapshot_fd)
     workspace, workspace_fd = _canonical_path(
         Path(workspace_path),
         allow_symlinks=False,
         require_directory=True,
     )
-    os.close(workspace_fd)
+    try:
+        if os.fstat(workspace_fd).st_uid != os.geteuid():
+            raise PermissionError("Writable workspace must be owned by the Executor UID.")
+    finally:
+        os.close(workspace_fd)
     if _overlaps(snapshot, workspace):
         raise ValueError("Snapshot and writable workspace must be separate, non-overlapping directories.")
 
@@ -228,7 +238,7 @@ def apply_landlock(
         resolved, descriptor = _canonical_path(
             Path(item),
             allow_symlinks=True,
-            require_directory=False,
+            require_directory=True,
         )
         try:
             is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
@@ -270,13 +280,24 @@ def apply_landlock(
             require_directory=True,
         )
         rules_added += 1
-        for path, is_directory in minimal_runtime:
+        traversal_parents: set[Path] = set()
+        for path, _is_directory in minimal_runtime:
+            traversal_parents.update(parent for parent in path.parents if parent != Path("/"))
+        for parent in sorted(traversal_parents, key=lambda item: (len(item.parts), str(item))):
+            _add_path_rule(
+                ruleset_fd,
+                parent,
+                allowed_access=_FS_EXECUTE,
+                require_directory=True,
+            )
+            rules_added += 1
+        for path, _is_directory in minimal_runtime:
             _add_path_rule(
                 ruleset_fd,
                 path,
-                allowed_access=_READ_EXECUTE if is_directory else (_FS_EXECUTE | _FS_READ_FILE),
+                allowed_access=_READ_EXECUTE,
                 allow_symlinks=False,
-                require_directory=is_directory,
+                require_directory=True,
             )
             rules_added += 1
 

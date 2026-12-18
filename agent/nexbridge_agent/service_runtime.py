@@ -386,9 +386,11 @@ class ExecutorCommandSandbox:
                         | getattr(os, "O_NOFOLLOW", 0),
                         0o600,
                     )
-                    os.write(descriptor, b"nexbridge-sandbox-probe")
-                    os.close(descriptor)
                     markers.append(marker)
+                    try:
+                        os.write(descriptor, b"nexbridge-sandbox-probe")
+                    finally:
+                        os.close(descriptor)
             hidden.extend(markers)
             probe = (
                 "import os, pathlib, sys\n"

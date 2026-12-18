@@ -16,7 +16,7 @@ class OwnerApprovalBroker:
     def __init__(self, *, granted_root: Path, granted_projects: set[str], prompt: ApprovalPrompt, authority: HMACGrantAuthority) -> None:
         if not isinstance(granted_projects, set) or not granted_projects:
             raise ValueError("Daftar proyek yang diberikan harus eksplisit dan tidak kosong.")
-        if any(not isinstance(name, str) or not name or name in {".", ".."} or "/" in name or "\\\\" in name for name in granted_projects):
+        if any(not isinstance(name, str) or not name or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name for name in granted_projects):
             raise ValueError("Daftar proyek berisi nama yang tidak valid.")
         self.granted_root, self.granted_projects = Path(granted_root), frozenset(granted_projects)
         self.prompt, self.authority = prompt, authority

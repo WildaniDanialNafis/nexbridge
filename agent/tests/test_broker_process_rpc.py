@@ -124,7 +124,15 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                     project="sample",
                 ))
                 self.assertEqual([item["process_id"] for item in listed["processes"]], [process_id])
-                self.assertEqual(len(prompt.calls), 1, "read/list must not trigger owner approval")
+                listed_again = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="list",
+                    request_id="broker-process-list-1",
+                    project="sample",
+                ))
+                self.assertEqual([item["process_id"] for item in listed_again["processes"]], [process_id])
+                self.assertEqual(len(prompt.calls), 1, "read/list must not trigger owner approval or consume mutation replay IDs")
 
                 stopped = asyncio.run(request_process_rpc(
                     socket_name=broker_name,

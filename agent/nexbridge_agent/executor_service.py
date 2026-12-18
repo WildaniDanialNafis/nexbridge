@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import socket
 import stat
 import subprocess
+import tempfile
 import threading
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority
+from .approval_protocol import ApprovalRequest, HMACGrantAuthority, SignedApprovalGrant
 from .unix_ipc import peer_credentials, receive_json, send_json
 
 _MAX_OUTPUT_BYTES = 64 * 1024
@@ -21,15 +22,15 @@ def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> Approv
     required = {"request_id", "project_path", "operation", "argv", "cwd"}
     if set(payload) != required:
         raise ValueError("Skema permintaan executor tidak valid.")
-    project_path = Path(payload["project_path"])
-    cwd = Path(payload["cwd"])
+    if not isinstance(payload["argv"], list):
+        raise ValueError("Argumen executor tidak valid.")
     return ApprovalRequest.create(
         request_id=payload["request_id"],
-        project_path=project_path,
+        project_path=Path(payload["project_path"]),
         granted_root=granted_root,
         operation=payload["operation"],
         argv=payload["argv"],
-        working_directory=cwd,
+        working_directory=Path(payload["cwd"]),
     )
 
 
@@ -62,20 +63,16 @@ class ExecutorRequestHandler:
         if set(envelope) != {"request", "grant"}:
             raise ValueError("Envelope executor tidak valid.")
         request_payload = envelope["request"]
-        if not isinstance(request_payload, dict) or not isinstance(envelope["grant"], str):
+        token = envelope["grant"]
+        if not isinstance(request_payload, dict) or not isinstance(token, str):
             raise ValueError("Grant atau request executor tidak valid.")
         request = _request_from_payload(request_payload, self.granted_root)
-        # consume() is atomic and rejects replay, expiry, tampering, and request mismatch.
-        if not self.authority.consume(
-            __import__("nexbridge_agent.approval_protocol", fromlist=["SignedApprovalGrant"]).SignedApprovalGrant(envelope["grant"]),
-            request,
-        ):
+        # consume() atomically rejects replay, expiry, tampering, and request mismatch.
+        if not self.authority.consume(SignedApprovalGrant(token), request):
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
-        argv = request_payload["argv"]
         project = Path(request.project_path)
-        if not isinstance(argv, list) or not argv:
-            raise ValueError("Argumen executor tidak valid.")
+        argv = request_payload["argv"]
         environment = {
             "PATH": os.defpath,
             "HOME": str(project),
@@ -83,24 +80,35 @@ class ExecutorRequestHandler:
             "GIT_TERMINAL_PROMPT": "0",
             "PYTHONNOUSERSITE": "1",
         }
-        # Serialize launches while preserving one-time grant semantics.
-        with self._lock:
-            completed = subprocess.run(
+        with self._lock, tempfile.TemporaryFile() as output_file:
+            process = subprocess.Popen(
                 argv,
                 cwd=project,
                 env=environment,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
+                stdout=output_file,
                 stderr=subprocess.STDOUT,
-                timeout=self.timeout_seconds,
-                check=False,
                 close_fds=True,
                 start_new_session=True,
             )
-        output = completed.stdout[-_MAX_OUTPUT_BYTES:].decode("utf-8", errors="replace")
+            try:
+                exit_code = process.wait(timeout=self.timeout_seconds)
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                exit_code = process.wait()
+            output_file.seek(0, os.SEEK_END)
+            output_size = output_file.tell()
+            output_file.seek(max(0, output_size - _MAX_OUTPUT_BYTES))
+            output = output_file.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
         return {
-            "ok": completed.returncode == 0,
-            "exit_code": completed.returncode,
+            "ok": not timed_out and exit_code == 0,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
             "output": output,
             "request_id": request.request_id,
             "project": project.name,
@@ -108,7 +116,7 @@ class ExecutorRequestHandler:
 
 
 class ExecutorUnixServer:
-    """Small AF_UNIX server with private socket lifecycle and exact peer UID checks."""
+    """AF_UNIX server with private socket lifecycle and exact peer UID checks."""
 
     def __init__(
         self,
@@ -160,7 +168,7 @@ class ExecutorUnixServer:
                         result = self.handler.handle(connection)
                         send_json(connection, result)
                     except Exception as exc:
-                        # Do not disclose command output, grant material, or filesystem details.
+                        # Never disclose command output, grant material, or filesystem details.
                         try:
                             send_json(connection, {"ok": False, "error": type(exc).__name__})
                         except (OSError, ValueError):
@@ -179,37 +187,83 @@ class ExecutorUnixServer:
         self._stop.set()
 
 
-async def execute_via_broker_socket(
+def _execute_sync(
     *,
     socket_path: Path,
-    broker_uid: int,
+    executor_uid: int,
     request: ApprovalRequest,
-    grant_token: str,
+    argv: list[str],
 ) -> dict[str, Any]:
-    """Broker-side helper; callers must keep grant_token out of Agent responses/logs."""
-    if not isinstance(grant_token, str) or not grant_token:
-        raise ValueError("Grant broker tidak valid.")
-    reader, writer = await asyncio.open_unix_connection(str(socket_path))
-    try:
-        raw_socket = writer.get_extra_info("socket")
-        if raw_socket is None:
-            raise ConnectionError("Socket executor tidak tersedia.")
-        peer = peer_credentials(raw_socket)
-        if peer.uid != broker_uid:
-            raise PermissionError("Socket tujuan bukan executor milik UID yang diharapkan.")
-        payload = {
-            "request": {
-                "request_id": request.request_id,
-                "project_path": request.project_path,
-                "operation": request.operation,
-                "argv": [],
-                "cwd": request.project_path,
-            },
-            "grant": grant_token,
-        }
-        # The caller must provide the exact argv via the request's digest-bound payload.
-        # A digest alone cannot reconstruct argv; reject rather than send an incomplete request.
-        raise NotImplementedError("Broker transport requires the original validated argv alongside ApprovalRequest.")
-    finally:
-        writer.close()
-        await writer.wait_closed()
+    if type(executor_uid) is not int or executor_uid < 0:
+        raise ValueError("Executor UID tidak valid.")
+    if not isinstance(argv, list) or not argv:
+        raise ValueError("Argumen eksekusi tidak valid.")
+    request_payload = {
+        "request_id": request.request_id,
+        "project_path": request.project_path,
+        "operation": request.operation,
+        "argv": argv,
+        "cwd": request.project_path,
+    }
+    # Recompute the digest at the broker boundary; never forward a mismatched argv.
+    from .approval_protocol import command_digest
+    if command_digest(argv, Path(request.project_path)) != request.command_sha256:
+        raise PermissionError("Argumen berubah setelah persetujuan owner.")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(130)
+        connection.connect(str(socket_path))
+        peer = peer_credentials(connection)
+        if peer.uid != executor_uid:
+            raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
+        send_json(connection, {"request": request_payload, "grant": ""})
+        # This helper intentionally does not issue grants. The owner broker must
+        # replace the empty token with its signed grant before calling transport.
+        raise NotImplementedError("Gunakan execute_approved_request dengan grant internal broker.")
+
+
+async def execute_approved_request(
+    *,
+    socket_path: Path,
+    executor_uid: int,
+    request: ApprovalRequest,
+    argv: list[str],
+    grant: SignedApprovalGrant,
+) -> dict[str, Any]:
+    """Broker-side transport. Never return or log the grant token to the Agent."""
+    if not isinstance(grant, SignedApprovalGrant) or not grant.token:
+        raise ValueError("Signed grant broker tidak valid.")
+    return await asyncio.to_thread(
+        _execute_approved_sync,
+        socket_path,
+        executor_uid,
+        request,
+        argv,
+        grant,
+    )
+
+
+def _execute_approved_sync(
+    socket_path: Path,
+    executor_uid: int,
+    request: ApprovalRequest,
+    argv: list[str],
+    grant: SignedApprovalGrant,
+) -> dict[str, Any]:
+    from .approval_protocol import command_digest
+    if command_digest(argv, Path(request.project_path)) != request.command_sha256:
+        raise PermissionError("Argumen berubah setelah persetujuan owner.")
+    request_payload = {
+        "request_id": request.request_id,
+        "project_path": request.project_path,
+        "operation": request.operation,
+        "argv": argv,
+        "cwd": request.project_path,
+    }
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(130)
+        connection.connect(str(socket_path))
+        peer = peer_credentials(connection)
+        if peer.uid != executor_uid:
+            raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
+        send_json(connection, {"request": request_payload, "grant": grant.token})
+        return receive_json(connection)

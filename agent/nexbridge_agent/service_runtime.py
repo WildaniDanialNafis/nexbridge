@@ -165,8 +165,6 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         or ".." in key_file.parts
     ):
         raise ValueError("Grant key must be stored under /etc/nexbridge without traversal.")
-    if not _BROKER_SOCKET.fullmatch(executor_socket) or executor_socket == values["NEXBRIDGE_BROKER_SOCKET"]:
-        raise ValueError("Executor socket must use a distinct reserved @nexbridge- abstract namespace.")
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
@@ -199,7 +197,6 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         allowed_projects=frozenset(projects),
         grant_key_file=key_file,
         executor_instance_file=instance_file,
-        executor_socket=executor_socket,
         broker_socket=broker_socket,
     )
 

@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from .approval import LocalApprovalGate
-from .approval_broker import OwnerApprovalBroker
 from .approval_protocol import HMACGrantAuthority
 from .broker_service import OwnerBrokerServer
 from .executor_process_control import ExecutorProcessController

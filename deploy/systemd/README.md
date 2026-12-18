@@ -7,12 +7,12 @@ Status: **review-only templates**. These files do not provision users/groups, gr
 | Identity | Purpose | Must be in approval group? | Project access |
 |---|---|---:|---|
 | Owner login | Interactive Broker and human approval | Yes | Full owner access to explicitly granted projects |
-| nexbridge-agent | Relay-facing Agent | No | Read-only metadata: project directory traversal and package.json only |
+| nexbridge-agent | Relay-facing Agent | No | Metadata mirror only; no access to real project ACL groups |
 | nexbridge-executor | Executor service and user manager | No account-level membership | Read/write only to explicitly granted project roots and its cache |
 
-The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval: its systemd user manager launches project commands, and those commands must not inherit approval-key group access. The Executor account must be in nexbridge-project-read and nexbridge-project-write so its user manager can access explicitly granted projects. The systemd service unit itself uses Group=nexbridge-approval.
+The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval: its systemd user manager launches project commands, and those commands must not inherit approval-key group access. The Executor account must be in nexbridge-project-read and nexbridge-project-write so its user manager can access explicitly granted real projects. The owner account retains normal owner access. The systemd service unit itself uses Group=nexbridge-approval.
 
-The Agent must never be a member of nexbridge-approval or nexbridge-project-write. The owner login must be in nexbridge-approval so the interactive Broker can read the key and connect to the Executor socket. Group membership changes require a fresh login session.
+The Agent must never be a member of nexbridge-approval, nexbridge-project-read, or nexbridge-project-write. The owner login must be in nexbridge-approval so the interactive Broker can read the key and connect to the Executor socket. Group membership changes require a fresh login session.
 
 ## Paths and permissions
 
@@ -29,7 +29,7 @@ The service templates assume NexBridge code and its virtual environment are inst
 
 ## Per-project grant model
 
-The Agent must not receive a filesystem view of the real project tree. Populate a separate metadata mirror at /var/lib/nexbridge-project-metadata and let the Agent systemd unit bind that mirror read-only over /srv/nexbridge/projects. Each mirror project directory is non-listable (execute-only to the Agent); package.json is readable; lockfiles and node_modules are represented by empty presence markers only. The Broker and Executor continue to see the real project root at /srv/nexbridge/projects.
+The Agent must not receive a filesystem view of the real project tree. Keep the Agent out of the real-project ACL groups. Populate a separate metadata mirror at /var/lib/nexbridge-project-metadata and let the Agent systemd unit bind that mirror read-only over /srv/nexbridge/projects. Each mirror project directory is non-listable (execute-only to the Agent); package.json is readable; lockfiles and node_modules are represented by empty presence markers only. The Broker and Executor continue to see the real project root at /srv/nexbridge/projects.
 
 The real project grant remains separate:
 - Agent: sees only the metadata mirror; no source, .env, Git metadata, dependency contents, or real project files.

@@ -33,10 +33,10 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             (project / "package.json").write_text('{"scripts":{"dev":"node server.js"}}')
             binary = Path(temp) / "npm"
             binary.write_text(
-                "#!/usr/bin/python3\\n"
-                "import sys, time\\n"
-                "print('broker process ready', flush=True)\\n"
-                "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
+                "#!/usr/bin/python3\n"
+                "import sys, time\n"
+                "print('broker process ready', flush=True)\n"
+                "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\n"
             )
             binary.chmod(0o755)
             argv = [str(binary), "run", "dev"]

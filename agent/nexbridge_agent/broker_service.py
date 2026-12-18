@@ -15,6 +15,7 @@ from .unix_ipc import peer_credentials, receive_json, send_json
 _SOCKET_NAME = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
 _MAX_CURSOR = 2**63 - 1
 _REQUEST_FIELDS = {"request_id", "project", "operation", "argv", "operator_email"}
 
@@ -65,7 +66,7 @@ class OwnerBrokerServer:
     def _validate_project(self, project_name: str) -> Path:
         if (
             not isinstance(project_name, str)
-            or not project_name
+            or not _PROJECT_NAME.fullmatch(project_name)
             or project_name in {".", ".."}
             or "/" in project_name
             or "\\" in project_name

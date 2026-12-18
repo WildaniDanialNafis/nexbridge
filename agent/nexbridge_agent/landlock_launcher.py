@@ -26,6 +26,7 @@ def launch(
     workspace: Path,
     runtime_paths: list[Path],
     argv: list[str],
+    require_workspace_owner: bool = True,
 ) -> LandlockResult:
     if not argv or any(not isinstance(item, str) or not item or "\x00" in item for item in argv):
         raise ValueError("Execution argv is empty or invalid.")
@@ -40,6 +41,7 @@ def launch(
         snapshot_path=snapshot_path,
         workspace_path=workspace_path,
         runtime_paths=canonical_runtime,
+        require_workspace_owner=require_workspace_owner,
     )
     apply_process_group_seccomp()
     os.execvpe(argv[0], argv, os.environ.copy())
@@ -51,6 +53,7 @@ def main() -> None:
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--runtime", action="append", default=[])
+    parser.add_argument("--workspace-owner-any", action="store_true")
     parser.add_argument("argv", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.argv
@@ -64,6 +67,7 @@ def main() -> None:
             workspace=Path(args.workspace),
             runtime_paths=[Path(item) for item in args.runtime],
             argv=command,
+            require_workspace_owner=not args.workspace_owner_any,
         )
     except Exception as exc:
         print(

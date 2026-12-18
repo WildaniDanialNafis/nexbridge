@@ -6,7 +6,7 @@ Status: broker decision core, signed-grant primitives, and Linux IPC primitives 
 
 `OwnerApprovalBroker` is independent of the relay Agent. It:
 
-1. Validates the project as a direct child of an explicit grant root and rejects symlinks.
+1. Requires the project name in an explicit in-memory owner-managed allowlist, validates it as a direct child of the configured grant root, and rejects symlinks. It does not implicitly grant every folder under Downloads.
 2. Builds an immutable approval request from request ID, project, allowlisted operation, exact argv digest, and working directory.
 3. Displays the exact argument vector through the injected owner-session approval prompt.
 4. Issues a short-lived signed grant only after explicit approval.

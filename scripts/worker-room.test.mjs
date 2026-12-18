@@ -92,7 +92,7 @@ test("dashboard requests are forwarded to the Agent", async () => {
 
 test("DeviceRoom stamps the authenticated Access email over forged dashboard identity fields", async () => {
   const room = new DeviceRoom({}, {
-    REQUIRE_ACCESS_IDENTITY: true,
+    REQUIRE_ACCESS_IDENTITY: "true",
     DASHBOARD_COMMAND_LIMITER: { async limit() { return { success: true }; } },
   });
   await connect(room, "agent");
@@ -115,7 +115,7 @@ test("DeviceRoom rate limits dashboard commands per verified operator", async ()
   const keys = [];
   let calls = 0;
   const room = new DeviceRoom({}, {
-    REQUIRE_ACCESS_IDENTITY: true,
+    REQUIRE_ACCESS_IDENTITY: "true",
     DASHBOARD_COMMAND_LIMITER: {
       async limit({ key }) {
         keys.push(key);

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from nexbridge_agent.approval_broker import OwnerApprovalBroker
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
 
@@ -34,10 +34,11 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_denial_does_not_issue_a_grant(self):
         self.prompt.approve.return_value = False
-        with self.assertRaisesRegex(PermissionError, "ditolak"):
-            await self.broker.approve(request_id="broker-2", project_name="sample-app",
-                operation="bash_script", argv=["/bin/bash", "-c", "id"])
-        self.assertEqual(self.signer._consumed, set())
+        with patch.object(self.signer, "issue", wraps=self.signer.issue) as issue:
+            with self.assertRaisesRegex(PermissionError, "ditolak"):
+                await self.broker.approve(request_id="broker-2", project_name="sample-app",
+                    operation="bash_script", argv=["/bin/bash", "-c", "id"])
+            issue.assert_not_called()
 
     async def test_broker_rejects_project_without_explicit_grant(self):
         with self.assertRaisesRegex(PermissionError, "belum diberikan izin eksplisit"):

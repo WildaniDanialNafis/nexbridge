@@ -90,6 +90,7 @@ def _package_script_prompt(
         f"argv: {_safe_argv_display(argv)}\n"
         f"package.json script ({argv[2]}): {display_script}\n"
         f"package.json SHA-256: {manifest_sha256}\n"
+        f"project snapshot SHA-256: {request.project_snapshot_sha256}\n"
         f"approval fingerprint: {request.command_sha256}"
     )
     if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:

@@ -211,6 +211,11 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             await manager.git_status("sample-app")
         with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
             await manager.git_action("sample-app", "branch_list", approved=False)
+        with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
+            await manager.start_terminal("sample-app", "npm run build", approved=True)
+        with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
+            await manager.start_shell_script("sample-app", "echo blocked", approved=True)
+        manager.approval_gate.approve.assert_not_awaited()
         await manager.shutdown()
 
     async def test_production_package_script_uses_broker_rpc_and_streams_executor_output(self):
@@ -250,9 +255,11 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             broker_uid=os.getuid(),
         )
         calls = []
+        request_ids = []
 
         async def broker_rpc(**kwargs):
             calls.append(kwargs["action"])
+            request_ids.append(kwargs["request_id"])
             if kwargs["action"] == "start":
                 return {"ok": True, "process_id": f"executor-process-identifier-{len(calls)}",
                     "status": "running", "pid": 4321}
@@ -269,6 +276,8 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(record.poller, return_exceptions=True)
             restarted = await manager.restart(record.process_id, request_id="isolated-restart")
             self.assertEqual(calls, ["start", "stop", "start"])
+            self.assertEqual(request_ids[1], "isolated-restart:stop")
+            self.assertEqual(request_ids[2], "isolated-restart:start")
             self.assertNotEqual(record.process_id, restarted.process_id)
         await manager.shutdown()
 

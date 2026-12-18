@@ -254,7 +254,7 @@ class ExecutorUnixServer:
             address = str(self.socket_path)[1:]
             if not address.startswith("nexbridge-") or len(address) > 100 or not address.replace("-", "").replace("_", "").replace(".", "").isalnum():
                 raise ValueError("Nama abstract socket tidak valid.")
-            bind_address = "\\0" + address
+            bind_address = "\0" + address
         else:
             parent = self.socket_path.parent
             parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -372,7 +372,7 @@ def _execute_approved_sync(
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(130)
         address = str(socket_path)
-        connection.connect("\\0" + address[1:] if address.startswith("@") else address)
+        connection.connect("\0" + address[1:] if address.startswith("@") else address)
         peer = peer_credentials(connection)
         if peer.uid != executor_uid:
             raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
@@ -417,7 +417,7 @@ def _execute_process_rpc_sync(
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(10)
         address = str(socket_path)
-        connection.connect("\\0" + address[1:] if address.startswith("@") else address)
+        connection.connect("\0" + address[1:] if address.startswith("@") else address)
         peer = peer_credentials(connection)
         if peer.uid != executor_uid:
             raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")

@@ -204,7 +204,6 @@ class SystemdTemplateTests(unittest.TestCase):
         self.assertIn("RuntimeDirectory=nexbridge", executor)
         self.assertIn("RuntimeDirectoryMode=0750", executor)
         self.assertNotIn("SupplementaryGroups=nexbridge-shared", agent)
-        self.assertNotIn("RuntimeDirectory=", executor)
         self.assertNotIn("/run/nexbridge", executor)
         self.assertFalse((root / "packaging/systemd/nexbridge-broker.service").exists())
 

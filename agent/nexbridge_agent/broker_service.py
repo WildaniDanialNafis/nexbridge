@@ -129,8 +129,16 @@ class OwnerBrokerServer:
                 raise ValueError("Argumen process start tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            self._claim_request_id(payload["request_id"])
             project = self._validate_project(payload["project"])
+            ApprovalRequest.create(
+                request_id=payload["request_id"],
+                project_path=project,
+                granted_root=self.granted_root,
+                operation="package_script",
+                argv=payload["argv"],
+                working_directory=project,
+            )
+            self._claim_request_id(payload["request_id"])
             grant = await self.broker.approve(
                 request_id=payload["request_id"],
                 project_name=payload["project"],
@@ -170,9 +178,17 @@ class OwnerBrokerServer:
                 raise ValueError("Process ID broker tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            self._claim_request_id(payload["request_id"])
             project = self._validate_project(payload["project"])
             argv = ["nexbridge-process-stop", process_id]
+            ApprovalRequest.create(
+                request_id=payload["request_id"],
+                project_path=project,
+                granted_root=self.granted_root,
+                operation="stop_process",
+                argv=argv,
+                working_directory=project,
+            )
+            self._claim_request_id(payload["request_id"])
             grant = await self.broker.approve(
                 request_id=payload["request_id"],
                 project_name=payload["project"],
@@ -262,7 +278,7 @@ class OwnerBrokerServer:
             raise ValueError("Argumen eksekusi tidak valid.")
         if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
             raise ValueError("Metadata operator tidak valid.")
-        project_path = self.granted_root / payload["project"]
+        project_path = self._validate_project(payload["project"])
         ApprovalRequest.create(
             request_id=request_id,
             project_path=project_path,

@@ -4,6 +4,8 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
 from nexbridge_agent.executor_process_control import ExecutorProcessController
@@ -37,6 +39,37 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_executor_instance_handshake_requires_broker_peer_and_returns_fresh_id(self):
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            with patch(
+                "nexbridge_agent.executor_service.peer_credentials",
+                return_value=SimpleNamespace(uid=os.getuid()),
+            ), patch(
+                "nexbridge_agent.executor_service.receive_json",
+                return_value={"hello": True},
+            ):
+                response = self.handler.handle(server)
+            self.assertEqual(
+                response,
+                {"ok": True, "executor_instance_id": "executor-test-instance"},
+            )
+        finally:
+            client.close()
+            server.close()
+
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            with patch(
+                "nexbridge_agent.executor_service.peer_credentials",
+                return_value=SimpleNamespace(uid=os.getuid() + 1),
+            ):
+                with self.assertRaises(PermissionError):
+                    self.handler.handle(server)
+        finally:
+            client.close()
+            server.close()
 
     def invoke(self, grant):
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)

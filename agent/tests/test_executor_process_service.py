@@ -2,12 +2,15 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
 from nexbridge_agent.executor_process_service import ExecutorProcessRequestHandler
 from nexbridge_agent.executor_processes import ExecutorProcessTable
+from nexbridge_agent.executor_service import ExecutorUnixServer
+from nexbridge_agent.executor_process_service import forward_process_request
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
 
@@ -127,6 +130,27 @@ class ExecutorProcessRequestHandlerTest(unittest.TestCase):
         self.assertTrue(self.invoke(envelope)["ok"])
         with self.assertRaises(PermissionError):
             self.invoke(envelope)
+
+    def test_broker_transport_checks_executor_peer_and_forwards_request(self):
+        socket_name = f"@nexbridge-process-transport-{os.getpid()}"
+        server = ExecutorUnixServer(
+            socket_path=Path(socket_name),
+            handler=self.handler,
+        )
+        server.bind()
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = forward_process_request(
+                socket_path=Path(socket_name),
+                executor_uid=os.getuid(),
+                envelope={"action": "list", "project_path": str(self.project)},
+            )
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["processes"], [])
+        finally:
+            server.stop()
+            thread.join(timeout=2)
 
     def test_rejects_non_broker_peer(self):
         with self.assertRaises(PermissionError):

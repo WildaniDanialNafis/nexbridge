@@ -50,6 +50,8 @@ The workflow deploys `worker/wrangler.toml` and writes `AGENT_TOKEN` and `DASHBO
 
 The relay endpoint should use `wss://`. The Agent sends its role-specific token in an `Authorization: Bearer` header; it is not placed in the WebSocket URL. The dashboard token remains in the browser WebSocket URL because the browser WebSocket API does not allow arbitrary request headers; treat it as browser-visible and rely on the Access-protected dashboard hostname. The Worker validates role-specific credentials before upgrading the WebSocket. Never log request query strings or publish either token.
 
+The relay Worker also uses a Cloudflare Rate Limiting binding to cap WebSocket connection attempts at 60 per minute per source IP and Cloudflare location. Cloudflare documents these limits as approximate and eventually consistent, not strict global limits. IP-based limits can affect multiple people behind the same NAT. This is a basic abuse-control layer, not a substitute for authenticated per-operator limits. Dashboard HTTP rate limiting remains a separate release requirement and must be configured and tested at the edge.
+
 ## 3. Protect the dashboard (custom domain not required)
 
 The simplest setup is to use the Worker's built-in `workers.dev` hostname. The expected hostname is `nexbridge-dashboard.<account-subdomain>.workers.dev`; obtain the account subdomain from Cloudflare Workers.
@@ -71,7 +73,7 @@ The existing `docs/SECURITY.md` explicitly limits NexBridge to trusted LAN use u
 - [ ] Cloudflare Access protects the dashboard hostname, with MFA and an allow policy restricted to your own identity.
 - [ ] Dashboard traffic uses HTTPS and the Agent-to-relay connection uses WSS. No HTTP/WS fallback or public tunnel bypass is enabled.
 - [ ] The dashboard approval flow and Agent-side approval flag are verified; only an authenticated dashboard session can submit an approved command.
-- [ ] Rate limiting is configured for dashboard traffic and relay connection attempts. Review limits to avoid blocking the single Agent and dashboard sessions.
+- [ ] Dashboard HTTP rate limiting is configured and tested at the edge. The relay Worker has an approximate 60-connection-attempts-per-minute-per-IP/per-location binding; confirm it behaves correctly for the Agent and dashboard, and add stricter per-credential/per-operator controls if required.
 - [ ] A remotely retained or tamper-resistant audit service records command requests, explicit approvals, execution start/result, timestamps, and a verified operator identity. The Agent now writes a local owner-only JSONL trail at `~/.local/state/nexbridge/audit.jsonl` (override with `NEXBRIDGE_AUDIT_LOG`) including request, client approval flag, and process outcome events. It does not authenticate the operator and can be modified by the same Ubuntu account, so it does not satisfy this release gate.
 - [ ] The Agent runs under a dedicated unprivileged Linux account or a container with filesystem and network restrictions. It must not have sudo/root access or access to unrelated personal files and credentials.
 - [ ] Preview/deployment URLs and alternate routes cannot bypass the Access-protected dashboard hostname.

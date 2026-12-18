@@ -7,7 +7,6 @@ After=network-online.target
 Type=simple
 User=nexbridge-agent
 Group=nexbridge-agent
-SupplementaryGroups=nexbridge-project-read
 WorkingDirectory=/opt/nexbridge/agent
 EnvironmentFile=/etc/nexbridge/agent.env
 Environment=NEXBRIDGE_AUDIT_LOG=/var/lib/nexbridge-agent/audit.jsonl

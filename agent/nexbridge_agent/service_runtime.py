@@ -373,19 +373,19 @@ class ExecutorCommandSandbox:
                     markers.append(marker)
             hidden.extend(markers)
             probe = (
-            "import os, pathlib, sys\n"
-            "project, cache, hidden = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]\n"
-            "for base in (project, cache):\n"
-            " p = base / '.nexbridge-executor-sandbox-probe'\n"
-            " p.write_text('ok', encoding='utf-8'); p.unlink()\n"
-            "for name in hidden:\n"
-            " try:\n"
-            "  fd = os.open(name, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))\n"
-            "  os.close(fd)\n"
-            " except OSError:\n"
-            "  continue\n"
-            " raise SystemExit('executor sandbox exposed protected service state')\n"
-        )
+                "import os, pathlib, sys\\n"
+                "project, cache, hidden = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]\\n"
+                "for base in (project, cache):\\n"
+                " p = base / '.nexbridge-executor-sandbox-probe'\\n"
+                " p.write_text('ok', encoding='utf-8'); p.unlink()\\n"
+                "for name in hidden:\\n"
+                " try:\\n"
+                "  fd = os.open(name, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))\\n"
+                "  os.close(fd)\\n"
+                " except OSError:\\n"
+                "  continue\\n"
+                " raise SystemExit('executor sandbox exposed protected service state')\\n"
+            )
             command = build_executor_sandbox_command(
                 [sys.executable, "-c", probe, str(project), str(cache), *map(str, hidden)],
                 project_path=project,
@@ -394,14 +394,14 @@ class ExecutorCommandSandbox:
                 systemd_run=self.systemd_run,
             )
             environment = {
-            "PATH": os.defpath,
-            "HOME": str(project),
-            "LANG": "C.UTF-8",
-        }
-        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
-            value = os.environ.get(name)
-            if value:
-                environment[name] = value
+                "PATH": os.defpath,
+                "HOME": str(project),
+                "LANG": "C.UTF-8",
+            }
+            for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+                value = os.environ.get(name)
+                if value:
+                    environment[name] = value
             try:
                 result = subprocess.run(
                     command,

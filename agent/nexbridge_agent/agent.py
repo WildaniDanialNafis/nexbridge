@@ -331,6 +331,25 @@ def _sanitize_remote(value: str) -> str:
     return re.sub(r"(https?://)[^/@]+@", r"\1***@", value)
 
 
+def build_relay_headers(
+    agent_token: str,
+    access_client_id: str = "",
+    access_client_secret: str = "",
+    access_required: bool = False,
+) -> dict[str, str]:
+    if not agent_token:
+        raise ValueError("NEXBRIDGE_AGENT_TOKEN belum dikonfigurasi.")
+    if bool(access_client_id) != bool(access_client_secret):
+        raise ValueError("NEXBRIDGE_ACCESS_CLIENT_ID dan NEXBRIDGE_ACCESS_CLIENT_SECRET harus diisi berpasangan.")
+    if access_required and not access_client_id:
+        raise ValueError("Cloudflare Access diwajibkan tetapi Service Token ID/Secret belum dikonfigurasi di agent/.env.")
+    headers = {"Authorization": f"Bearer {agent_token}"}
+    if access_client_id and access_client_secret:
+        headers["CF-Access-Client-Id"] = access_client_id
+        headers["CF-Access-Client-Secret"] = access_client_secret
+    return headers
+
+
 @dataclass
 class ManagedProcess:
     process_id: str
@@ -947,20 +966,13 @@ async def run() -> None:
     access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()
     access_client_secret = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_SECRET", "").strip()
     access_required = os.environ.get("NEXBRIDGE_ACCESS_REQUIRED", "false").strip().lower() == "true"
-    if bool(access_client_id) != bool(access_client_secret):
-        raise RuntimeError("NEXBRIDGE_ACCESS_CLIENT_ID dan NEXBRIDGE_ACCESS_CLIENT_SECRET harus diisi berpasangan.")
-    if access_required and not access_client_id:
-        raise RuntimeError("Cloudflare Access diwajibkan tetapi Service Token ID/Secret belum dikonfigurasi di agent/.env.")
+    access_headers = build_relay_headers(token, access_client_id, access_client_secret, access_required)
     root = allowed_directory()
     await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True)
-    access_headers = {"Authorization": f"Bearer {token}"}
-    if access_client_id and access_client_secret:
-        access_headers["CF-Access-Client-Id"] = access_client_id
-        access_headers["CF-Access-Client-Secret"] = access_client_secret
     print(f"NexBridge Agent starting. Project root: {root}")
     print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")
     print("Project access is restricted to immediate child folders containing package.json.")

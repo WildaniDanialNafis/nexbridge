@@ -49,7 +49,7 @@ class ExecutorProcessController:
         if (
             request.project_path != str(project)
             or request.operation != operation
-            or (argv is not None and request.command_sha256 != command_digest(argv, project))
+            or (argv is not None and request.command_sha256 != command_digest(argv, project, operation=operation))
         ):
             raise PermissionError("Approval does not match the exact process operation.")
 

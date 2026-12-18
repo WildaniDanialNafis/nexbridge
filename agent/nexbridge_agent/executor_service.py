@@ -297,14 +297,13 @@ class ExecutorUnixServer:
             if not stat.S_ISDIR(parent_stat.st_mode) or parent.is_symlink():
                 raise RuntimeError("Direktori socket harus direktori reguler, bukan symlink.")
             parent_mode = stat.S_IMODE(parent_stat.st_mode)
-            if parent_stat.st_uid != os.geteuid() or parent_mode & 0o007:
-                raise PermissionError("Direktori socket harus dimiliki executor dan tidak boleh world-accessible.")
-            if self.socket_mode == 0o600 and parent_mode & 0o070:
-                raise PermissionError("Direktori socket 0600 harus privat untuk executor.")
+            if parent_stat.st_uid != os.geteuid():
+                raise PermissionError("Direktori socket harus dimiliki executor.")
+            if self.socket_mode == 0o600 and parent_mode != 0o700:
+                raise PermissionError("Direktori socket 0600 harus tepat bermode 0700.")
             if self.socket_mode == 0o660 and (
                 parent_stat.st_gid != self.socket_gid
-                or parent_mode & 0o050 != 0o050
-                or parent_mode & 0o020
+                or parent_mode != 0o750
             ):
                 raise PermissionError("Direktori socket 0660 harus dapat ditelusuri group broker tanpa group-write.")
             if self.socket_path.exists() or self.socket_path.is_symlink():

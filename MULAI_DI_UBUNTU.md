@@ -94,8 +94,8 @@ Ganti alamat contoh dengan IPv4 Wi-Fi/Ethernet laptop yang benar-benar dapat dij
 
 - Proyek harus berada langsung di `~/Downloads` dan memiliki `package.json` reguler.
 - Dari kartu proyek, pilih Git Manager untuk memeriksa branch, upstream, remote, dan perubahan.
-- Fetch/Pull/Push/Stage/Commit/Switch meminta konfirmasi.
-- Git memakai SSH agent, credential helper, dan config milik Ubuntu. Siapkan autentikasi di terminal laptop terlebih dahulu.
+- Pada LAN development mode, Fetch/Pull/Push/Stage/Commit/Switch meminta konfirmasi dan memakai konfigurasi Git Ubuntu.
+- Pada hardened Broker/Executor mode, Git fetch/pull/push dan stage/commit/checkout sengaja dinonaktifkan. Remote egress dan workspace export/apply belum tersedia; jangan menganggap operasi Git mutasi akan tersimpan.
 
 ## 7. Bash Paste Console
 
@@ -112,13 +112,15 @@ Tekan **Run Bash script** atau Ctrl+Enter/Cmd+Enter. NexBridge menampilkan isi s
 
 Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, serta heredoc. Markdown fences dan prompt terminal umum seperti `nafis@laptop:~/Downloads$` akan dibersihkan jika ditempel bersama code block.
 
-**Sandbox dan batasannya:** managed command dijalankan dengan `systemd-run --user --scope`, `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, serta akses tulis hanya ke proyek terpilih dan cache NexBridge. Saat Agent mulai, preflight mencoba menulis ke folder proyek dan cache (harus berhasil), lalu mencoba menulis ke lokasi lain di home (harus ditolak). Pastikan kernel/user systemd manager mendukung user namespace. Jika sandbox tidak dapat diaktifkan atau preflight tidak membuktikan pembatasan filesystem, Agent tidak akan tersambung dan eksekusi gagal tertutup. Network tetap tersedia agar Git/package manager/dev server berfungsi; proses masih dapat membaca file yang bisa dibaca akun Ubuntu. Ini belum setara dengan dedicated unprivileged Agent account atau container/VM terisolasi.
+**Sandbox dan batasannya:** LAN development mode saat ini memakai `systemd-run --user --scope` dan masih memiliki network untuk Git/package manager/dev server. Itu bukan batas keamanan produksi dan proses masih dapat membaca file yang bisa dibaca akun Ubuntu.
+
+Hardened Broker/Executor mode (engineering preview) menggunakan full-project SHA-256 snapshot, workspace terpisah, Landlock ABI 6+, seccomp, `PrivateNetwork=yes`, source project read-only, dan fail-closed jika sandbox tidak dapat ditegakkan. Workspace bersifat sementara; perubahan tidak otomatis ditulis ke folder proyek asli. Perintah yang membutuhkan socket/network, termasuk dev server, belum didukung pada mode ini. Jangan menyamakan kedua mode atau mengaktifkan runtime preview sebelum validasi host Ubuntu selesai.
 
 Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jangan jalankan script yang tidak kamu pahami.
 
 ## Isolated runtime skeleton (engineering preview — do not install yet)
 
-The repository now contains explicit Broker/Executor entrypoints and hardened Agent/Executor systemd templates:
+The repository contains explicit Broker/Executor entrypoints and hardened systemd templates:
 
 - `python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env`
 - `python -m nexbridge_agent.broker_main --env-file /etc/nexbridge/runtime.env`
@@ -126,9 +128,20 @@ The repository now contains explicit Broker/Executor entrypoints and hardened Ag
 - `packaging/systemd/nexbridge-agent.service`
 - `scripts/run-broker-console.sh`
 
-The runtime requires three different non-root UIDs (Agent, Broker, Executor). Runtime config is root-owned and shared-group-readable mode 0640. The Ed25519 private signing key is owned by the Broker UID and mode 0400; the Executor receives only a root-owned public key mode 0644, so package-script children cannot forge grants. Agent must not belong to the Broker/Executor config group. Agent and Broker need project traversal plus read access to `package.json`; Executor needs read/write access to the configured project tree. The Agent and Executor templates apply separate systemd filesystem restrictions. **Important:** all granted projects currently share one Executor UID and the Executor unit can access the entire configured project root. A script in one project could access other granted projects; there is not yet per-project OS isolation.
+Three different non-root UIDs are required (Agent, Broker, Executor). Runtime config is root-owned mode 0640. The Ed25519 private signing key is Broker-owned mode 0400; Executor receives only a root-owned public key mode 0644. Agent must not belong to the Broker/Executor shared group. Agent may traverse project directories and read `package.json`; Broker and Executor require read access to every granted project entry to compute and verify the full snapshot digest. All source project directories and files must be read-only to all three service identities.
 
-**This is not an installer or a production deployment procedure. Do not copy/enable the unit templates or create service accounts yet.** There is no automated root-owned application installation, user/group provisioning, project ACL grant/revoke workflow, Ed25519 key generation/rotation, or environment-file installation. The interactive Broker must stay attached to the owner's controlling terminal; it is intentionally not a detached systemd service. Start Executor before Broker. Executor generates a fresh in-memory 256-bit instance ID at each start and returns it over an authenticated Broker-UID handshake; restart the foreground Broker after every Executor restart. Both abstract IPC socket names are fixed, so an unprivileged local user can pre-bind one before service startup and cause denial of service, although peer UID checks prevent spoofing. These assumptions still require adversarial multi-UID tests on a real Ubuntu host. Immutable project snapshots and TOCTOU closure are also incomplete. Production remains **NO-GO**.
+PR #26 adds the following execution boundary:
+
+- Broker computes a versioned full-project SHA-256 before owner approval and displays it in the prompt. The digest is included in the signed v2 grant.
+- Executor independently copies and verifies the exact bytes after grant consumption. Symlink escapes, special files, path races, changed entries, and size/depth/count limit violations fail closed.
+- Each command gets an immutable content-addressed snapshot and a separate writable workspace. No workspace changes are automatically written back to the source project. One-shot workspaces are deleted after completion; managed workspaces are deleted after process exit/stop.
+- All one-shot and managed user commands use the same Landlock launcher. It requires Landlock ABI 6+, scopes signals and abstract Unix sockets, and applies an inherited seccomp filter. The Executor unit has private networking, AF_UNIX-only sockets, namespace restrictions, read-only project paths, and private snapshot/workspace state directories.
+- Git fetch/pull/push and stage/commit/checkout are disabled until destination-bound egress/credentials and an explicit owner-approved workspace export/apply flow exist. User commands cannot create sockets or use network/IPC; dev servers that require listening sockets are not supported in this hardened mode.
+- The fixed abstract Broker/Executor socket names still allow pre-bind denial-of-service. Peer UID checks prevent spoofing but do not solve availability attacks.
+
+**This is not an installer or a production deployment procedure. Do not copy/enable the unit templates or create service accounts yet.** There is no automated root-owned application installation, user/group provisioning, project ACL grant/revoke workflow, Ed25519 key generation/rotation, or environment-file installation. The interactive Broker must stay attached to the owner's controlling terminal; it is intentionally not a detached systemd service. Start Executor before Broker. Executor generates a fresh in-memory 256-bit instance ID at each start; restart the foreground Broker after every Executor restart.
+
+CI and Linux integration tests are not proof of real host isolation. Production remains **NO-GO** pending root provisioning, fixed-socket pre-bind mitigation, adversarial multi-UID Ubuntu/kernel/systemd validation, audit/key lifecycle, metadata-isolation decision, safe Git egress/export, dependency advisory remediation, and independent security review. See `docs/OWNER-APPROVAL-BROKER-IPC.md` for the full blocker list.
 
 ## Remote Access mode (advanced; production deployment remains blocked)
 
@@ -162,4 +175,4 @@ Keep the existing `NEXBRIDGE_AGENT_TOKEN` and `NEXBRIDGE_WS_URL=wss://...` value
 
 ## 9. Batas keamanan
 
-Rilis ini hanya untuk LAN pribadi tepercaya. Jangan gunakan port forwarding atau public tunnel. Persetujuan lokal dan systemd sandbox mengurangi risiko, tetapi belum menyediakan verified remote identity, dedicated Agent UID, pembatasan jaringan, atau audit jarak jauh yang tahan manipulasi. Akses internet publik tetap diblokir sampai kontrol tersebut dilengkapi dan diverifikasi.
+Rilis LAN development tetap hanya untuk jaringan pribadi tepercaya. Hardened Broker/Executor runtime masih engineering preview dan production NO-GO: host provisioning, UID/ACL, IPC pre-bind mitigation, adversarial Ubuntu tests, tamper-evident audit/key lifecycle, Git egress/export, dan independent review belum selesai. Jangan gunakan port forwarding atau public tunnel.

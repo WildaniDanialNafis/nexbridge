@@ -201,6 +201,7 @@ class SystemdTemplateTests(unittest.TestCase):
         self.assertIn("ReadOnlyPaths=/opt/nexbridge /var/lib/nexbridge/projects", agent)
         self.assertIn("ReadWritePaths=/var/lib/nexbridge/projects", executor)
         self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
+        self.assertNotIn("SupplementaryGroups=nexbridge-shared", agent)
         self.assertFalse((root / "packaging/systemd/nexbridge-broker.service").exists())
 
     def test_interactive_broker_launcher_requires_a_terminal_and_dedicated_uid(self):

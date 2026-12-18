@@ -34,7 +34,10 @@ class ExecutorProcessController:
         authority: HMACGrantAuthority,
         process_table: ExecutorProcessTable | None = None,
     ) -> None:
-        self.granted_root = Path(granted_root).resolve(strict=True)
+        root_input = Path(granted_root)
+        if root_input.is_symlink():
+            raise ValueError("Executor grant root must not be a symlink.")
+        self.granted_root = root_input.resolve(strict=True)
         if not self.granted_root.is_dir():
             raise ValueError("Executor grant root must be a directory.")
         if not isinstance(granted_projects, set) or not granted_projects:

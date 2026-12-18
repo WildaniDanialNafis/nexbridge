@@ -120,3 +120,27 @@ class ExecutorProcessRequestHandler:
 
     def shutdown(self) -> None:
         self.controller.shutdown()
+
+
+def forward_process_request(
+    *,
+    socket_path: Path,
+    executor_uid: int,
+    envelope: dict[str, Any],
+) -> dict[str, Any]:
+    """Broker-side transport to the dedicated Executor process socket."""
+    if type(executor_uid) is not int or executor_uid < 0:
+        raise ValueError("Executor UID tidak valid.")
+    if not isinstance(envelope, dict):
+        raise ValueError("Envelope process IPC tidak valid.")
+    address = str(socket_path)
+    if address.startswith("@"):
+        address = "\\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        connection.connect(address)
+        peer = peer_credentials(connection)
+        if peer.uid != executor_uid:
+            raise PermissionError("Socket tujuan bukan Executor dengan UID yang diharapkan.")
+        send_json(connection, envelope)
+        return receive_json(connection)

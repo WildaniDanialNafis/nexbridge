@@ -5,9 +5,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
-from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution
+from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution, request_executor_instance_id
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
 
@@ -21,6 +23,30 @@ class AutoApprovePrompt:
 
 
 class BrokerExecutorFlowTest(unittest.TestCase):
+    def test_executor_instance_handshake_checks_peer_uid_and_response_shape(self):
+        instance_id = "a" * 64
+        with patch("nexbridge_agent.broker_service.socket.socket") as socket_factory, patch(
+            "nexbridge_agent.broker_service.peer_credentials",
+            return_value=SimpleNamespace(uid=1103),
+        ), patch("nexbridge_agent.broker_service.send_json") as send, patch(
+            "nexbridge_agent.broker_service.receive_json",
+            return_value={"ok": True, "executor_instance_id": instance_id},
+        ):
+            socket_factory.return_value.__enter__.return_value = socket_factory.return_value
+            self.assertEqual(
+                request_executor_instance_id("@nexbridge-executor-broker", executor_uid=1103),
+                instance_id,
+            )
+            send.assert_called_once_with(socket_factory.return_value, {"hello": True})
+
+        with patch("nexbridge_agent.broker_service.socket.socket") as socket_factory, patch(
+            "nexbridge_agent.broker_service.peer_credentials",
+            return_value=SimpleNamespace(uid=1104),
+        ):
+            socket_factory.return_value.__enter__.return_value = socket_factory.return_value
+            with self.assertRaises(PermissionError):
+                request_executor_instance_id("@nexbridge-executor-broker", executor_uid=1103)
+
     def test_broker_accepts_only_per_instance_executor_socket_file_under_runtime_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

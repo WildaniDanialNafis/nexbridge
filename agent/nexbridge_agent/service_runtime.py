@@ -208,7 +208,7 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         project_root=project_root,
         allowed_projects=frozenset(projects),
         grant_key_file=key_file,
-        executor_instance_id=instance_id,
+        executor_instance_file=instance_file,
         executor_socket=executor_socket,
         broker_socket=broker_socket,
     )

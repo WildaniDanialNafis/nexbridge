@@ -12,6 +12,7 @@ WorkingDirectory=/opt/nexbridge/agent
 EnvironmentFile=/etc/nexbridge/agent.env
 Environment=NEXBRIDGE_EXECUTION_MODE=production
 Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.agent
 Restart=on-failure
 RestartSec=5

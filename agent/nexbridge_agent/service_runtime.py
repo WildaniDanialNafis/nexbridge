@@ -344,7 +344,7 @@ def validate_executor_socket_file(path: Path, *, expected_uid: int, expected_gid
     if (
         not target.is_absolute()
         or target.parent != Path("/run/nexbridge")
-        or not re.fullmatch(r"executor-[a-f0-9]{64}\\.sock", target.name)
+        or not re.fullmatch(r"executor-[a-f0-9]{64}\.sock", target.name)
         or target.parent.is_symlink()
         or target.is_symlink()
     ):

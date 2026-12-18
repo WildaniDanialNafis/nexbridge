@@ -59,21 +59,14 @@ jobs:
             --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
           tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
       - name: Deploy relay and configure Worker secrets
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config worker/wrangler.toml
+          wranglerVersion: "4.176.0"
+          workingDirectory: worker
+          command: deploy
           secrets: |
             AGENT_TOKEN
             DASHBOARD_TOKEN

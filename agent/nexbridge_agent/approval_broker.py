@@ -165,7 +165,10 @@ class OwnerApprovalBroker:
         display_command = (
             _package_script_prompt(project, argv, request)
             if operation == "package_script"
-            else f"argv: {_safe_argv_display(argv)}"
+            else (
+                f"argv: {_safe_argv_display(argv)}\\n"
+                f"project snapshot SHA-256: {request.project_snapshot_sha256}"
+            )
         )
         approved = await self.prompt.approve(
             project=project.name,

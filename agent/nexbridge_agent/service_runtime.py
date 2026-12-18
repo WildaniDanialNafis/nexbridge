@@ -265,18 +265,7 @@ def load_executor_instance_id(
     return instance_id
 
 
-def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int) -> None:
-    target = Path(path)
-    if (
-        not target.is_absolute()
-        or target.parent != Path("/run/nexbridge")
-        or target.name != "executor.instance"
-        or not isinstance(instance_id, str)
-        or not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id)
-        or type(shared_gid) is not int
-        or shared_gid <= 0
-    ):
-        raise ValueError("Executor instance file configuration is invalid.")
+def _write_executor_instance_file(target: Path, instance_id: str, *, shared_gid: int) -> None:
     parent_info = target.parent.lstat()
     if (
         not stat.S_ISDIR(parent_info.st_mode)
@@ -322,6 +311,21 @@ def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int)
             temporary.unlink()
         except FileNotFoundError:
             pass
+
+
+def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int) -> None:
+    target = Path(path)
+    if (
+        not target.is_absolute()
+        or target.parent != Path("/run/nexbridge")
+        or target.name != "executor.instance"
+        or not isinstance(instance_id, str)
+        or not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id)
+        or type(shared_gid) is not int
+        or shared_gid <= 0
+    ):
+        raise ValueError("Executor instance file configuration is invalid.")
+    _write_executor_instance_file(target, instance_id, shared_gid=shared_gid)
 
 
 def validate_service_identity(

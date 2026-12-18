@@ -16,6 +16,7 @@ from nexbridge_agent.landlock import (
     _FS_TRUNCATE,
     _handled_filesystem_rights,
     apply_landlock,
+    apply_process_group_seccomp,
     query_landlock_abi,
 )
 
@@ -110,6 +111,30 @@ with patch("nexbridge_agent.landlock.query_landlock_abi", return_value=3):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("directories", result.stderr)
+
+
+class ProcessGroupSeccompTests(unittest.TestCase):
+    def test_descendants_cannot_change_session_or_process_group(self):
+        script = """
+import os
+from nexbridge_agent.landlock import apply_process_group_seccomp
+apply_process_group_seccomp()
+for operation in (os.setsid, lambda: os.setpgid(0, 0)):
+    try:
+        operation()
+    except PermissionError:
+        continue
+    raise AssertionError("process-group escape syscall was not blocked")
+print("process-group restrictions active")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertIn("process-group restrictions active", result.stdout)
 
 
 class LandlockIntegrationTests(unittest.TestCase):

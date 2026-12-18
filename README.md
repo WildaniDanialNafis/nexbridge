@@ -2,6 +2,16 @@
 
 NexBridge menghubungkan dashboard web pada HP/desktop dengan Python Agent di laptop Ubuntu. Dashboard mengelola proyek lokal di `~/Downloads`, package scripts, proses development, repository Git, dan Bash command blocks yang ditempel langsung dari HP.
 
+## Dashboard-only troubleshooting mode
+
+If the Ubuntu host cannot start the Agent sandbox, you can still inspect the dashboard without starting the Agent:
+
+```bash
+npm run start:lan:dashboard
+```
+
+This starts only the local Worker relay and Next.js dashboard. It deliberately does not start the Python Agent; the dashboard must show **Agent Offline**. Project operations, Git actions, and command execution are unavailable in this mode because there is no Agent connected. This is a diagnostic/UI fallback, not a fix for the sandbox failure and not a security boundary for an Agent that is running elsewhere. Stop it with Ctrl+C. The normal `npm run start:lan` remains fail-closed and unchanged.
+
 ## Quick start
 
 ```bash

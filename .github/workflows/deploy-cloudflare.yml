@@ -116,6 +116,7 @@ jobs:
 
       - name: Validate dashboard build configuration
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
           NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
@@ -132,8 +133,6 @@ jobs:
             https://*|http://*) echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN must be a hostname, not a URL."; exit 1 ;;
             "") echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN is required."; exit 1 ;;
           esac
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Build and deploy OpenNext dashboard
         env:

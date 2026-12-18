@@ -37,7 +37,7 @@ class RuntimeConfig:
     allowed_projects: frozenset[str]
     grant_key_file: Path
     executor_instance_file: Path
-    executor_socket: Path
+    executor_socket: str
     broker_socket: str
 
 
@@ -156,7 +156,7 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
 
     project_root = Path(values["NEXBRIDGE_PROJECT_ROOT"])
     key_file = Path(values["NEXBRIDGE_GRANT_KEY_FILE"])
-    executor_socket = Path(values["NEXBRIDGE_EXECUTOR_SOCKET"])
+    executor_socket = values["NEXBRIDGE_EXECUTOR_SOCKET"]
     if not project_root.is_absolute() or ".." in project_root.parts or project_root == Path("/"):
         raise ValueError("Project root must be an explicit absolute non-root path.")
     if (
@@ -165,21 +165,14 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         or ".." in key_file.parts
     ):
         raise ValueError("Grant key must be stored under /etc/nexbridge without traversal.")
-    if (
-        not executor_socket.is_absolute()
-        or not str(executor_socket).startswith("/run/nexbridge/")
-        or ".." in executor_socket.parts
-        or executor_socket == Path("/run/nexbridge")
-    ):
-        raise ValueError("Executor socket must be a file below /run/nexbridge.")
+    if not _BROKER_SOCKET.fullmatch(executor_socket) or executor_socket == values["NEXBRIDGE_BROKER_SOCKET"]:
+        raise ValueError("Executor socket must use a distinct reserved @nexbridge- abstract namespace.")
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
     instance_file = Path(values["NEXBRIDGE_EXECUTOR_INSTANCE_FILE"])
     if instance_file != Path("/run/nexbridge/executor.instance"):
         raise ValueError("Executor instance file must be exactly /run/nexbridge/executor.instance.")
-    if executor_socket == instance_file:
-        raise ValueError("Executor socket and instance file must be different paths.")
 
     raw_projects = values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")
     if not raw_projects or any(not item for item in raw_projects):

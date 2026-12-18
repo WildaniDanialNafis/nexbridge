@@ -176,7 +176,7 @@ class HMACGrantAuthority:
         self._secret = secret
         self._instance_id = executor_instance_id
         self._clock = clock
-        self._consumed: set[str] = set()
+        self._consumed: dict[str, float] = {}
         self._lock = threading.Lock()
 
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
@@ -231,7 +231,8 @@ class HMACGrantAuthority:
         if claims.get("request") != expected_request:
             return False
         with self._lock:
+            self._consumed = {key: expiry for key, expiry in self._consumed.items() if expiry > now}
             if nonce in self._consumed:
                 return False
-            self._consumed.add(nonce)
+            self._consumed[nonce] = expires_at
         return True

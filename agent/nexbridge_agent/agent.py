@@ -1433,7 +1433,11 @@ async def run() -> None:
     broker_projects_raw = os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "").strip()
     broker_projects = {item.strip() for item in broker_projects_raw.split(",") if item.strip()}
     if execution_mode == "production":
-        from .service_runtime import validate_project_access, validate_service_identity
+        from .service_runtime import (
+            require_systemd_unit,
+            validate_project_access,
+            validate_service_identity,
+        )
 
         if not broker_socket_name or broker_uid is None or not broker_projects:
             raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET, NEXBRIDGE_BROKER_UID, and NEXBRIDGE_BROKER_PROJECTS; direct execution fallback is disabled.")
@@ -1454,6 +1458,7 @@ async def run() -> None:
             executor_uid=executor_uid,
             shared_gid=shared_gid,
         )
+        require_systemd_unit("nexbridge-agent.service")
         root = allowed_directory(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip())
         validate_project_access(root, broker_projects, role="agent")
     else:

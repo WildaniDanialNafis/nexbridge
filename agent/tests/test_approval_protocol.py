@@ -70,7 +70,7 @@ class ApprovalRequestTest(unittest.TestCase):
         other = self.root / "other"
         other.mkdir()
         first = command_digest(self.argv, self.project, operation="command_console")
-        second = command_digest(self.argv, other)
+        second = command_digest(self.argv, other, operation="command_console")
         self.assertNotEqual(first, second)
 
     def test_rejects_unknown_operation_and_invalid_request_id(self):
@@ -99,7 +99,7 @@ class ApprovalRequestTest(unittest.TestCase):
     def test_rejects_shell_nul_and_oversized_argv(self):
         for argv in ([], ["echo", "bad\x00arg"], ["x" * 16001], ["echo"] * 257):
             with self.subTest(argv_length=len(argv)), self.assertRaises(ValueError):
-                command_digest(argv, self.project)
+                command_digest(argv, self.project, operation="command_console")
 
 
 class OneTimeGrantRegistryTest(unittest.TestCase):

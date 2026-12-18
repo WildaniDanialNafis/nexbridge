@@ -57,7 +57,6 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
             "NEXBRIDGE_GRANT_KEY_FILE": "/etc/nexbridge/grant.key",
             "NEXBRIDGE_EXECUTOR_INSTANCE_FILE": "/run/nexbridge/executor.instance",
-            "NEXBRIDGE_EXECUTOR_SOCKET": "@nexbridge-executor-broker",
             "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
         }
         config = parse_runtime_values(values)
@@ -79,8 +78,6 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             ("NEXBRIDGE_EXECUTOR_UID", "not-a-number"),
             ("NEXBRIDGE_SHARED_GID", "0"),
             ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
-            ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
-            ("NEXBRIDGE_EXECUTOR_SOCKET", "@nexbridge-agent-broker"),
             ("NEXBRIDGE_EXECUTOR_INSTANCE_FILE", "/tmp/instance-id"),
             ("NEXBRIDGE_BROKER_SOCKET", "/tmp/broker.sock"),
         ):
@@ -147,7 +144,6 @@ class RuntimeConfigFileTests(unittest.TestCase):
             "NEXBRIDGE_ALLOWED_PROJECTS=alpha\n"
             "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\n"
             "NEXBRIDGE_EXECUTOR_INSTANCE_FILE=/run/nexbridge/executor.instance\n"
-            "NEXBRIDGE_EXECUTOR_SOCKET=@nexbridge-executor-broker\n"
             "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\n"
         ).encode()
         with patch(

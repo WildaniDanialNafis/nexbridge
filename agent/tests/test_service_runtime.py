@@ -12,6 +12,7 @@ from nexbridge_agent.service_runtime import (
     parse_env_file_text,
     parse_runtime_values,
     require_controlling_tty,
+    require_systemd_unit,
     validate_project_access,
     validate_protected_file_metadata,
     validate_service_identity,
@@ -245,6 +246,16 @@ class RuntimeBoundaryTests(unittest.TestCase):
             with patch("nexbridge_agent.service_runtime.os.access", return_value=True):
                 with self.assertRaises(PermissionError):
                     validate_project_access(root, {"alpha"}, role="executor")
+
+    def test_production_service_requires_its_exact_systemd_cgroup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cgroup = Path(temporary) / "cgroup"
+            cgroup.write_text("0::/system.slice/nexbridge-agent.service\\n", encoding="utf-8")
+            require_systemd_unit("nexbridge-agent.service", cgroup_file=cgroup)
+            with self.assertRaises(PermissionError):
+                require_systemd_unit("nexbridge-executor.service", cgroup_file=cgroup)
+            with self.assertRaises(ValueError):
+                require_systemd_unit("nexbridge-agent", cgroup_file=cgroup)
 
     def test_broker_requires_controlling_tty(self):
         with patch("nexbridge_agent.service_runtime.os.open", return_value=41), patch(

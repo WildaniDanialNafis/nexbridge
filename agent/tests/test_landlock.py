@@ -139,6 +139,7 @@ class LandlockIntegrationTests(unittest.TestCase):
                 Path("/lib"),
                 Path("/lib64"),
                 Path(sys.prefix),
+                Path(sys.base_prefix),
                 Path(sys.executable).resolve().parent,
                 Path("/etc/ssl/certs"),
             }

@@ -302,6 +302,37 @@ def validate_service_identity(
         raise PermissionError("Broker and Executor must belong to the configured shared credential group.")
 
 
+def _validate_readonly_project_tree(project: Path, access) -> None:
+    def fail_on_walk_error(error: OSError) -> None:
+        raise PermissionError("Broker/Executor cannot inspect every project entry.") from error
+
+    for current, directories, files in os.walk(project, topdown=True, followlinks=False, onerror=fail_on_walk_error):
+        current_path = Path(current)
+        if access(current_path, os.R_OK | os.X_OK) is False or access(current_path, os.W_OK):
+            raise PermissionError("Every project directory must be readable/traversable and read-only.")
+        for name in [*directories, *files]:
+            entry = current_path / name
+            try:
+                info = entry.lstat()
+            except OSError as exc:
+                raise PermissionError("Project tree changed during service permission validation.") from exc
+            if stat.S_ISLNK(info.st_mode):
+                try:
+                    target = entry.resolve(strict=True)
+                    target.relative_to(project)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    raise PermissionError("Project contains a dangling or escaping symlink.") from exc
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                if not access(entry, os.R_OK | os.X_OK) or access(entry, os.W_OK):
+                    raise PermissionError("Every project directory must be readable/traversable and read-only.")
+            elif stat.S_ISREG(info.st_mode):
+                if not access(entry, os.R_OK) or access(entry, os.W_OK):
+                    raise PermissionError("Every project file must be readable and read-only.")
+            else:
+                raise PermissionError("Project tree contains an unsupported special file.")
+
+
 def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -> Path:
     if role not in {"agent", "broker", "executor"}:
         raise ValueError("Unknown NexBridge project access role.")
@@ -342,6 +373,8 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
         manifest_writable = access(manifest, os.W_OK)
         if writable or manifest_writable:
             raise PermissionError("Project source trees must be read-only for Agent, Broker, and Executor identities.")
+        if role in {"broker", "executor"}:
+            _validate_readonly_project_tree(project, access)
     return resolved_root
 
 

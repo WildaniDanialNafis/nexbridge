@@ -97,12 +97,12 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             manifest = project / "package.json"
             manifest.write_text("{}")
             with self.assertRaises(PermissionError):
-                validate_agent_project_root(root, {"alpha"})
-            manifest.chmod(0o444)
-            project.chmod(0o111)
-            root.chmod(0o555)
+                validate_agent_project_root(root, {"alpha"}, expected_owner_uid=os.getuid(), expected_gid=os.getgid())
+            manifest.chmod(0o440)
+            project.chmod(0o510)
+            root.chmod(0o550)
             try:
-                self.assertEqual(validate_agent_project_root(root, {"alpha"}), root.resolve())
+                self.assertEqual(validate_agent_project_root(root, {"alpha"}, expected_owner_uid=os.getuid(), expected_gid=os.getgid()), root.resolve())
             finally:
                 root.chmod(0o755)
                 project.chmod(0o755)

@@ -280,7 +280,12 @@ def apply_landlock(
             require_directory=True,
         )
         rules_added += 1
-        traversal_parents: set[Path] = set()
+        traversal_parents: set[Path] = {
+            parent
+            for target in (snapshot, workspace)
+            for parent in target.parents
+            if parent != Path("/")
+        }
         for path, _is_directory in minimal_runtime:
             traversal_parents.update(parent for parent in path.parents if parent != Path("/"))
         for parent in sorted(traversal_parents, key=lambda item: (len(item.parts), str(item))):

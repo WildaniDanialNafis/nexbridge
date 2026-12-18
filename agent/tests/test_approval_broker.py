@@ -31,7 +31,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prompt_args["project"], "sample-app")
         self.assertEqual(prompt_args["operation"], "package_script")
         self.assertIn("/usr/bin/npm run build", prompt_args["command"])
-        self.assertIn("package.json script (build):\\nnext build", prompt_args["command"])
+        self.assertIn("package.json script (build):\nnext build", prompt_args["command"])
         self.assertIn("package.json SHA-256: ", prompt_args["command"])
         self.assertIn("approval fingerprint: ", prompt_args["command"])
         self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")

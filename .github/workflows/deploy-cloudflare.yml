@@ -1,0 +1,145 @@
+name: Deploy NexBridge to Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Worker to deploy
+        required: true
+        type: choice
+        options:
+          - relay
+          - dashboard
+          - both
+      confirm_production:
+        description: I understand this deploys to the production Cloudflare account
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  confirm:
+    name: Confirm production deployment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require explicit confirmation
+        env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+        run: |
+          if [ "$CONFIRM_PRODUCTION" != "true" ]; then
+            echo "::error::Production deployment requires confirm_production=true."
+            exit 1
+          fi
+
+  deploy-relay:
+    name: Deploy WebSocket relay
+    needs: confirm
+    if: inputs.target == 'relay' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy relay and configure Worker secrets
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config worker/wrangler.toml
+          secrets: |
+            AGENT_TOKEN
+            DASHBOARD_TOKEN
+        env:
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+
+  dashboard-access-gate:
+    name: Verify dashboard access protection is ready
+    needs: confirm
+    if: inputs.target == 'dashboard' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Require custom-domain Cloudflare Access readiness
+        env:
+          ACCESS_READY: ${{ vars.NEXBRIDGE_DASHBOARD_ACCESS_READY }}
+          DASHBOARD_DOMAIN: ${{ vars.NEXBRIDGE_DASHBOARD_DOMAIN }}
+        run: |
+          if [ "$ACCESS_READY" != "true" ]; then
+            echo "::error::Dashboard deployment is blocked. Configure Cloudflare Access on the dashboard custom domain, test it, then set NEXBRIDGE_DASHBOARD_ACCESS_READY=true in the production Environment."
+            exit 1
+          fi
+          if [ -z "$DASHBOARD_DOMAIN" ]; then
+            echo "::error::Set NEXBRIDGE_DASHBOARD_DOMAIN to the Access-protected custom hostname."
+            exit 1
+          fi
+
+  deploy-dashboard:
+    name: Build and deploy protected dashboard
+    needs:
+      - confirm
+      - dashboard-access-gate
+    if: inputs.target == 'dashboard' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate dashboard build configuration
+        env:
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          DASHBOARD_DOMAIN: ${{ vars.NEXBRIDGE_DASHBOARD_DOMAIN }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$NEXT_PUBLIC_BRIDGE_DEVICE_ID"
+          test -n "$NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN"
+          case "$NEXT_PUBLIC_BRIDGE_WS_URL" in
+            wss://*) ;;
+            *) echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must use wss://"; exit 1 ;;
+          esac
+          case "$DASHBOARD_DOMAIN" in
+            https://*|http://*) echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN must be a hostname, not a URL."; exit 1 ;;
+            "") echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN is required."; exit 1 ;;
+          esac
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Build and deploy OpenNext dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: npm run cf:web:deploy

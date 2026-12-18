@@ -11,6 +11,7 @@ on:
       - security/agent-isolation-architecture
       - security/approval-grant-protocol
       - security/owner-broker-ipc-core
+      - security/isolated-executor-integration
   push:
     branches:
       - main

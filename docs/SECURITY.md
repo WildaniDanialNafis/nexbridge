@@ -4,7 +4,7 @@
 
 Production package-script lifecycle uses Broker `start/read/list/stop`; restart is two separately approved mutations. Plain terminal commands and pasted Bash use bounded Broker one-shot operations. Git status/read views use owner-approved read-only command requests; Git mutations use strict operation-to-argv validation. The Agent never receives the signed grant. Production startup requires an explicit Broker socket, Broker UID, and configured project discovery list.
 
-This is still a partial deployment foundation. Broker/Executor service entrypoints and credential provisioning, distinct non-login Linux UIDs, immutable Executor-owned snapshots, adversarial multi-UID Ubuntu tests, and independent security review are still missing. One-shot terminal/Bash output is bounded and returned after completion; package scripts use the managed process API. The RPC code is not yet a deployed service installation. **Production remains NO-GO.**
+This is still a partial deployment foundation. Broker/Executor service entrypoints and credential provisioning, distinct non-login Linux UIDs, immutable Executor-owned snapshots, adversarial multi-UID Ubuntu tests, and independent security review are still missing. One-shot terminal/Bash output is bounded and returned after completion; package scripts use the managed process API. Executor one-shot commands disable Git hooks and credential helpers, but remote credential provisioning and binding the resolved Git remote/config to owner approval remain incomplete. The RPC code is not yet a deployed service installation. **Production remains NO-GO.**
 
 
 ## Current controls

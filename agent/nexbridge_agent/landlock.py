@@ -236,7 +236,10 @@ def _canonical_path(path: Path, *, allow_symlinks: bool, require_directory: bool
     if not allow_symlinks and resolved != candidate:
         raise PermissionError("Snapshot and workspace paths must not contain symlink components.")
     if require_directory:
-        descriptor = _open_directory_chain(resolved)
+        try:
+            descriptor = _open_directory_chain(resolved)
+        except NotADirectoryError as exc:
+            raise PermissionError("Runtime allowlist entries must be directories.") from exc
     else:
         descriptor = os.open(resolved, _PATH | _CLOEXEC | _NOFOLLOW)
     try:

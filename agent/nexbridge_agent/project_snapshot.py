@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import stat
-import tempfile
 import threading
 import secrets
 from dataclasses import dataclass

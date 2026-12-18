@@ -22,7 +22,7 @@ def unix_socket_address(name: str | Path) -> str:
     """Resolve only the two protected production paths or test abstract names."""
     value = str(name)
     if _ABSTRACT_SOCKET.fullmatch(value):
-        return "\\0" + value[1:]
+        return "\0" + value[1:]
     if value not in _FILESYSTEM_SOCKETS:
         raise ValueError("NexBridge IPC socket path is not an approved protected endpoint.")
     path = Path(value)

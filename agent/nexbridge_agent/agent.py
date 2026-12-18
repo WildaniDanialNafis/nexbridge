@@ -886,7 +886,6 @@ class ProcessManager:
         )
 
     async def git_status(self, project: str, request_id: str | None = None) -> None:
-        self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             await self.send({"type": "git_status", "request_id": request_id, "project": project, "is_git": False, "message": "Folder ini belum memiliki repository Git lokal."})
@@ -894,29 +893,51 @@ class ProcessManager:
         git = shutil.which("git")
         if not git:
             raise ValueError("Git belum terpasang di laptop.")
-        env = os.environ.copy()
-        env["GIT_TERMINAL_PROMPT"] = "0"
-        async def capture(*args: str) -> tuple[int, str]:
-            launch_argv = self._sandbox_argv(path, [git, *args])
-            proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
-            raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
-            return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
+        if self.execution_mode == "production":
+            result = await self._request_remote_execution(
+                project=project,
+                operation="command_console",
+                argv=[git, "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-b"],
+                request_id=request_id,
+            )
+            if result["exit_code"] != 0:
+                raise ValueError(str(result.get("output") or "Gagal membaca git status.")[-2000:])
+            status = result.get("output", "")
+            remotes_raw = ""
+            recent = ""
+        else:
+            self._assert_direct_execution_allowed()
+            env = os.environ.copy()
+            env["GIT_TERMINAL_PROMPT"] = "0"
 
-        code, top = await capture("rev-parse", "--show-toplevel")
-        if code != 0 or Path(top.strip()).resolve() != path:
-            raise ValueError("Repository Git harus berada tepat di root proyek terpilih.")
-        code, status = await capture("status", "--porcelain=v1", "-b")
-        if code != 0:
-            raise ValueError(status.strip() or "Gagal membaca git status.")
+            async def capture(*args: str) -> tuple[int, str]:
+                launch_argv = self._sandbox_argv(path, [git, *args])
+                proc = await asyncio.create_subprocess_exec(
+                    *launch_argv, cwd=str(path), env=env,
+                    stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+                )
+                raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+                return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
+
+            code, top = await capture("rev-parse", "--show-toplevel")
+            if code != 0 or Path(top.strip()).resolve() != path:
+                raise ValueError("Repository Git harus berada tepat di root proyek terpilih.")
+            code, status = await capture("status", "--porcelain=v1", "-b")
+            if code != 0:
+                raise ValueError(status.strip() or "Gagal membaca git status.")
+            _, remotes_raw = await capture("remote", "-v")
+            _, recent = await capture("log", "-5", "--oneline", "--decorate")
+
         lines = status.splitlines()
         header = lines[0] if lines else "## (unknown)"
         branch = header[3:].split("...", 1)[0].split(" [", 1)[0] if header.startswith("## ") else "(unknown)"
         upstream = header.split("...", 1)[1].split(" [", 1)[0] if "..." in header else None
         ahead = behind = 0
-        match = re.search(r"\[([^]]+)\]", header)
+        match = re.search(r"\\[([^]]+)\\]", header)
         if match:
-            ahead_match = re.search(r"ahead (\d+)", match.group(1))
-            behind_match = re.search(r"behind (\d+)", match.group(1))
+            ahead_match = re.search(r"ahead (\\d+)", match.group(1))
+            behind_match = re.search(r"behind (\\d+)", match.group(1))
             ahead = int(ahead_match.group(1)) if ahead_match else 0
             behind = int(behind_match.group(1)) if behind_match else 0
         staged, modified, untracked = [], [], []
@@ -927,9 +948,10 @@ class ProcessManager:
             if code_pair == "??":
                 untracked.append(filename)
             else:
-                if code_pair[0] != " ": staged.append(filename)
-                if code_pair[1] != " ": modified.append(filename)
-        _, remotes_raw = await capture("remote", "-v")
+                if code_pair[0] != " ":
+                    staged.append(filename)
+                if code_pair[1] != " ":
+                    modified.append(filename)
         remotes = []
         seen = set()
         for line in remotes_raw.splitlines():
@@ -937,7 +959,6 @@ class ProcessManager:
             if len(bits) >= 3 and bits[0] not in seen:
                 seen.add(bits[0])
                 remotes.append({"name": bits[0], "url": _sanitize_remote(bits[1]), "kind": bits[2].strip("()")})
-        _, recent = await capture("log", "-5", "--oneline", "--decorate")
         await self.send({
             "type": "git_status", "request_id": request_id, "project": project,
             "is_git": True, "branch": branch[:120], "upstream": upstream[:180] if upstream else None,

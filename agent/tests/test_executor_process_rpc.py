@@ -10,6 +10,7 @@ from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthorit
 from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 from nexbridge_agent.executor_service import ExecutorRequestHandler
+from nexbridge_agent.project_snapshot import ProjectSnapshotStore
 from nexbridge_agent.unix_ipc import send_json
 
 
@@ -22,7 +23,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         (self.project / "package.json").write_text(
             json.dumps({"scripts": {"dev": "node server.js", "build": "node build.js"}})
         )
-        self.bin = self.root / "bin"
+        self.bin = self.project / "bin"
         self.bin.mkdir()
         fake_npm = self.bin / "npm"
         fake_npm.write_text(
@@ -35,12 +36,17 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         fake_npm.chmod(0o755)
         self.argv = [str(fake_npm), "run", "dev"]
         self.authority = HMACGrantAuthority(b"r" * 32, "process-rpc-test-instance")
+        self.store = ProjectSnapshotStore(
+            snapshot_root=self.root / "snapshots",
+            workspace_root=self.root / "workspaces",
+        )
         self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
             process_table=self.table,
+            snapshot_store=self.store,
         )
         self.handler = ExecutorRequestHandler(
             granted_root=self.root,
@@ -84,6 +90,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "operation": "package_script",
                 "argv": command,
                 "cwd": str(self.project),
+                "project_snapshot_sha256": approval.project_snapshot_sha256,
             },
             "grant": signed.token,
         })
@@ -106,6 +113,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "operation": "package_script",
                     "argv": [*self.argv[:2], "build"],
                     "cwd": str(self.project),
+                    "project_snapshot_sha256": approval.project_snapshot_sha256,
                 },
                 "grant": grant.token,
             })
@@ -122,6 +130,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "operation": "package_script",
                 "argv": self.argv,
                 "cwd": str(self.project),
+                "project_snapshot_sha256": approval.project_snapshot_sha256,
             },
             "grant": grant.token,
         }
@@ -195,6 +204,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "operation": "package_script",
                     "argv": ["/usr/bin/python3", "-c", "print('not a package script')"],
                     "cwd": str(self.project),
+                    "project_snapshot_sha256": approval.project_snapshot_sha256,
                 },
                 "grant": grant.token,
             })
@@ -263,6 +273,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "process_id": process_id,
                 "argv": argv,
                 "cwd": str(self.project),
+                "project_snapshot_sha256": None,
             },
             "grant": grant.token,
         })

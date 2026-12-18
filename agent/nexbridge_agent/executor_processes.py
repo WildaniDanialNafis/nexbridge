@@ -9,7 +9,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _MAX_ACTIVE = 8
 _MAX_HISTORY = 40
@@ -25,6 +25,10 @@ class _ProcessRecord:
     script: str
     package_manager: str
     process: subprocess.Popen[bytes]
+    workspace_id: str
+    workspace_path: str
+    snapshot_sha256: str
+    cleanup_workspace: Callable[[str], None] | None
     started_at: float
     deadline: float
     output: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
@@ -44,20 +48,49 @@ class ExecutorProcessTable:
     sequence-numbered ring buffer; clients cannot request arbitrary file paths.
     """
 
-    def __init__(self, *, max_active: int = _MAX_ACTIVE, max_runtime_seconds: int = _MAX_RUNTIME_SECONDS):
+    def __init__(
+        self,
+        *,
+        max_active: int = _MAX_ACTIVE,
+        max_runtime_seconds: int = _MAX_RUNTIME_SECONDS,
+        cleanup_workspace: Callable[[str], None] | None = None,
+    ):
         if type(max_active) is not int or not 1 <= max_active <= _MAX_ACTIVE:
             raise ValueError("Batas proses aktif tidak valid.")
         if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= _MAX_RUNTIME_SECONDS:
             raise ValueError("Batas runtime proses tidak valid.")
         self.max_active = max_active
         self.max_runtime_seconds = max_runtime_seconds
+        self.cleanup_workspace = cleanup_workspace
         self._records: dict[str, _ProcessRecord] = {}
         self._lock = threading.RLock()
 
-    def start(self, *, project: Path, argv: list[str], environment: dict[str, str], script: str = "", package_manager: str = "") -> dict[str, Any]:
+    def start(
+        self,
+        *,
+        project: Path,
+        workspace_id: str,
+        workspace: Path,
+        snapshot_sha256: str,
+        argv: list[str],
+        environment: dict[str, str],
+        script: str = "",
+        package_manager: str = "",
+    ) -> dict[str, Any]:
         project = Path(project).resolve(strict=True)
-        if not project.is_dir() or not isinstance(argv, list) or not argv:
-            raise ValueError("Proyek atau argumen proses tidak valid.")
+        workspace = Path(workspace).resolve(strict=True)
+        if (
+            not project.is_dir()
+            or not workspace.is_dir()
+            or not isinstance(workspace_id, str)
+            or not workspace_id.startswith("ws_")
+            or not isinstance(snapshot_sha256, str)
+            or len(snapshot_sha256) != 64
+            or not isinstance(argv, list)
+            or len(argv) < 4
+            or argv[1:3] != ["-m", "nexbridge_agent.sandbox_launcher"]
+        ):
+            raise ValueError("Executor process must start through the isolated Landlock launcher.")
         if any(not isinstance(part, str) or not part or "\x00" in part for part in argv):
             raise ValueError("Argumen proses tidak valid.")
         with self._lock:
@@ -83,6 +116,10 @@ class ExecutorProcessTable:
                 script=script,
                 package_manager=package_manager,
                 process=process,
+                workspace_id=workspace_id,
+                workspace_path=str(workspace),
+                snapshot_sha256=snapshot_sha256,
+                cleanup_workspace=self.cleanup_workspace,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
             )
@@ -136,6 +173,8 @@ class ExecutorProcessTable:
         with record.lock:
             record.exit_code = exit_code
             record.status = "stopped" if record.stop_requested else ("completed" if exit_code == 0 else "failed")
+        if record.cleanup_workspace is not None:
+            record.cleanup_workspace(record.workspace_id)
 
     @staticmethod
     def _terminate_group(record: _ProcessRecord, sig: int) -> None:
@@ -219,6 +258,8 @@ class ExecutorProcessTable:
             "started_at_monotonic": record.started_at,
             "status": record.status,
             "exit_code": record.exit_code,
+            "workspace_id": record.workspace_id,
+            "snapshot_sha256": record.snapshot_sha256,
         }
 
     def shutdown(self) -> None:
@@ -232,3 +273,7 @@ class ExecutorProcessTable:
             except subprocess.TimeoutExpired:
                 self._terminate_group(record, signal.SIGKILL)
                 record.process.wait()
+            if record.reader is not None:
+                record.reader.join(timeout=5)
+            if record.cleanup_workspace is not None:
+                record.cleanup_workspace(record.workspace_id)

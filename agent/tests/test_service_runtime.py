@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from nexbridge_agent.service_runtime import (
+    parse_env_file_text,
+    parse_runtime_values,
+    require_controlling_tty,
+    validate_project_access,
+    validate_protected_file_metadata,
+    validate_service_identity,
+)
+
+
+class RuntimeConfigParsingTests(unittest.TestCase):
+    def test_env_parser_accepts_plain_values_and_comments(self):
+        self.assertEqual(
+            parse_env_file_text(
+                "# runtime\nNEXBRIDGE_AGENT_UID=1101\nNEXBRIDGE_PROJECT_ROOT=/srv/nexbridge/projects\n",
+                allowed_keys={"NEXBRIDGE_AGENT_UID", "NEXBRIDGE_PROJECT_ROOT"},
+            ),
+            {
+                "NEXBRIDGE_AGENT_UID": "1101",
+                "NEXBRIDGE_PROJECT_ROOT": "/srv/nexbridge/projects",
+            },
+        )
+
+    def test_env_parser_rejects_duplicate_unknown_and_shell_syntax(self):
+        invalid = (
+            "NEXBRIDGE_AGENT_UID=1101\nNEXBRIDGE_AGENT_UID=1102\n",
+            "UNEXPECTED=value\n",
+            "NEXBRIDGE_AGENT_UID=$(id)\n",
+            "NEXBRIDGE_AGENT_UID='1101'\n",
+            "export NEXBRIDGE_AGENT_UID=1101\n",
+        )
+        for content in invalid:
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                parse_env_file_text(content, allowed_keys={"NEXBRIDGE_AGENT_UID"})
+
+    def test_runtime_values_require_explicit_distinct_non_root_uids(self):
+        values = {
+            "NEXBRIDGE_AGENT_UID": "1101",
+            "NEXBRIDGE_BROKER_UID": "1102",
+            "NEXBRIDGE_EXECUTOR_UID": "1103",
+            "NEXBRIDGE_SHARED_GID": "1200",
+            "NEXBRIDGE_PROJECT_ROOT": "/srv/nexbridge/projects",
+            "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
+            "NEXBRIDGE_GRANT_KEY_FILE": "/etc/nexbridge/grant.key",
+            "NEXBRIDGE_EXECUTOR_INSTANCE_ID": "0123456789abcdef0123456789abcdef",
+            "NEXBRIDGE_EXECUTOR_SOCKET": "/run/nexbridge/executor.sock",
+            "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
+        }
+        config = parse_runtime_values(values)
+        self.assertEqual(config.agent_uid, 1101)
+        self.assertEqual(config.broker_uid, 1102)
+        self.assertEqual(config.executor_uid, 1103)
+        self.assertEqual(config.shared_gid, 1200)
+        self.assertEqual(config.allowed_projects, frozenset({"alpha", "beta"}))
+
+        for field, bad in (
+            ("NEXBRIDGE_AGENT_UID", "0"),
+            ("NEXBRIDGE_BROKER_UID", "1101"),
+            ("NEXBRIDGE_EXECUTOR_UID", "not-a-number"),
+            ("NEXBRIDGE_SHARED_GID", "0"),
+            ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
+            ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
+            ("NEXBRIDGE_BROKER_SOCKET", "/tmp/broker.sock"),
+        ):
+            changed = dict(values)
+            changed[field] = bad
+            with self.subTest(field=field, bad=bad), self.assertRaises(ValueError):
+                parse_runtime_values(changed)
+
+
+class RuntimeBoundaryTests(unittest.TestCase):
+    def test_service_identity_requires_expected_non_root_uid_and_shared_group(self):
+        validate_service_identity(
+            role="broker",
+            current_uid=1102,
+            current_groups={1102, 1200},
+            agent_uid=1101,
+            broker_uid=1102,
+            executor_uid=1103,
+            shared_gid=1200,
+        )
+        validate_service_identity(
+            role="agent",
+            current_uid=1101,
+            current_groups={1101},
+            agent_uid=1101,
+            broker_uid=1102,
+            executor_uid=1103,
+            shared_gid=1200,
+        )
+        with self.assertRaises(PermissionError):
+            validate_service_identity(
+                role="agent",
+                current_uid=0,
+                current_groups={0, 1200},
+                agent_uid=1101,
+                broker_uid=1102,
+                executor_uid=1103,
+                shared_gid=1200,
+            )
+        with self.assertRaises(PermissionError):
+            validate_service_identity(
+                role="agent",
+                current_uid=1101,
+                current_groups={1101, 1200},
+                agent_uid=1101,
+                broker_uid=1102,
+                executor_uid=1103,
+                shared_gid=1200,
+            )
+        with self.assertRaises(PermissionError):
+            validate_service_identity(
+                role="executor",
+                current_uid=1102,
+                current_groups={1102, 1200},
+                agent_uid=1101,
+                broker_uid=1102,
+                executor_uid=1103,
+                shared_gid=1200,
+            )
+
+    def test_protected_file_metadata_requires_root_shared_group_regular_single_link_0640(self):
+        valid = SimpleNamespace(
+            st_mode=stat.S_IFREG | 0o640,
+            st_uid=0,
+            st_gid=1200,
+            st_nlink=1,
+            st_size=64,
+        )
+        validate_protected_file_metadata(valid, expected_gid=1200)
+        for changes in (
+            {"st_mode": stat.S_IFLNK | 0o640},
+            {"st_uid": 1102},
+            {"st_gid": 1201},
+            {"st_nlink": 2},
+            {"st_mode": stat.S_IFREG | 0o644},
+            {"st_mode": stat.S_IFREG | 0o660},
+            {"st_size": 0},
+            {"st_size": 20000},
+        ):
+            bad = SimpleNamespace(**{**valid.__dict__, **changes})
+            with self.subTest(changes=changes), self.assertRaises(PermissionError):
+                validate_protected_file_metadata(bad, expected_gid=1200)
+
+    def test_project_grants_are_immediate_regular_projects_and_access_is_role_specific(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "projects"
+            root.mkdir()
+            project = root / "alpha"
+            project.mkdir()
+            (project / "package.json").write_text('{"scripts":{"build":"echo ok"}}', encoding="utf-8")
+            with patch("nexbridge_agent.service_runtime.os.access", return_value=True) as access:
+                validate_project_access(root, {"alpha"}, role="executor")
+                self.assertTrue(access.called)
+            with patch("nexbridge_agent.service_runtime.os.access", return_value=False):
+                with self.assertRaises(PermissionError):
+                    validate_project_access(root, {"alpha"}, role="executor")
+            with patch("nexbridge_agent.service_runtime.os.access", side_effect=lambda p, m, **kw: m != os.W_OK):
+                validate_project_access(root, {"alpha"}, role="agent")
+            (root / "outside").mkdir()
+            with patch("nexbridge_agent.service_runtime.os.access", return_value=True):
+                with self.assertRaises(ValueError):
+                    validate_project_access(root, {"outside"}, role="broker")
+            (project / "package.json").unlink()
+            (project / "package.json").symlink_to(project / "missing.json")
+            with patch("nexbridge_agent.service_runtime.os.access", return_value=True):
+                with self.assertRaises(PermissionError):
+                    validate_project_access(root, {"alpha"}, role="executor")
+
+    def test_broker_requires_controlling_tty(self):
+        with patch("nexbridge_agent.service_runtime.os.open", return_value=41), patch(
+            "nexbridge_agent.service_runtime.os.isatty", return_value=True
+        ), patch("nexbridge_agent.service_runtime.os.close"):
+            require_controlling_tty()
+        with patch("nexbridge_agent.service_runtime.os.open", side_effect=OSError("no tty")):
+            with self.assertRaises(RuntimeError):
+                require_controlling_tty()
+
+
+if __name__ == "__main__":
+    unittest.main()

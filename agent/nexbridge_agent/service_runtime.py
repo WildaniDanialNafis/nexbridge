@@ -304,7 +304,7 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
 
 
 def require_systemd_unit(unit_name: str, *, cgroup_file: Path = Path("/proc/self/cgroup")) -> None:
-    if not isinstance(unit_name, str) or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,128}\\.service", unit_name):
+    if not isinstance(unit_name, str) or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,128}\.service", unit_name):
         raise ValueError("Expected systemd service unit name is invalid.")
     try:
         lines = Path(cgroup_file).read_text(encoding="utf-8").splitlines()

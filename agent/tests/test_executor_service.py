@@ -47,10 +47,16 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             executor_instance_id="executor-production-test",
             public_key=private_key.public_key(),
         )
+        snapshot_store = self.root / "snapshots"
+        workspace_store = self.root / "workspaces"
+        snapshot_store.mkdir(mode=0o700)
+        workspace_store.mkdir(mode=0o700)
         controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
             authority=authority,
+            snapshot_store=snapshot_store,
+            workspace_store=workspace_store,
         )
         handler = ExecutorRequestHandler(
             granted_root=self.root,

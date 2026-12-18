@@ -162,7 +162,7 @@ def _copy_tree(source: Path, destination: Path | None, *, workspace: bool) -> st
         if destination is not None:
             os.fchmod(destination_fd, source_root_mode | (0o200 if workspace else 0))
             os.fsync(destination_fd)
-        _verify_symlinks(destination, symlinks) if destination is not None else None
+        _verify_symlinks(destination if destination is not None else source, symlinks)
         return digest.hexdigest()
     except Exception:
         if destination is not None:
@@ -305,7 +305,7 @@ def _walk(
             digest.update(target_bytes)
             if copy:
                 os.symlink(target, name, dir_fd=destination_fd)
-                symlinks.append(os.fsdecode(relative))
+            symlinks.append(os.fsdecode(relative))
         else:
             raise SnapshotError("Project tree contains a socket, FIFO, device, or unsupported special file.")
 

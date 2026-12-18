@@ -87,16 +87,16 @@ class RuntimeConfigParsingTests(unittest.TestCase):
 class RuntimeConfigFileTests(unittest.TestCase):
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (
-            "NEXBRIDGE_AGENT_UID=1101\\n"
-            "NEXBRIDGE_BROKER_UID=1102\\n"
-            "NEXBRIDGE_EXECUTOR_UID=1103\\n"
-            "NEXBRIDGE_SHARED_GID=1200\\n"
-            "NEXBRIDGE_PROJECT_ROOT=/var/lib/nexbridge/projects\\n"
-            "NEXBRIDGE_ALLOWED_PROJECTS=alpha\\n"
-            "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\\n"
-            "NEXBRIDGE_EXECUTOR_INSTANCE_ID=0123456789abcdef0123456789abcdef\\n"
-            "NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge/executor.sock\\n"
-            "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\\n"
+            "NEXBRIDGE_AGENT_UID=1101\n"
+            "NEXBRIDGE_BROKER_UID=1102\n"
+            "NEXBRIDGE_EXECUTOR_UID=1103\n"
+            "NEXBRIDGE_SHARED_GID=1200\n"
+            "NEXBRIDGE_PROJECT_ROOT=/var/lib/nexbridge/projects\n"
+            "NEXBRIDGE_ALLOWED_PROJECTS=alpha\n"
+            "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\n"
+            "NEXBRIDGE_EXECUTOR_INSTANCE_ID=0123456789abcdef0123456789abcdef\n"
+            "NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge/executor.sock\n"
+            "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\n"
         ).encode()
         with patch(
             "nexbridge_agent.service_runtime._read_open_file",

@@ -81,7 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Require custom-domain Cloudflare Access readiness
+      - name: Require hostname-based Cloudflare Access readiness
         env:
           ACCESS_READY: ${{ vars.NEXBRIDGE_DASHBOARD_ACCESS_READY }}
           DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_DASHBOARD_HOSTNAME }}
@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           if [ -z "$DASHBOARD_HOSTNAME" ]; then
-            echo "::error::Set NEXBRIDGE_DASHBOARD_HOSTNAME to the Access-protected custom hostname."
+            echo "::error::Set NEXBRIDGE_DASHBOARD_HOSTNAME to the Access-protected workers.dev or custom hostname."
             exit 1
           fi
 

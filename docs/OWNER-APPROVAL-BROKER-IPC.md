@@ -1,29 +1,33 @@
 # Owner Approval Broker and Executor IPC
 
-Status: the Agent now routes package-script lifecycle operations through the owner Broker and Executor when running in production mode. This is a partial migration, not an enabled or production-ready isolation deployment.
+Status: the Agent now routes its production execution paths through the owner Broker and Executor. Package-script processes use lifecycle RPC; bounded terminal/Bash/Git commands use one-shot RPC. This is a partial migration, not an enabled or production-ready isolation deployment.
 
 ## Implemented components
 
-- `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Grants are one-use.
+- `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Git operation labels are additionally bound to strict Git argv shapes. Grants are one-use.
 - `unix_ipc.py`: bounded length-prefixed JSON, duplicate-key/non-finite rejection, and Linux `SO_PEERCRED`.
-- `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner for mutating operations, and forwards signed grants directly to the Executor. The Agent receives results only. Lifecycle RPC actions are `start`, `read`, `list`, and `stop`.
+- `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner, and forwards signed grants directly to the Executor. The Agent receives results only. One-shot operations and lifecycle RPC actions are separate APIs.
 - `approval_broker.py`: package-script approval displays JSON-escaped argv and script body, package manifest SHA-256, and approval fingerprint to the owner prompt; terminal control sequences cannot be injected through command text.
-- `executor_service.py`: broker-UID-only execution endpoint. Legacy one-shot execution remains restricted to explicitly enumerated terminal/Bash/Git operations. Process lifecycle RPC dispatch fails closed unless an executor-local process controller is explicitly configured.
-- `executor_process_control.py` and `executor_processes.py`: Executor-local process lifecycle, project-bound read/list/stop, bounded output/history/runtime, one-use grant consumption, and process-group cleanup.
-- `agent.py`: production package-script start uses Broker `start`; process listing uses Broker `list`; output/status polling uses Broker `read`; stop uses separately approved Broker `stop`; restart is two distinct owner-approved operations (stop then start). The Agent-facing client has no grant-token parameter or return value. The Agent requires `NEXBRIDGE_BROKER_SOCKET`, `NEXBRIDGE_BROKER_UID`, and `NEXBRIDGE_BROKER_PROJECTS` in production mode.
+- `executor_service.py`: broker-UID-only execution endpoint. One-shot operations have a bounded runtime and output. Process lifecycle RPC dispatch fails closed unless an executor-local process controller is explicitly configured.
+- `executor_process_control.py` and `executor_processes.py`: Executor-local package-script process lifecycle, project-bound read/list/stop, bounded output/history/runtime, one-use grant consumption, and process-group cleanup. The Executor retains package-script identity so an Agent reconnect can still offer restart.
+- `agent.py`: production package-script start/list/read/stop/restart uses lifecycle RPC. Plain terminal commands use one-shot `command_console`; pasted Bash uses one-shot `bash_script`; Git status and read-only Git views use owner-approved `command_console`; Git mutations use their matching strictly validated `git_*` operation. The Agent-facing client has no grant-token parameter or return value. The Agent requires `NEXBRIDGE_BROKER_SOCKET`, `NEXBRIDGE_BROKER_UID`, and `NEXBRIDGE_BROKER_PROJECTS` in production mode.
 
-## Scope of this migration
+## Execution semantics and limitations
 
-Only package-script process lifecycle is migrated in this milestone. Production execution of terminal commands, pasted Bash scripts, and Git status/actions remains fail-closed and is not silently redirected to the old Agent subprocess path. Folder/project discovery remains local filesystem metadata access. The configured Agent project list is a client-side discovery filter; the Broker and Executor allowlists remain authoritative.
+- Package scripts launched through the Script Manager, and simple `<manager> run <script>` terminal commands, use managed Executor processes with output polling, stop, and separately approved restart.
+- Other terminal commands and pasted Bash blocks are one-shot Executor operations. They have a maximum 120-second execution window and 48 KiB retained output; output is delivered after the operation completes, not streamed live. Restart re-executes the saved command/script with a fresh owner approval. A completed one-shot cannot be stopped.
+- Git status in production is an owner-approved one-shot `git status --porcelain=v1 -b`. The current production response reports branch/upstream/ahead/behind and changed-file categories; remote URL and recent-commit enrichment is not yet included. Git mutations use strict operation-to-argv validation. Git action results do not silently trigger a second owner prompt for an automatic status refresh.
+- The Agent's configured project list is only a client-side discovery filter; Broker and Executor allowlists remain authoritative.
+- Missing Broker configuration, Broker outage, invalid response, or rejected RPC fails closed. There is no Agent-side subprocess fallback in production mode.
 
 ## Remaining blockers — production NO-GO
 
-1. **Other Agent execution paths are not migrated.** Terminal, Bash, and Git operations still need strict Broker/Executor routing with suitable one-shot or managed-process semantics. No production path may fall back to Agent-side subprocess execution.
-2. **Runtime service wiring is incomplete.** Hardened Broker and Executor service entry points still need explicit UIDs, socket paths, project allowlists, and credentials. The current RPC classes are not a deployed service installation.
-3. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager later reopens project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
-4. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
-5. **Filesystem race hardening remains.** A race-safe snapshot handoff and explicit parent ownership/permissions still need implementation.
-6. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
-7. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.
+1. **Runtime service wiring is incomplete.** Hardened Broker and Executor service entry points still need explicit UIDs, socket paths, project allowlists, and credentials. The current RPC classes are not a deployed service installation.
+2. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager and one-shot commands later reopen project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
+3. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
+4. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.
+5. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
+6. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.
+7. **Read-only Git metadata is reduced in production.** Remote URL and recent-commit enrichment needs a narrowly scoped read-only Executor API before it can be restored without prompting for each additional query.
 
 Do not enable isolated mode, install services, change host permissions, merge, or deploy until the remaining integration and host acceptance criteria pass. CI success is not production security proof. Production remains **NO-GO**.

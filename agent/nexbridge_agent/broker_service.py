@@ -189,6 +189,7 @@ class OwnerBrokerServer:
                 "operation": request.operation,
                 "argv": payload["argv"],
                 "cwd": request.project_path,
+                "project_snapshot_sha256": request.project_snapshot_sha256,
             }
             return await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),
@@ -240,6 +241,7 @@ class OwnerBrokerServer:
                 "process_id": process_id,
                 "argv": argv,
                 "cwd": request.project_path,
+                "project_snapshot_sha256": request.project_snapshot_sha256,
             }
             return await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),

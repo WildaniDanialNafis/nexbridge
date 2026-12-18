@@ -199,7 +199,9 @@ class ExecutorRequestHandler:
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
         if request.operation in {"git_fetch", "git_pull", "git_push"}:
-            raise PermissionError("Remote Git is disabled in the isolated Executor until destination-bound egress and credentials are implemented.")
+            raise PermissionError("Remote Git is disabled until destination-bound egress and credentials are implemented.")
+        if request.operation in {"git_stage", "git_commit", "git_checkout"}:
+            raise PermissionError("Git mutations are disabled until an explicit owner-approved workspace export exists.")
         project = Path(request.project_path)
         argv = request_payload["argv"]
         prepared = self.snapshot_store.prepare(

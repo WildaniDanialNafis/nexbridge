@@ -249,6 +249,33 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any("grant" in item for item in websocket.messages))
         await manager.shutdown()
 
+    async def test_production_process_listing_uses_only_configured_broker_projects(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects={"sample-app"},
+        )
+        websocket = RecordingWebSocket()
+
+        async def broker_rpc(**kwargs):
+            if kwargs["action"] == "list":
+                self.assertEqual(kwargs["project"], "sample-app")
+                return {"ok": True, "processes": [{
+                    "process_id": "executor-process-identifier-5678",
+                    "project": "sample-app", "pid": 4321, "status": "running",
+                    "exit_code": None,
+                }]}
+            if kwargs["action"] == "read":
+                return {"ok": True, "status": "completed", "exit_code": 0, "lines": []}
+            raise AssertionError(kwargs["action"])
+
+        manager.set_websocket(websocket)
+        with patch("nexbridge_agent.agent.request_process_rpc", side_effect=broker_rpc) as request:
+            await manager.handle(json.dumps({"type": "list_processes", "request_id": "isolated-list-1"}))
+            self.assertTrue(any(item["type"] == "processes_list" for item in websocket.messages))
+            self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read"])
+        await manager.shutdown()
+
     async def test_production_restart_uses_separate_broker_stop_and_start_approvals(self):
         manager = ProcessManager(
             self.root, require_local_approval=True, sandbox_required=False,

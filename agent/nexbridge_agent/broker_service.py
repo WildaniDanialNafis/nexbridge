@@ -76,9 +76,13 @@ class OwnerBrokerServer:
             raise PermissionError("Proyek belum diberikan izin eksplisit kepada NexBridge.")
         return canonical_project_path(self.granted_root / project_name, self.granted_root)
 
-    def _claim_request_id(self, request_id: str) -> None:
+    @staticmethod
+    def _validate_request_id(request_id: str) -> None:
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID broker tidak valid.")
+
+    def _claim_request_id(self, request_id: str) -> None:
+        self._validate_request_id(request_id)
         with self._seen_lock:
             if request_id in self._seen_request_ids:
                 raise PermissionError("Request ID broker sudah pernah diproses.")
@@ -208,7 +212,7 @@ class OwnerBrokerServer:
             cursor = payload["after_sequence"]
             if type(cursor) is not int or not 0 <= cursor <= _MAX_CURSOR:
                 raise ValueError("Cursor process read tidak valid.")
-            self._claim_request_id(payload["request_id"])
+            self._validate_request_id(payload["request_id"])
             project = self._validate_project(payload["project"])
             rpc = {
                 "action": "read",
@@ -226,7 +230,7 @@ class OwnerBrokerServer:
         required = {"action", "request_id", "project"}
         if set(payload) != required:
             raise ValueError("Skema broker process list tidak valid.")
-        self._claim_request_id(payload["request_id"])
+        self._validate_request_id(payload["request_id"])
         project = self._validate_project(payload["project"])
         rpc = {
             "action": "list",

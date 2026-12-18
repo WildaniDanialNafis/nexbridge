@@ -46,6 +46,7 @@ def run(env_file: Path) -> None:
     instance_id = request_executor_instance_id(
         config.executor_socket,
         executor_uid=config.executor_uid,
+        executor_gid=config.shared_gid,
     )
     authority = Ed25519GrantAuthority(
         executor_instance_id=instance_id,

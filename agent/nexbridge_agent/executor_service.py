@@ -204,6 +204,7 @@ class ExecutorUnixServer:
                 except socket.timeout:
                     continue
                 with connection:
+                    connection.settimeout(5)
                     try:
                         result = self.handler.handle(connection)
                         send_json(connection, result)

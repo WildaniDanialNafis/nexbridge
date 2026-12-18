@@ -91,6 +91,22 @@ class ApprovalRequestTest(unittest.TestCase):
         second = command_digest(self.argv, other, operation="command_console")
         self.assertNotEqual(first, second)
 
+    def test_git_operation_labels_require_exact_git_argument_shapes(self):
+        valid = self.make_request(
+            operation="git_push",
+            argv=["/usr/bin/git", "push", "origin", "main"],
+        )
+        self.assertEqual(valid.operation, "git_push")
+        invalid_commands = (
+            ("git_push", ["/usr/bin/python3", "-c", "print('not git')"]),
+            ("git_fetch", ["/usr/bin/git", "push"]),
+            ("git_checkout", ["/usr/bin/git", "switch", "../outside"]),
+            ("git_commit", ["/usr/bin/git", "commit", "-m", "bad\\nmessage"]),
+        )
+        for operation, argv in invalid_commands:
+            with self.subTest(operation=operation, argv=argv), self.assertRaisesRegex(ValueError, "Argumen Git|executable Git"):
+                self.make_request(operation=operation, argv=argv)
+
     def test_rejects_unknown_operation_and_invalid_request_id(self):
         with self.assertRaisesRegex(ValueError, "allowlist"):
             self.make_request(operation="arbitrary_command")

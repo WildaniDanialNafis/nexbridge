@@ -23,7 +23,7 @@ Design: `docs/superpowers/specs/2026-12-18-executor-process-lifecycle-rpc-design
 - Add an optional executor-local process controller to `ExecutorRequestHandler`; lifecycle RPCs fail closed if it is not configured.
 - Validate the authenticated Broker UID before reading the frame.
 - Parse exact action-specific schemas; reject unknown fields and invalid values.
-- For start/stop, reconstruct the request and consume the signed grant before invoking the controller.
+- For start/stop, reconstruct the request and pass the signed grant to the executor-local controller, which consumes it before touching the process table.
 - For read/list, reject any grant field and require project-bound controller access.
 - Keep the existing one-shot execution envelope backward compatible.
 

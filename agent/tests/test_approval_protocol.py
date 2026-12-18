@@ -212,6 +212,24 @@ class ApprovalProtocolTest(unittest.TestCase):
         self.assertNotEqual(self.request.fingerprint(), changed.fingerprint())
         self.assertNotEqual(command_digest(["echo", "x"], self.project), command_digest(["echo", "x"], self.root))
 
+    def test_consumed_grant_remains_rejected_after_authority_restart(self):
+        replay_db = self.root / "grant-replay.sqlite3"
+        verifier = HMACGrantAuthority(
+            b"k" * 32,
+            "executor-boot-a",
+            clock=lambda: self.now,
+            consumed_store_path=replay_db,
+        )
+        grant = self.signer.issue(self.request)
+        self.assertTrue(verifier.consume(grant, self.request))
+        restarted = HMACGrantAuthority(
+            b"k" * 32,
+            "executor-boot-a",
+            clock=lambda: self.now,
+            consumed_store_path=replay_db,
+        )
+        self.assertFalse(restarted.consume(grant, self.request))
+
     def test_signed_grant_is_verified_once(self):
         grant = self.signer.issue(self.request)
         self.assertTrue(self.verifier.consume(grant, self.request))

@@ -32,7 +32,7 @@ class OwnerApprovalBroker:
         request = ApprovalRequest.create(request_id=request_id, project_path=project,
             granted_root=self.granted_root, operation=operation, argv=argv, working_directory=project)
         approved = await self.prompt.approve(project=project.name, operation=operation,
-            command=shlex.join(argv), operator=operator_email)
+            command=shlex.join(argv), operator=(f"{operator_email} (metadata remote; tidak diverifikasi broker)" if operator_email else "identitas remote tidak diverifikasi"))
         if not approved:
             raise PermissionError("Persetujuan pemilik ditolak.")
         return self.authority.issue(request)

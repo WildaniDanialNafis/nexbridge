@@ -57,7 +57,7 @@ Files:
 Steps:
 1. Set `workers_dev` to `true` so the dashboard has a workers.dev hostname that can be protected by hostname-based Cloudflare Access.
 2. Preserve the existing Worker name, entrypoint, compatibility date, flags, and asset binding.
-3. Require a custom domain or route configured in Cloudflare before dashboard traffic is available.
+3. Require a hostname-based Cloudflare Access application for the dashboard hostname before public dashboard traffic is available. A custom domain is optional.
 
 Expected:
 - The dashboard workers.dev hostname is published only after the hostname-based Cloudflare Access application is configured and the readiness gate is enabled.

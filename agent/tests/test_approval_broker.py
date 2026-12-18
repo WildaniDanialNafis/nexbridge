@@ -49,7 +49,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_broker_sanitizes_untrusted_operator_metadata(self):
         await self.broker.approve(request_id="broker-safe-label", project_name="sample-app",
-            operation="package_script", argv=["npm", "run", "build"],
+            operation="package_script", argv=["/usr/bin/npm", "run", "build"],
             operator_email="admin@example.com\x1b[31m")
         label = self.prompt.approve.await_args.kwargs["operator"]
         self.assertNotIn("\x1b", label)

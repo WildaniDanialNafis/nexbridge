@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+from .approval import LocalApprovalGate
 from .audit import AuditLog
+from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 
 try:
     from websockets.asyncio.client import connect
@@ -365,15 +367,58 @@ class ManagedProcess:
 
 
 class ProcessManager:
-    def __init__(self, root: Path, audit_log: AuditLog | None = None):
+    def __init__(
+        self,
+        root: Path,
+        audit_log: AuditLog | None = None,
+        require_local_approval: bool = True,
+        sandbox_required: bool = True,
+    ):
         self.root = root
         self.websocket = None
         self.processes: dict[str, ManagedProcess] = {}
         self.audit_log = audit_log
+        self.require_local_approval = require_local_approval
+        self.sandbox_required = sandbox_required
+        self.approval_gate = LocalApprovalGate()
 
     def _audit(self, event: str, **fields) -> None:
         if self.audit_log is not None:
             self.audit_log.record(event, **fields)
+
+    async def _approve_local(self, project: str, operation: str, command: str, request_id: str | None = None) -> None:
+        if not self.require_local_approval:
+            return
+        command_digest = hashlib.sha256(command.encode("utf-8")).hexdigest()
+        try:
+            approved = await self.approval_gate.approve(project=project, operation=operation, command=command)
+        except Exception as exc:
+            self._audit(
+                "local_approval_unavailable",
+                request_id=request_id,
+                project=project,
+                operation=operation,
+                command_sha256=command_digest,
+                reason=type(exc).__name__,
+            )
+            raise
+        self._audit(
+            "local_approval_result",
+            request_id=request_id,
+            project=project,
+            operation=operation,
+            command_sha256=command_digest,
+            approved=approved,
+            approval_method="agent_host_tty",
+        )
+        if not approved:
+            raise ValueError("Persetujuan lokal ditolak. Operasi dibatalkan.")
+
+    def _sandbox_argv(self, project_path: Path, argv: list[str]) -> list[str]:
+        if not self.sandbox_required:
+            return argv
+        cache = cache_directory(project_path)
+        return build_sandbox_command(argv, project_path, cache)
 
     def set_websocket(self, websocket) -> None:
         self.websocket = websocket
@@ -413,8 +458,20 @@ class ProcessManager:
         process_id = secrets.token_hex(6)
         command_digest = hashlib.sha256((raw_command or command).encode("utf-8")).hexdigest()
         self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest)
+        try:
+            launch_argv = self._sandbox_argv(path, argv)
+        except Exception as exc:
+            self._audit(
+                "execution_blocked",
+                request_id=request_id,
+                process_id=process_id,
+                project=project,
+                kind=kind,
+                reason=type(exc).__name__,
+            )
+            raise
         process = await asyncio.create_subprocess_exec(
-            *argv,
+            *launch_argv,
             cwd=str(path),
             env={**os.environ.copy(), "GIT_TERMINAL_PROMPT": "0"},
             stdin=asyncio.subprocess.DEVNULL,
@@ -450,7 +507,13 @@ class ProcessManager:
         record.watcher = asyncio.create_task(self._watch(record))
         return record
 
-    async def start(self, project: str, script: str, request_id: str | None = None) -> ManagedProcess:
+    async def start(
+        self,
+        project: str,
+        script: str,
+        request_id: str | None = None,
+        require_local_approval: bool = True,
+    ) -> ManagedProcess:
         path = project_directory(self.root, project)
         package = read_package(path)
         scripts = package.get("scripts", {})
@@ -458,29 +521,55 @@ class ProcessManager:
             raise ValueError("Script tidak ditemukan pada package.json proyek ini.")
         manager = detect_package_manager(path, package)
         argv = build_script_command(manager, script)
+        if require_local_approval:
+            script_body = scripts[script]
+            await self._approve_local(
+                project,
+                "package script",
+                f"{manager} run {script}\npackage.json script body:\n{script_body}",
+                request_id,
+            )
         return await self._launch(
             project, argv, f"{manager} run {script}", "script", script, manager,
             request_id=request_id,
         )
 
-    async def start_terminal(self, project: str, command: str, approved: bool, request_id: str | None = None) -> ManagedProcess:
+    async def start_terminal(
+        self,
+        project: str,
+        command: str,
+        approved: bool,
+        request_id: str | None = None,
+        require_local_approval: bool = True,
+    ) -> ManagedProcess:
         path = project_directory(self.root, project)
         argv, display_command, mutating = parse_terminal_command(command)
         if mutating and not approved:
             raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
         # For package-manager run commands, require the script to exist in package.json.
+        approval_command = display_command
         executable = Path(argv[0]).name
         if executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) >= 3 and argv[1] == "run":
             package = read_package(path)
             scripts = package.get("scripts", {})
-            if not isinstance(scripts, dict) or argv[2] not in scripts:
+            if not isinstance(scripts, dict) or argv[2] not in scripts or not isinstance(scripts[argv[2]], str):
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
+            approval_command += f"\npackage.json script body:\n{scripts[argv[2]]}"
+        if require_local_approval:
+            await self._approve_local(project, "command console", approval_command, request_id)
         return await self._launch(
             project, argv, display_command, "terminal", "terminal", "command-console",
             raw_command=command, request_id=request_id,
         )
 
-    async def start_shell_script(self, project: str, script: str, approved: bool, request_id: str | None = None) -> ManagedProcess:
+    async def start_shell_script(
+        self,
+        project: str,
+        script: str,
+        approved: bool,
+        request_id: str | None = None,
+        require_local_approval: bool = True,
+    ) -> ManagedProcess:
         """Run a pasted multi-line Bash script as a managed process.
 
         This is deliberately a full user-shell execution feature, not a
@@ -493,6 +582,8 @@ class ProcessManager:
         clean_script = normalize_pasted_shell_script(script)
         if not approved:
             raise ValueError("Eksekusi Bash membutuhkan persetujuan eksplisit.")
+        if require_local_approval:
+            await self._approve_local(project, "Bash script", clean_script, request_id)
         bash = shutil.which("bash")
         if not bash:
             raise ValueError("Bash tidak ditemukan di laptop.")
@@ -516,7 +607,8 @@ class ProcessManager:
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         async def capture(*args: str) -> tuple[int, str]:
-            proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            launch_argv = self._sandbox_argv(path, [git, *args])
+            proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
             return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
 
@@ -567,7 +659,15 @@ class ProcessManager:
             "recent_commits": [line[:300] for line in recent.splitlines()[:5]],
         })
 
-    async def git_action(self, project: str, action: str, approved: bool, message: str = "", branch: str = "", request_id: str | None = None) -> None:
+    async def git_action(
+        self,
+        project: str,
+        action: str,
+        approved: bool,
+        message: str = "",
+        branch: str = "",
+        request_id: str | None = None,
+    ) -> None:
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             raise ValueError("Proyek ini belum memiliki repository Git lokal.")
@@ -604,17 +704,23 @@ class ProcessManager:
         mutating = action in {"fetch", "pull", "push", "stage_all", "commit", "checkout"}
         if mutating and not approved:
             raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
+        if mutating:
+            await self._approve_local(project, f"Git {action}", "git " + " ".join(args), request_id)
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         try:
-            proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            launch_argv = self._sandbox_argv(path, [git, *args])
+            proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
             output = raw.decode("utf-8", errors="replace")[-10000:]
             self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=proc.returncode == 0, exit_code=proc.returncode)
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)
         except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             await proc.wait()
             self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=False, outcome="timeout")
             raise ValueError("Operasi Git melewati batas waktu 90 detik.")
@@ -655,12 +761,19 @@ class ProcessManager:
             record.status = "failed"
             await self.send({"type": "process_exit", "process_id": record.process_id, "exit_code": record.exit_code, "status": "failed", "message": str(exc)[:300]})
 
-    async def stop(self, process_id: str, request_id: str | None = None) -> None:
+    async def stop(
+        self,
+        process_id: str,
+        request_id: str | None = None,
+        require_local_approval: bool = True,
+    ) -> None:
         record = self.processes.get(process_id)
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
         if record.status != "running" or record.process.returncode is not None:
             raise ValueError("Proses tersebut sudah selesai.")
+        if require_local_approval:
+            await self._approve_local(record.project, "stop process", f"Stop {record.kind}: {record.command}", request_id)
         record.stop_requested = True
         record.status = "stopping"
         try:
@@ -682,13 +795,22 @@ class ProcessManager:
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
         project, script, kind, raw_command = record.project, record.script, record.kind, record.raw_command
+        if kind in {"shell", "terminal"} and not approved:
+            raise ValueError("Restart membutuhkan konfirmasi dashboard.")
+        restart_command = raw_command or f"{record.package_manager} run {script}"
+        await self._approve_local(
+            project,
+            "restart process",
+            f"Restart {kind}: {record.command}\nCommand to rerun:\n{restart_command}",
+            request_id,
+        )
         if record.status in {"running", "stopping"} or record.process.returncode is None:
-            await self.stop(process_id)
+            await self.stop(process_id, require_local_approval=False)
         if kind == "shell" and raw_command:
-            return await self.start_shell_script(project, raw_command, approved=approved, request_id=request_id)
+            return await self.start_shell_script(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False)
         if kind == "terminal" and raw_command:
-            return await self.start_terminal(project, raw_command, approved=approved, request_id=request_id)
-        return await self.start(project, script, request_id)
+            return await self.start_terminal(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False)
+        return await self.start(project, script, request_id, require_local_approval=False)
 
     async def handle(self, raw: str) -> None:
         request_id = None
@@ -750,7 +872,7 @@ class ProcessManager:
                 )
         except FileExistsError:
             await self.send({"type": "error", "request_id": request_id, "message": "Folder dengan nama tersebut sudah ada."})
-        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        except (ValueError, TypeError, RuntimeError, json.JSONDecodeError) as exc:
             await self.send({"type": "error", "request_id": request_id, "message": str(exc)})
         except asyncio.TimeoutError:
             await self.send({"type": "error", "request_id": request_id, "message": "Operasi melewati batas waktu."})
@@ -786,10 +908,11 @@ async def run() -> None:
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     root = allowed_directory()
+    await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
-    manager = ProcessManager(root, audit_log=AuditLog.default())
+    manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True)
     print(f"NexBridge Agent starting. Project root: {root}")
     print("Project access is restricted to immediate child folders containing package.json.")
     try:

@@ -31,7 +31,7 @@ Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 - **Script Explorer:** mendeteksi framework, package manager npm/pnpm/Yarn/Bun, dependency state, dan package scripts.
 - **Process Manager:** start, stop, restart, PID, exit code, dan output realtime untuk package scripts serta Bash script.
 - **Git Manager:** branch/upstream, ahead/behind, staged/modified/untracked files, remotes, recent commits, fetch, pull, stage all, commit, push, dan switch branch.
-- **Bash Paste Console:** paste satu blok perintah lengkap; mendukung multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, dan heredoc.
+- **Bash Paste Console:** paste satu blok perintah lengkap; mendukung multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, dan heredoc. Setiap eksekusi membutuhkan challenge approval di terminal Agent.
 - **Process output:** stdout/stderr Bash script dikirim realtime; proses panjang seperti `npm run dev` bisa dihentikan atau dijalankan ulang.
 - **Paste convenience:** editor mendukung Ctrl+Enter/Cmd+Enter dan normalisasi Markdown fences serta prompt terminal umum.
 
@@ -57,11 +57,11 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 - Rilis ini ditujukan untuk satu pengguna pada Wi-Fi pribadi tepercaya. Jangan mengekspos port 3001/8787 ke internet.
 - Dashboard prototype menggunakan bearer token yang tersedia di browser, dan koneksi LAN memakai HTTP/`ws://` tanpa TLS.
 - Agent menemukan proyek satu tingkat di bawah `~/Downloads`; proyek harus berupa folder non-symlink dengan `package.json` reguler.
-- Bash berjalan dengan seluruh permission akun Ubuntu. Working directory proyek bukan sandbox: command dapat `cd` ke luar proyek dan membaca, mengubah, atau menghapus file lain yang bisa diakses user. Setiap blok meminta konfirmasi, tetapi konfirmasi bukan isolasi OS.
+- Managed commands dijalankan di systemd user-scope sandbox: hanya proyek terpilih dan cache NexBridge yang writable, dengan NoNewPrivileges dan private user namespace. Proses tetap memakai UID Ubuntu yang sama, masih dapat membaca file yang dapat dibaca akun tersebut, dan tetap memiliki akses jaringan. Ini bukan pengganti dedicated unprivileged Agent account atau container/VM terisolasi.
 - Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menekan Run.
 - Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.
-- Login/MFA, TLS, persistent audit, server-side approval, dan OS-level sandbox belum termasuk.
+- Dashboard login/MFA, TLS, verified server-side remote approval, remote tamper-resistant audit, dan dedicated unprivileged Agent account belum termasuk. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval diwajibkan.
 
 ## QA
 

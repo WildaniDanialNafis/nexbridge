@@ -27,7 +27,9 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-for cmd in node npm python3 git curl ss ip openssl bash; do
+if [[ "${EUID}" -eq 0 ]]; then fail "Jangan jalankan NexBridge sebagai root. Gunakan akun Ubuntu biasa."; fi
+
+for cmd in node npm python3 git curl ss ip openssl bash systemd-run; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Perintah '$cmd' belum terpasang."
 done
 [[ -x "$ROOT/node_modules/.bin/next" ]] || fail "Dependencies Node belum terpasang. Jalankan: npm install"
@@ -104,6 +106,7 @@ if [[ "${#LAN_IP_ARRAY[@]}" -gt 1 ]]; then
     [[ "$address" == "$LAN_IP" ]] || printf '  http://%s:3001\n' "$address"
   done
 fi
+printf 'Execution : systemd user-scope sandbox + local terminal approval\n'
 printf 'Projects  : package.json projects directly inside ~/Downloads\n'
 printf 'Directory : ~/Downloads\n'
 printf 'Log files : %s\n\n' "$LOG_DIR"
@@ -160,6 +163,7 @@ printf '[OK] Next.js siap; origin LAN berikut diizinkan: %s\n' "$LAN_IPS_CSV"
 printf '\nBuka dari browser HP pada Wi-Fi yang sama:\n  http://%s:3001\n' "$LAN_IP"
 printf '\nBuka URL dashboard dengan IP Wi-Fi/Ethernet yang dapat dijangkau HP.\n'
 printf 'Worker harus mencatat dua koneksi WebSocket: role=agent dan role=dashboard.\n'
+printf 'Saat menjalankan perintah dari dashboard, periksa prompt persetujuan lokal di terminal ini.\n'
 printf 'Biarkan terminal ini tetap berjalan. Tekan Ctrl+C sekali untuk menghentikan semua service.\n\n'
 
 tail -n 20 -f "$WORKER_LOG" "$AGENT_LOG" "$WEB_LOG" &

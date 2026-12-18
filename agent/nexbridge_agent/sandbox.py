@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import secrets
+import shutil
+import signal
+import sys
+from pathlib import Path
+
+
+def cache_directory(project_path: Path) -> Path:
+    identity = hashlib.sha256(str(project_path.resolve()).encode("utf-8")).hexdigest()[:20]
+    cache_root = Path.home() / ".cache" / "nexbridge"
+    for parent in (cache_root.parent, cache_root):
+        if parent.is_symlink():
+            raise RuntimeError("Direktori induk cache sandbox tidak boleh berupa symlink.")
+    cache_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cache_root.is_symlink() or not cache_root.is_dir():
+        raise RuntimeError("Direktori cache sandbox tidak valid.")
+    os.chmod(cache_root, 0o700)
+    path = cache_root / identity
+    path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or not path.is_dir():
+        raise RuntimeError("Direktori cache sandbox tidak valid.")
+    os.chmod(path, 0o700)
+    return path.resolve(strict=True)
+
+
+async def verify_sandbox(project_path: Path) -> None:
+    """Verify that the active user manager enforces the filesystem allow-list."""
+    project = project_path.resolve(strict=True)
+    cache = cache_directory(project)
+    python = sys.executable
+    blocked_probe = Path.home() / f".nexbridge-sandbox-probe-{secrets.token_hex(8)}"
+    probe_code = (
+        "from pathlib import Path\n"
+        "import sys\n"
+        "project, cache, blocked = map(Path, sys.argv[1:])\n"
+        "a = project / '.nexbridge-sandbox-probe'\n"
+        "b = cache / '.nexbridge-sandbox-probe'\n"
+        "a.write_text('ok')\n"
+        "b.write_text('ok')\n"
+        "try:\n"
+        "    blocked.write_text('unexpected')\n"
+        "except OSError:\n"
+        "    pass\n"
+        "else:\n"
+        "    blocked.unlink(missing_ok=True)\n"
+        "    raise SystemExit('filesystem sandbox allowed a write outside approved paths')\n"
+        "finally:\n"
+        "    a.unlink(missing_ok=True)\n"
+        "    b.unlink(missing_ok=True)\n"
+    )
+    argv = build_sandbox_command(
+        [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],
+        project,
+        cache,
+    )
+    process = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=str(project),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
+    except asyncio.TimeoutError as exc:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await process.wait()
+        raise RuntimeError("Preflight sandbox systemd melewati batas waktu.") from exc
+    finally:
+        (project / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
+        (cache / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
+        blocked_probe.unlink(missing_ok=True)
+
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Sandbox systemd tidak aktif atau tidak dapat membatasi filesystem. "
+            "Eksekusi Agent dinonaktifkan. "
+            + (detail or f"exit code {process.returncode}")
+        )
+
+
+def _systemd_quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def build_sandbox_command(
+    argv: list[str],
+    project_path: Path,
+    cache_path: Path,
+    systemd_run: str | None = None,
+) -> list[str]:
+    """Build a fail-closed systemd user-scope command for project execution.
+
+    The selected project and a dedicated NexBridge cache are the only writable
+    host paths. Network access is intentionally retained for package managers,
+    Git, and development servers.
+    """
+    if not argv or any(not isinstance(part, str) or "\x00" in part for part in argv):
+        raise ValueError("Command sandbox menerima argumen proses yang tidak valid.")
+    if os.geteuid() == 0:
+        raise RuntimeError("NexBridge Agent tidak boleh dijalankan sebagai root.")
+    executable = systemd_run or shutil.which("systemd-run")
+    if not executable:
+        raise RuntimeError("systemd-run tidak tersedia. Eksekusi ditolak karena sandbox OS wajib aktif.")
+
+    project = project_path.resolve(strict=True)
+    cache = cache_path.resolve(strict=True)
+    if not project.is_dir() or not cache.is_dir():
+        raise RuntimeError("Path proyek atau cache sandbox tidak valid.")
+
+    writable_paths = f"ReadWritePaths={_systemd_quote(str(project))} {_systemd_quote(str(cache))}"
+    properties = [
+        "NoNewPrivileges=yes",
+        "PrivateUsers=yes",
+        "ProtectSystem=strict",
+        writable_paths,
+        "PrivateTmp=yes",
+        "PrivateDevices=yes",
+        "ProtectKernelTunables=yes",
+        "ProtectKernelModules=yes",
+        "ProtectControlGroups=yes",
+        "RestrictSUIDSGID=yes",
+        "LockPersonality=yes",
+        "RestrictRealtime=yes",
+        "UMask=0077",
+    ]
+    command = [executable, "--user", "--scope", "--quiet", "--collect"]
+    command.extend(f"--property={value}" for value in properties)
+    command.append(f"--working-directory={project}")
+    command.extend([
+        f"--setenv=XDG_CACHE_HOME={cache / 'xdg'}",
+        f"--setenv=npm_config_cache={cache / 'npm'}",
+        f"--setenv=PNPM_STORE_DIR={cache / 'pnpm-store'}",
+        f"--setenv=YARN_CACHE_FOLDER={cache / 'yarn'}",
+        f"--setenv=BUN_INSTALL_CACHE_DIR={cache / 'bun'}",
+        "--",
+    ])
+    command.extend(argv)
+    return command

@@ -191,7 +191,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         fake_npm.chmod(0o755)
         self.old_path = os.environ.get("PATH", "")
         os.environ["PATH"] = f"{self.bin}:{self.old_path}"
-        self.manager = ProcessManager(self.root)
+        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False)
 
     async def asyncTearDown(self):
         await self.manager.shutdown()
@@ -276,7 +276,7 @@ class GitManagerTest(unittest.IsolatedAsyncioTestCase):
         (self.project / "README.md").write_text("baseline\n")
         subprocess.run(["git", "add", "README.md"], cwd=self.project, check=True)
         subprocess.run(["git", "commit", "-qm", "initial"], cwd=self.project, check=True)
-        self.manager = ProcessManager(self.root)
+        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False)
         self.ws = RecordingWebSocket()
         self.manager.set_websocket(self.ws)
 

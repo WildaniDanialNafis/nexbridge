@@ -34,6 +34,16 @@ const AGENT_RESPONSES = new Set([
   "git_status",
   "git_result",
   "error",
+  "audit_event",
+]);
+
+const REMOTE_AUDIT_RESPONSES = new Set([
+  "audit_event",
+  "process_started",
+  "process_exit",
+  "process_stopped",
+  "git_result",
+  "error",
 ]);
 
 export class DeviceRoom {
@@ -44,6 +54,35 @@ export class DeviceRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
+  }
+
+  async recordAudit(event, fields = {}) {
+    if (!this.state?.storage?.put) {
+      if (this.env?.REQUIRE_ACCESS_IDENTITY === "true") {
+        throw new Error("Remote audit storage is unavailable");
+      }
+      return;
+    }
+    const timestamp = Date.now();
+    const record = {
+      event,
+      timestamp: new Date(timestamp).toISOString(),
+      ...fields,
+    };
+    const key = `audit:${String(timestamp).padStart(13, "0")}:${crypto.randomUUID()}`;
+    await this.state.storage.put(key, record);
+
+    // Retain at least 90 days; cap storage at 10,000 newest records.
+    if (this.state.storage.list && this.state.storage.delete) {
+      const records = await this.state.storage.list({ prefix: "audit:", limit: 10_000 });
+      const cutoff = timestamp - 90 * 24 * 60 * 60 * 1000;
+      const expired = [];
+      for (const [recordKey, value] of records) {
+        const recordTime = Date.parse(value?.timestamp || "");
+        if (!Number.isFinite(recordTime) || recordTime < cutoff) expired.push(recordKey);
+      }
+      if (expired.length) await this.state.storage.delete(expired);
+    }
   }
 
   async fetch(request) {
@@ -162,6 +201,45 @@ export class DeviceRoom {
             return;
           }
         }
+        try {
+          await this.recordAudit("command_requested", {
+            request_id: typeof message.request_id === "string" ? message.request_id : null,
+            operation: message.type,
+            operator_email: verifiedEmail || null,
+            project: typeof message.project === "string" ? message.project.slice(0, 120) : null,
+          });
+        } catch {
+          send(server, {
+            type: "error",
+            request_id: message.request_id,
+            message: "Audit jarak jauh tidak tersedia. Operasi ditolak.",
+          });
+          return;
+        }
+      }
+
+      if (role === "agent" && REMOTE_AUDIT_RESPONSES.has(message.type)) {
+        try {
+          const event = message.type === "audit_event"
+            ? String(message.event || "agent_audit_event").slice(0, 80)
+            : `agent_${message.type}`;
+          await this.recordAudit(event, {
+            request_id: typeof message.request_id === "string" ? message.request_id : null,
+            operator_email: typeof message.operator_email === "string" ? message.operator_email.slice(0, 320) : null,
+            project: typeof message.project === "string" ? message.project.slice(0, 120) : null,
+            operation: typeof message.operation === "string" ? message.operation.slice(0, 80) : null,
+            approved: typeof message.approved === "boolean" ? message.approved : null,
+            command_sha256: typeof message.command_sha256 === "string" ? message.command_sha256.slice(0, 64) : null,
+            process_id: typeof message.process_id === "string" ? message.process_id.slice(0, 80) : null,
+            exit_code: Number.isInteger(message.exit_code) ? message.exit_code : null,
+            success: typeof message.success === "boolean" ? message.success : null,
+            status: typeof message.status === "string" ? message.status.slice(0, 40) : null,
+          });
+        } catch {
+          // The command request is durably recorded before it is forwarded.
+          // Result-event persistence is retried by the Agent's local audit log.
+        }
+        if (message.type === "audit_event") return;
       }
 
       // Route dashboard commands only to the Agent. Route Agent output to dashboards.

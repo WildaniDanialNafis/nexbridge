@@ -20,6 +20,7 @@ from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 from .runtime_guard import validate_execution_target
 from .broker_service import request_execution, request_process_rpc
+from .service_runtime import parse_project_names, parse_uid, require_distinct_service_uids, validate_project_root, validate_service_identity
 
 try:
     from websockets.asyncio.client import connect
@@ -52,7 +53,18 @@ GIT_SUBCOMMANDS = {"status", "diff", "log", "branch", "remote", "fetch", "pull",
 GIT_MUTATING = {"fetch", "pull", "push", "add", "commit", "switch"}
 
 
-def allowed_directory() -> Path:
+def allowed_directory(execution_mode: str = "development") -> Path:
+    if execution_mode == "production":
+        configured = os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip()
+        if not configured:
+            raise RuntimeError("Production Agent requires an explicit NEXBRIDGE_PROJECT_ROOT outside the owner home.")
+        path = Path(configured)
+        if not path.is_absolute() or path.is_symlink():
+            raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must be an absolute, non-symlink path.")
+        resolved = path.resolve(strict=True)
+        if not resolved.is_dir():
+            raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must be a directory.")
+        return resolved
     path = (Path.home() / "Downloads").resolve(strict=True)
     if not path.is_dir():
         raise RuntimeError(f"Allowed path is not a directory: {path}")
@@ -1273,12 +1285,20 @@ class ProcessManager:
                 if message.get("approved") is True:
                     self._audit("client_approval_flag_received", request_id=request_id, operation=kind, operator_email=operator_email)
             if kind == "list_folders":
-                await self.send({"type": "folder_list", "request_id": request_id, "folders": list_folders(self.root)})
+                folders = list_folders(self.root)
+                if self.execution_mode == "production":
+                    folders = [item for item in folders if item["name"] in self.broker_projects]
+                await self.send({"type": "folder_list", "request_id": request_id, "folders": folders})
             elif kind == "create_folder":
+                if self.execution_mode == "production":
+                    raise PermissionError("Production Agent project roots are read-only; create and grant projects through the owner workflow.")
                 target = create_folder(self.root, message.get("name"))
                 await self.send({"type": "folder_created", "request_id": request_id, "name": target.name, "path": f"~/Downloads/{target.name}"})
             elif kind == "list_projects":
-                await self.send({"type": "projects_list", "request_id": request_id, "projects": list_projects(self.root)})
+                projects = list_projects(self.root)
+                if self.execution_mode == "production":
+                    projects = [item for item in projects if item["name"] in self.broker_projects]
+                await self.send({"type": "projects_list", "request_id": request_id, "projects": projects})
             elif kind == "list_processes":
                 if self.execution_mode == "production":
                     projects = sorted(self.broker_projects) if self.broker_projects else [
@@ -1414,22 +1434,28 @@ async def run() -> None:
     access_client_secret = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_SECRET", "").strip()
     access_required = os.environ.get("NEXBRIDGE_ACCESS_REQUIRED", "false").strip().lower() == "true"
     access_headers = build_relay_headers(token, access_client_id, access_client_secret, access_required)
-    root = allowed_directory()
-    await verify_sandbox(root)
+    broker_socket_name = os.environ.get("NEXBRIDGE_BROKER_SOCKET", "").strip() or None
+    broker_uid = None
+    broker_projects: set[str] = set()
+    if execution_mode == "production":
+        agent_uid = parse_uid("NEXBRIDGE_AGENT_UID", os.environ.get("NEXBRIDGE_AGENT_UID", ""))
+        broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", os.environ.get("NEXBRIDGE_BROKER_UID", ""))
+        executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", os.environ.get("NEXBRIDGE_EXECUTOR_UID", ""))
+        approval_gid = parse_uid("NEXBRIDGE_APPROVAL_GID", os.environ.get("NEXBRIDGE_APPROVAL_GID", ""))
+        require_distinct_service_uids(agent_uid=agent_uid, broker_uid=broker_uid, executor_uid=executor_uid)
+        validate_service_identity("agent", expected_uid=agent_uid)
+        if approval_gid in {os.getegid(), *os.getgroups()}:
+            raise PermissionError("Agent must not be a member of the approval-key group.")
+        if not broker_socket_name or not broker_socket_name.startswith("@nexbridge-"):
+            raise RuntimeError("Production Agent requires an abstract NEXBRIDGE_BROKER_SOCKET.")
+        broker_projects = set(parse_project_names(os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "")))
+        root = validate_project_root(Path(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "")), broker_projects)
+    else:
+        root = allowed_directory("development")
+        await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
-    broker_socket_name = os.environ.get("NEXBRIDGE_BROKER_SOCKET", "").strip() or None
-    broker_uid_raw = os.environ.get("NEXBRIDGE_BROKER_UID", "").strip()
-    broker_uid = None
-    if broker_uid_raw:
-        if not broker_uid_raw.isdecimal():
-            raise RuntimeError("NEXBRIDGE_BROKER_UID must be a non-negative integer.")
-        broker_uid = int(broker_uid_raw)
-    broker_projects_raw = os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "").strip()
-    broker_projects = {item.strip() for item in broker_projects_raw.split(",") if item.strip()}
-    if execution_mode == "production" and (not broker_socket_name or broker_uid is None or not broker_projects):
-        raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET, NEXBRIDGE_BROKER_UID, and NEXBRIDGE_BROKER_PROJECTS; direct execution fallback is disabled.")
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,
         sandbox_required=True, execution_mode=execution_mode,

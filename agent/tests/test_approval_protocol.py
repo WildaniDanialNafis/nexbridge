@@ -4,11 +4,86 @@ from pathlib import Path
 
 from nexbridge_agent.approval_protocol import (
     ApprovalRequest,
+    Ed25519GrantAuthority,
     HMACGrantAuthority,
     OneTimeGrantRegistry,
     canonical_project_path,
     command_digest,
 )
+
+
+class Ed25519GrantAuthorityTest(unittest.TestCase):
+    def test_private_signer_and_public_verifier_are_separate_and_one_time(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "sample-app"
+            project.mkdir()
+            (project / "package.json").write_text('{"scripts":{"build":"next build"}}', encoding="utf-8")
+            request = ApprovalRequest.create(
+                request_id="ed25519-request-1",
+                project_path=project,
+                granted_root=root,
+                operation="package_script",
+                argv=["/usr/bin/npm", "run", "build"],
+                working_directory=project,
+            )
+            private_key = Ed25519PrivateKey.generate()
+            signer = Ed25519GrantAuthority(
+                executor_instance_id="executor-instance-a",
+                private_key=private_key,
+                public_key=private_key.public_key(),
+                clock=lambda: 1000.0,
+            )
+            verifier = Ed25519GrantAuthority(
+                executor_instance_id="executor-instance-a",
+                public_key=private_key.public_key(),
+                clock=lambda: 1000.0,
+            )
+            grant = signer.issue(request)
+            self.assertTrue(verifier.consume(grant, request))
+            self.assertFalse(verifier.consume(grant, request))
+            with self.assertRaises(RuntimeError):
+                verifier.issue(request)
+
+            wrong_key = Ed25519PrivateKey.generate().public_key()
+            wrong_verifier = Ed25519GrantAuthority(
+                executor_instance_id="executor-instance-a",
+                public_key=wrong_key,
+                clock=lambda: 1000.0,
+            )
+            self.assertFalse(wrong_verifier.consume(signer.issue(request), request))
+
+    def test_executor_instance_binding_rejects_grant_from_previous_process(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "sample-app"
+            project.mkdir()
+            (project / "package.json").write_text("{}", encoding="utf-8")
+            request = ApprovalRequest.create(
+                request_id="ed25519-request-2",
+                project_path=project,
+                granted_root=root,
+                operation="package_script",
+                argv=["/usr/bin/npm", "run", "build"],
+                working_directory=project,
+            )
+            private_key = Ed25519PrivateKey.generate()
+            signer = Ed25519GrantAuthority(
+                executor_instance_id="executor-instance-old",
+                private_key=private_key,
+                public_key=private_key.public_key(),
+                clock=lambda: 1000.0,
+            )
+            new_executor = Ed25519GrantAuthority(
+                executor_instance_id="executor-instance-new",
+                public_key=private_key.public_key(),
+                clock=lambda: 1000.0,
+            )
+            self.assertFalse(new_executor.consume(signer.issue(request), request))
 
 
 class ApprovalRequestTest(unittest.TestCase):

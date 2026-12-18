@@ -50,8 +50,8 @@ class ExecutorProcessController:
             for name in granted_projects
         ):
             raise ValueError("Executor project allowlist contains an invalid name.")
-        if not isinstance(authority, HMACGrantAuthority):
-            raise ValueError("Executor process controller requires its grant authority.")
+        if not isinstance(authority, (HMACGrantAuthority, Ed25519GrantAuthority)):
+            raise ValueError("Executor process controller requires a supported grant authority.")
         self.granted_projects = frozenset(granted_projects)
         self.authority = authority
         self.process_table = process_table or ExecutorProcessTable()

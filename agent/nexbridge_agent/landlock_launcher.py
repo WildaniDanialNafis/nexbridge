@@ -20,11 +20,22 @@ def _absolute_directory(value: str, label: str) -> Path:
     return resolved
 
 
+def _absolute_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("Runtime file must be an absolute path without traversal components.")
+    resolved = path.resolve(strict=True)
+    if resolved != path or not resolved.is_file():
+        raise PermissionError("Runtime file must be a canonical regular file.")
+    return resolved
+
+
 def launch(
     *,
     snapshot: Path,
     workspace: Path,
     runtime_paths: list[Path],
+    runtime_files: list[Path],
     argv: list[str],
     require_workspace_owner: bool = True,
 ) -> LandlockResult:
@@ -36,11 +47,13 @@ def launch(
         _absolute_directory(str(path), "Runtime allowlist entry")
         for path in runtime_paths
     ]
+    canonical_runtime_files = [_absolute_file(str(path)) for path in runtime_files]
     os.chdir(workspace_path)
     result = apply_landlock(
         snapshot_path=snapshot_path,
         workspace_path=workspace_path,
         runtime_paths=canonical_runtime,
+        runtime_files=canonical_runtime_files,
         require_workspace_owner=require_workspace_owner,
     )
     apply_process_group_seccomp()
@@ -53,6 +66,7 @@ def main() -> None:
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--runtime", action="append", default=[])
+    parser.add_argument("--runtime-file", action="append", default=[])
     parser.add_argument("--workspace-owner-any", action="store_true")
     parser.add_argument("argv", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -66,6 +80,7 @@ def main() -> None:
             snapshot=Path(args.snapshot),
             workspace=Path(args.workspace),
             runtime_paths=[Path(item) for item in args.runtime],
+            runtime_files=[Path(item) for item in args.runtime_file],
             argv=command,
             require_workspace_owner=not args.workspace_owner_any,
         )

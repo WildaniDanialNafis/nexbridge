@@ -16,6 +16,8 @@ _CHUNK_SIZE = 1024 * 1024
 _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIRECTORY_FLAG = getattr(os, "O_DIRECTORY", 0)
+_PATH_FLAG = getattr(os, "O_PATH", 0)
+_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,8 +72,8 @@ def _metadata_signature(info: os.stat_result) -> tuple[int, int, int, int, int, 
 
 
 def _open_directory_chain(path: Path) -> int:
-    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
-        raise RuntimeError("Secure project snapshots require O_NOFOLLOW and O_DIRECTORY support.")
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_PATH"):
+        raise RuntimeError("Secure project snapshots require O_NOFOLLOW, O_DIRECTORY, and O_PATH support.")
     candidate = Path(path)
     if not candidate.is_absolute() or ".." in candidate.parts or candidate == Path("/"):
         raise ValueError("Snapshot paths must be absolute non-root paths with no traversal components.")
@@ -193,16 +195,24 @@ def _walk_directory(
         if state.total_bytes + before.st_size > state.limits.max_total_bytes:
             raise ValueError("Project snapshot exceeds the configured total-byte limit.")
 
-        source_file_fd = os.open(
+        path_file_fd = os.open(
             name,
-            os.O_RDONLY | _NOFOLLOW | _CLOEXEC,
+            _PATH_FLAG | _NOFOLLOW | _CLOEXEC,
             dir_fd=source_fd,
         )
+        source_file_fd: int | None = None
         destination_file_fd: int | None = None
         try:
+            path_info = os.fstat(path_file_fd)
+            if not stat.S_ISREG(path_info.st_mode) or _metadata_signature(path_info) != _metadata_signature(before):
+                raise PermissionError("Project file changed or became a special file while the snapshot was opening it.")
+            source_file_fd = os.open(
+                f"/proc/self/fd/{path_file_fd}",
+                os.O_RDONLY | _CLOEXEC | _NONBLOCK,
+            )
             opened = os.fstat(source_file_fd)
-            if not stat.S_ISREG(opened.st_mode) or _metadata_signature(opened) != _metadata_signature(before):
-                raise PermissionError("Project file changed while the snapshot was opening it.")
+            if not stat.S_ISREG(opened.st_mode) or _metadata_signature(opened) != _metadata_signature(path_info):
+                raise PermissionError("Pinned project file identity changed before it could be read.")
             if destination_fd is not None:
                 destination_file_fd = os.open(
                     name,
@@ -235,7 +245,9 @@ def _walk_directory(
         finally:
             if destination_file_fd is not None:
                 os.close(destination_file_fd)
-            os.close(source_file_fd)
+            if source_file_fd is not None:
+                os.close(source_file_fd)
+            os.close(path_file_fd)
 
     after_info = os.fstat(source_fd)
     after_names = sorted(os.listdir(source_fd), key=os.fsencode)

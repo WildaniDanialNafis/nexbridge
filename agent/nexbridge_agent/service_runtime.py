@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Iterable
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,80}$")
-_ENV_VALUE = re.compile(r"^[A-Za-z0-9_./,@:+-]{1,4096}$")
+_ENV_VALUE = re.compile(r"^[A-Za-z0-9_ ./,@:+-]{1,4096}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
 _BROKER_SOCKET = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
 _INSTANCE_ID = re.compile(r"^[A-Fa-f0-9-]{32,128}$")
@@ -283,10 +283,11 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
         if not access(project, os.R_OK | os.X_OK) or not access(manifest, os.R_OK):
             raise PermissionError("Service identity cannot read the granted project and package manifest.")
         writable = access(project, os.W_OK)
+        manifest_writable = access(manifest, os.W_OK)
         if role == "executor" and not writable:
             raise PermissionError("Executor must have write access to each explicitly granted project.")
-        if role != "executor" and writable:
-            raise PermissionError("Agent and Broker must have read-only project access.")
+        if role != "executor" and (writable or manifest_writable):
+            raise PermissionError("Agent and Broker must have read-only project and package manifest access.")
     return resolved_root
 
 

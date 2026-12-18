@@ -9,23 +9,29 @@ Broker and Executor runtime entrypoints, persistent grant replay storage, Execut
 
 ## Current controls
 
-- Agent project discovery is non-recursive under `~/Downloads`, excludes symlink folders/manifests and requires a regular `package.json`.
+- Development Agent project discovery is non-recursive under `~/Downloads`. Production Agent discovery uses an explicit root-owned metadata mirror bind-mounted over the real project path; the Agent sees only project names, `package.json`, and lockfile/dependency presence markers. Startup verifies the mirror's ownership/modes and read-only bind mount.
 - Project paths are freshly resolved and must be immediate children of the approved project root.
-- Package scripts are re-read from `package.json` immediately before launch.
+- The owner Broker and Executor re-read the real project's `package.json` immediately before launch; the Agent's metadata mirror may be stale and is never an execution authority.
 - Process execution is managed as separate process groups with Stop/Restart, PID/status tracking, stdout/stderr capture and bounded output history.
 - Git Manager uses fixed Git argument arrays, validates branch/message input, uses fast-forward-only pull, and requires approval for mutating actions.
 - The dashboard approval flag is only a first-layer UI safeguard. In development mode, local execution uses a fresh one-time challenge through the Ubuntu host's controlling terminal (`/dev/tty`). In production mode, the Agent asks the owner Broker for approval and the Executor consumes the one-time grant; the Agent never receives the grant. The command preview escapes terminal control and formatting characters to prevent ANSI/bidi spoofing.
 - Local bearer tokens are generated during setup and stored in owner-only configuration files. The Agent sends its token in an Authorization header rather than a URL query string. In production Access mode, the Agent also uses a Cloudflare Access Service Token; the browser dashboard uses its relay-host Access session cookie and no longer sends a Dashboard token in its WebSocket URL. Local LAN mode retains the browser-visible Dashboard token.
 
-## Critical limitation: full shell remains powerful despite partial OS sandboxing
+## Critical limitation: full shell remains powerful despite OS sandboxing
 
-Managed project commands now launch through a transient `systemd-run --user --scope` sandbox. It requires an unprivileged Agent account and a private user namespace, applies `NoNewPrivileges=yes`, `PrivateUsers=yes`, `ProtectSystem=strict`, and `ReadWritePaths=` only for the selected project and a per-project NexBridge cache, plus private temporary/device namespaces and kernel hardening. If `systemd-run`, the user systemd manager, or required namespace support is unavailable, execution fails closed. Package-manager caches are redirected into the private per-project cache. Network access is intentionally retained for Git, package installation, and development servers.
+### Development mode
 
-This is meaningful filesystem and privilege reduction, but **not a complete security boundary**. The process still runs under the same Ubuntu UID, can read files that UID can read, and can send data over the network. Do not store secrets in readable locations while running untrusted project scripts. A dedicated unprivileged Agent account with only explicitly shared project directories, or a separately restricted container/VM, remains required before public remote access.
+Development commands use a local `systemd-run --user --scope` sandbox under the logged-in developer's Ubuntu identity. It applies `NoNewPrivileges`, `PrivateUsers`, `ProtectSystem=strict`, and project/cache-only write paths, but it is not a separate service identity. It can still read files accessible to that developer UID and retains network access. Do not use development mode for untrusted remote operators.
 
-Managed command stdin is closed, so password prompts, interactive `sudo`, terminal editors and TUI applications are not supported. The local approval prompt uses the Agent's controlling terminal separately from command stdin. Do not put secrets or passwords into a pasted command block.
+### Production service templates
 
-GitHub authentication is not stored by NexBridge. Git inherits the local credential helper, Git config and SSH agent. Interactive Git prompts are disabled in managed processes; configure credentials locally before Fetch/Pull/Push.
+Production commands are routed through the separate Executor service and transient Executor-owned systemd user scopes. The Agent runs under a different non-login UID, sees only the metadata mirror, and cannot access the approval-key directory or Executor socket. The Executor service owns the grant key, persistent replay database, and process table. Each command scope receives write access only to its selected project and cache; other granted projects/caches, the grant key, replay database, service socket/configuration, Executor user-manager runtime directory, and owner home are hidden. It uses `NoNewPrivileges`, `PrivateUsers`, `ProtectSystem=strict`, `ProtectHome`, private temporary/device namespaces, process/kernel hardening, and removes the user-manager bus environment from the command.
+
+These are repository entrypoints and templates, **not host-validated isolation evidence**. No service identities, groups, ACLs, mounts, keys, or units have been provisioned. Immutable project snapshots and source-tree TOCTOU closure remain missing. The command scope is not a container/VM; it retains network access and may read world-readable host files. Host-level adversarial multi-UID Ubuntu tests and independent review are mandatory. Production remains **NO-GO**.
+
+Managed command stdin is closed, so password prompts, interactive `sudo`, terminal editors and TUI applications are not supported. The owner Broker approval prompt requires the owner's controlling terminal separately from command stdin. Do not put secrets or passwords into a pasted command block.
+
+Development Git inherits the developer's local Git config/credential helper. Production Executor one-shot commands disable Git hooks, fsmonitor, system Git config, and credential helpers. Secure remote credential provisioning and binding the resolved remote/config to approval are still missing; authenticated Fetch/Pull/Push may fail closed.
 
 ## LAN-only prototype limitations
 

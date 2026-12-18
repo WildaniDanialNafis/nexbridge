@@ -18,6 +18,7 @@ from urllib.parse import quote
 from .approval import LocalApprovalGate
 from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
+from .runtime_guard import validate_execution_target
 
 try:
     from websockets.asyncio.client import connect
@@ -981,6 +982,8 @@ async def run() -> None:
     if connect is None:
         raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
+    execution_mode = os.environ.get("NEXBRIDGE_EXECUTION_MODE", "production").strip().lower()
+    validate_execution_target(base_url, execution_mode)
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()

@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from .landlock_sandbox import LandlockError, apply_execution_landlock
+from .landlock_sandbox import LandlockError, apply_execution_landlock, apply_no_socket_seccomp
 
 
 def main() -> None:
@@ -27,6 +27,7 @@ def main() -> None:
 
     try:
         abi = apply_execution_landlock(snapshot_path=snapshot, workspace_path=workspace)
+        apply_no_socket_seccomp()
     except (LandlockError, OSError, ValueError) as exc:
         print(f"NexBridge sandbox refused execution: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         raise SystemExit(125) from exc

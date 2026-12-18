@@ -48,8 +48,12 @@ def _metadata(info: os.stat_result) -> tuple[int, ...]:
     )
 
 
-def _mode(info: os.stat_result) -> int:
-    return stat.S_IMODE(info.st_mode) & 0o777
+def _mode(info: os.stat_result, *, directory: bool = False) -> int:
+    mode = stat.S_IMODE(info.st_mode) & 0o777
+    mode |= 0o400
+    if directory or mode & 0o111:
+        mode |= 0o100
+    return mode
 
 
 def _open_directory(path: Path) -> int:
@@ -143,7 +147,8 @@ def _copy_tree(source: Path, destination: Path | None, *, workspace: bool) -> st
     symlinks: list[str] = []
     source_fd = _open_directory(source)
     try:
-        _record(digest, b"D", b"", _mode(os.fstat(source_fd)))
+        source_root_mode = _mode(os.fstat(source_fd), directory=True)
+        _record(digest, b"D", b"", source_root_mode)
         _walk(
             source_fd,
             destination_fd,
@@ -155,6 +160,9 @@ def _copy_tree(source: Path, destination: Path | None, *, workspace: bool) -> st
             copy=destination is not None,
             workspace=workspace,
         )
+        if destination is not None:
+            os.fchmod(destination_fd, source_root_mode | (0o200 if workspace else 0))
+            os.fsync(destination_fd)
         _verify_symlinks(destination, symlinks) if destination is not None else None
         return digest.hexdigest()
     except Exception:
@@ -194,7 +202,7 @@ def _walk(
         counters["files"] += 1
         if counters["files"] > _MAX_FILES:
             raise SnapshotError("Project tree exceeds the maximum entry count.")
-        mode = _mode(info)
+        mode = _mode(info, directory=stat.S_ISDIR(info.st_mode))
         if stat.S_ISDIR(info.st_mode):
             _record(digest, b"D", relative, mode)
             child_source = os.open(

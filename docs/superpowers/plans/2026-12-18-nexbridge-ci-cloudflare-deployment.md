@@ -8,7 +8,7 @@ Spec: `docs/superpowers/specs/2026-12-18-nexbridge-ci-cloudflare-deployment-desi
 - Preserve application behavior and existing local QA scripts.
 - No production credentials in source or CI pull-request jobs.
 - No production deploy during implementation.
-- Dashboard deployment must remain blocked until custom-domain Cloudflare Access is configured.
+- Dashboard deployment must remain blocked until hostname-based Cloudflare Access is configured.
 - Do not set or claim `NEXBRIDGE_DASHBOARD_ACCESS_READY` on the user's behalf.
 
 ## Task 1 — Add CI workflow
@@ -55,12 +55,12 @@ Files:
 - Update `wrangler.jsonc`.
 
 Steps:
-1. Set `workers_dev` to `false`.
+1. Set `workers_dev` to `true` so the dashboard has a workers.dev hostname that can be protected by hostname-based Cloudflare Access.
 2. Preserve the existing Worker name, entrypoint, compatibility date, flags, and asset binding.
 3. Require a custom domain or route configured in Cloudflare before dashboard traffic is available.
 
 Expected:
-- No public workers.dev hostname is created for the dashboard.
+- The dashboard workers.dev hostname is published only after the hostname-based Cloudflare Access application is configured and the readiness gate is enabled.
 - Wrangler dry-run still validates the configuration.
 
 ## Task 4 — Document Cloudflare setup and release verification

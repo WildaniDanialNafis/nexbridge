@@ -38,7 +38,7 @@ ProcSubset=pid
 CapabilityBoundingSet=
 AmbientCapabilities=
 ReadWritePaths=/srv/nexbridge/projects /var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX
 UMask=0077
 
 [Install]

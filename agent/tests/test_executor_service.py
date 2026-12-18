@@ -84,6 +84,34 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             client.close()
             server.close()
 
+    def test_rejects_package_manifest_changed_after_grant(self):
+        package_file = self.project / "package.json"
+        request = ApprovalRequest.create(
+            request_id="manifest-change",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "test"],
+            working_directory=self.project,
+        )
+        grant = self.authority.issue(request)
+        package_file.write_text('{"scripts":{"test":"changed"}}')
+        payload = {
+            "request_id": request.request_id,
+            "project_path": request.project_path,
+            "operation": request.operation,
+            "argv": ["/usr/bin/npm", "run", "test"],
+            "cwd": request.project_path,
+        }
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {"request": payload, "grant": grant.token})
+            with self.assertRaises(PermissionError):
+                self.handler.handle(server)
+        finally:
+            client.close()
+            server.close()
+
     def test_rejects_argv_changed_after_grant(self):
         grant = self.authority.issue(self.request)
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)

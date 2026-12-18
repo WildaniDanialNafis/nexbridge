@@ -814,21 +814,35 @@ class ProcessManager:
         request_id: str | None = None,
         require_local_approval: bool = True,
         operator_email: str | None = None,
-    ) -> ManagedProcess:
-        self._assert_direct_execution_allowed()
+    ) -> ManagedProcess | RemoteManagedProcess:
         path = project_directory(self.root, project)
         argv, display_command, mutating = parse_terminal_command(command)
         if mutating and not approved:
             raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
-        # For package-manager run commands, require the script to exist in package.json.
-        approval_command = display_command
         executable = Path(argv[0]).name
-        if executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) >= 3 and argv[1] == "run":
+        is_package_script = executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) == 3 and argv[1] == "run"
+        if is_package_script:
             package = read_package(path)
             scripts = package.get("scripts", {})
             if not isinstance(scripts, dict) or argv[2] not in scripts or not isinstance(scripts[argv[2]], str):
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
-            approval_command += f"\npackage.json script body:\n{scripts[argv[2]]}"
+            if self.execution_mode == "production":
+                return await self._start_remote_script(
+                    project, argv[2], argv, executable, request_id, operator_email,
+                )
+            approval_command = display_command + f"\\npackage.json script body:\\n{scripts[argv[2]]}"
+        else:
+            approval_command = display_command
+
+        if self.execution_mode == "production":
+            return await self._run_remote_one_shot(
+                project=project, operation="command_console", argv=argv,
+                command=display_command, kind="terminal", script="terminal",
+                package_manager="command-console", raw_command=command,
+                request_id=request_id, operator_email=operator_email,
+            )
+
+        self._assert_direct_execution_allowed()
         if require_local_approval:
             await self._approve_local(project, "command console", approval_command, request_id, operator_email)
         return await self._launch(

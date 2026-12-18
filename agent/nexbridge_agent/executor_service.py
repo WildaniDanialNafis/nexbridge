@@ -258,7 +258,7 @@ def _execute_approved_sync(
     grant: SignedApprovalGrant,
 ) -> dict[str, Any]:
     from .approval_protocol import command_digest
-    if command_digest(argv, Path(request.project_path)) != request.command_sha256:
+    if command_digest(argv, Path(request.project_path), operation=request.operation) != request.command_sha256:
         raise PermissionError("Argumen berubah setelah persetujuan owner.")
     request_payload = {
         "request_id": request.request_id,

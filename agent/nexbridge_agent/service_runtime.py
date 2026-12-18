@@ -97,6 +97,24 @@ def validate_project_root(root_path: Path, projects: set[str] | frozenset[str]) 
     return root
 
 
+def validate_agent_project_root(root_path: Path, projects: set[str] | frozenset[str]) -> Path:
+    root = validate_project_root(root_path, projects)
+    if not os.access(root, os.R_OK | os.X_OK, effective_ids=True):
+        raise PermissionError("Agent requires read/list/traverse access to the explicit project root.")
+    if os.access(root, os.W_OK, effective_ids=True):
+        raise PermissionError("Production Agent project root must be read-only.")
+    for name in projects:
+        project = root / name
+        manifest = project / "package.json"
+        if not os.access(project, os.X_OK, effective_ids=True):
+            raise PermissionError(f"Agent cannot traverse granted project {name!r}.")
+        if os.access(project, os.W_OK, effective_ids=True):
+            raise PermissionError(f"Agent project {name!r} must be read-only.")
+        if not os.access(manifest, os.R_OK, effective_ids=True):
+            raise PermissionError(f"Agent requires read access to {name!r}/package.json.")
+    return root
+
+
 def load_grant_key(
     path: Path,
     *,

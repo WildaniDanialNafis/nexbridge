@@ -1119,6 +1119,7 @@ class ProcessManager:
                             collected[process_id] = record
                             if record.status in {"running", "stopping"} and (record.poller is None or record.poller.done()):
                                 record.poller = asyncio.create_task(self._poll_remote_process(record))
+                    self._trim_remote_history()
                     records = sorted(collected.values(), key=lambda p: p.started_at, reverse=True)[:MAX_PROCESS_HISTORY]
                     await self.send({
                         "type": "processes_list", "request_id": request_id,

@@ -436,6 +436,7 @@ def _execute_approved_sync(
         "operation": request.operation,
         "argv": argv,
         "cwd": request.project_path,
+        "project_snapshot_sha256": request.project_snapshot_sha256,
     }
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(130)

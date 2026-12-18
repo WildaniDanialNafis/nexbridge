@@ -109,14 +109,20 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         config["instance_id"],
         consumed_store_path=replay_db,
     )
+    user_runtime_dir = Path(_required(values, "XDG_RUNTIME_DIR"))
+    if not user_runtime_dir.is_absolute() or user_runtime_dir.is_symlink():
+        raise RuntimeError("XDG_RUNTIME_DIR must be an absolute, non-symlink user-manager runtime directory.")
     inaccessible = [
         config["key_file"].parent,
         state_dir,
         socket_path.parent,
+        user_runtime_dir,
     ]
     sandbox = ExecutorCommandSandbox(
         cache_root=cache_root,
         inaccessible_paths=inaccessible,
+        granted_root=config["project_root"],
+        granted_projects=config["projects"],
     )
     sandbox.verify(config["project_root"] / sorted(config["projects"])[0])
     process_table = ExecutorProcessTable(command_builder=sandbox)

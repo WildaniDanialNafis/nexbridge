@@ -18,7 +18,7 @@ These are templates and entrypoints only. No root installer, user/group creation
 
 ## Implemented components
 
-- `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Git operation labels are additionally bound to strict Git argv shapes. Grants are one-use.
+- `approval_protocol.py`: canonical project/request validation and short-lived Ed25519-signed grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Git operation labels are additionally bound to strict Git argv shapes. Grants are one-use.
 - `unix_ipc.py`: bounded length-prefixed JSON, duplicate-key/non-finite rejection, and Linux `SO_PEERCRED`.
 - `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner, and forwards signed grants directly to the Executor. The Agent receives results only. One-shot operations and lifecycle RPC actions are separate APIs.
 - `approval_broker.py`: package-script approval displays JSON-escaped argv and script body, package manifest SHA-256, and approval fingerprint to the owner prompt; terminal control sequences cannot be injected through command text.
@@ -37,7 +37,7 @@ These are templates and entrypoints only. No root installer, user/group creation
 
 ## Remaining blockers — production NO-GO
 
-1. **Host provisioning is not implemented or tested.** Runtime entrypoints and Agent/Executor unit templates exist, but no installer creates the non-login users/groups, copies the code into a root-owned installation path, provisions project ACLs, generates/rotates the grant key, installs protected environment files, or installs/enables units. The foreground Broker's controlling-TTY workflow and the filesystem socket/group permissions still require adversarial validation on Ubuntu.
+1. **Host provisioning is not implemented or tested.** Runtime entrypoints and Agent/Executor unit templates exist, but no installer creates the non-login users/groups, copies the code into a root-owned installation path, provisions project ACLs, generates/rotates the Broker-only Ed25519 private key and public key, installs protected environment files, or installs/enables units. The foreground Broker's controlling-TTY workflow, asymmetric key permissions, and fixed abstract socket pre-bind behavior still require adversarial validation on Ubuntu.
 2. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager and one-shot commands later reopen project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
 3. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
 4. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.

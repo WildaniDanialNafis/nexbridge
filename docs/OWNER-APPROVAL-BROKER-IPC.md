@@ -17,6 +17,7 @@ Status: the Agent now routes its production execution paths through the owner Br
 - Package scripts launched through the Script Manager, and simple `<manager> run <script>` terminal commands, use managed Executor processes with output polling, stop, and separately approved restart.
 - Other terminal commands and pasted Bash blocks are one-shot Executor operations. They have a maximum 120-second execution window and 48 KiB retained output; output is delivered after the operation completes, not streamed live. Restart re-executes the saved command/script with a fresh owner approval. A completed one-shot cannot be stopped.
 - Git status in production is an owner-approved one-shot `git status --porcelain=v1 -b`. The current production response reports branch/upstream/ahead/behind and changed-file categories; remote URL and recent-commit enrichment is not yet included. Git mutations use strict operation-to-argv validation. Git action results do not silently trigger a second owner prompt for an automatic status refresh.
+- Executor one-shot commands disable Git hooks, fsmonitor, credential helpers, and system Git config. Secure remote credential provisioning is not yet available, so authenticated fetch/push may fail closed until that path exists.
 - The Agent's configured project list is only a client-side discovery filter; Broker and Executor allowlists remain authoritative.
 - Missing Broker configuration, Broker outage, invalid response, or rejected RPC fails closed. There is no Agent-side subprocess fallback in production mode.
 
@@ -29,5 +30,6 @@ Status: the Agent now routes its production execution paths through the owner Br
 5. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
 6. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.
 7. **Read-only Git metadata is reduced in production.** Remote URL and recent-commit enrichment needs a narrowly scoped read-only Executor API before it can be restored without prompting for each additional query.
+8. **Git destination/config binding remains incomplete.** The owner approval binds the exact Git argv, but it does not yet bind a snapshot of `.git/config` or display and sign the resolved remote URL. Do not approve Git network mutations for untrusted repositories until remote destination and config are bound to approval.
 
 Do not enable isolated mode, install services, change host permissions, merge, or deploy until the remaining integration and host acceptance criteria pass. CI success is not production security proof. Production remains **NO-GO**.

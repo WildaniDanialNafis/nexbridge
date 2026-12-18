@@ -57,7 +57,7 @@ def run(env_file: Path) -> None:
         process_controller=process_controller,
     )
     server = ExecutorUnixServer(
-        socket_path=Path(config.executor_socket),
+        socket_path=Path(f"@nexbridge-executor-{instance_id}"),
         handler=handler,
         socket_mode=0o600,
     )

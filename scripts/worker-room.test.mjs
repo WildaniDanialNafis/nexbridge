@@ -94,6 +94,21 @@ test("dashboard can explicitly re-check Agent status", async () => {
   assert.ok(dashboardServer.decoded().some((item) => item.type === "agent_status" && item.message === "online" && item.request_id === "status-1"));
 });
 
+test("dashboard operations fail closed with an explicit error while Agent is offline", async () => {
+  const room = new DeviceRoom();
+  await connect(room, "dashboard");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+
+  await dashboardServer.message({ type: "list_projects", request_id: "offline-read-1" });
+  await dashboardServer.message({ type: "run_shell_script", request_id: "offline-command-1", script: "touch /tmp/should-not-run" });
+
+  const errors = dashboardServer.decoded().filter((item) => item.type === "error");
+  assert.equal(errors.length, 2);
+  assert.ok(errors.some((item) => item.request_id === "offline-read-1" && /Agent Offline/.test(item.message)));
+  assert.ok(errors.some((item) => item.request_id === "offline-command-1" && /Agent Offline/.test(item.message)));
+  assert.equal([...room.sockets.values()].filter((role) => role === "agent").length, 0);
+});
+
 test("dashboard requests are forwarded to the Agent", async () => {
   const room = new DeviceRoom();
   await connect(room, "agent");

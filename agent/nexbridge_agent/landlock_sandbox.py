@@ -15,6 +15,7 @@ _SYSCALLS = {
 _LANDLOCK_CREATE_RULESET_VERSION = 1
 _LANDLOCK_RULE_PATH_BENEATH = 1
 _LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET = 1 << 0
+_LANDLOCK_SCOPE_SIGNAL = 1 << 1
 _MIN_ABI = 6
 
 _EXECUTE = 1 << 0
@@ -37,7 +38,7 @@ _WORKSPACE_ACCESS = (
 _HANDLED_FS = (
     _EXECUTE | _WRITE_FILE | _READ_FILE | _READ_DIR | _REMOVE_DIR
     | _REMOVE_FILE | (1 << 6) | _MAKE_DIR | _MAKE_REG | (1 << 9)
-    | (1 << 10) | (1 << 11) | _MAKE_SYM | _REFER | _TRUNCATE
+    | (1 << 10) | (1 << 11) | _MAKE_SYM | _REFER | _TRUNCATE | (1 << 15)
 )
 _O_PATH = getattr(os, "O_PATH", 0x200000)
 
@@ -157,7 +158,7 @@ def apply_execution_landlock(*, snapshot_path: Path, workspace_path: Path) -> in
     attribute = _RulesetAttr(
         handled_access_fs=_HANDLED_FS,
         handled_access_net=0,
-        scoped=_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET,
+        scoped=_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | _LANDLOCK_SCOPE_SIGNAL,
     )
     try:
         ruleset_fd = _syscall(
@@ -224,8 +225,8 @@ def apply_no_socket_seccomp() -> None:
     """Deny socket APIs in the command process, including local IPC sockets."""
     machine = platform.machine()
     blocked = {
-        "x86_64": (41, 53, 42, 49, 50, 43, 288, 44, 46, 307, 45, 47, 299, 48, 54, 55, 425),
-        "aarch64": (198, 199, 203, 200, 201, 202, 242, 206, 211, 269, 207, 212, 243, 210, 208, 209, 425),
+        "x86_64": (41, 53, 42, 49, 50, 43, 288, 44, 46, 307, 45, 47, 299, 48, 54, 55, 425, 101, 310, 311, 438, 434, 312, 298, 321),
+        "aarch64": (198, 199, 203, 200, 201, 202, 242, 206, 211, 269, 207, 212, 243, 210, 208, 209, 425, 117, 270, 271, 438, 434, 272, 241, 280),
     }.get(machine)
     if blocked is None:
         raise LandlockError("No verified seccomp syscall table exists for this architecture.")

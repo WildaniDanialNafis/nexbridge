@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -13,6 +14,20 @@ from pathlib import Path
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _UID = re.compile(r"^(?:0|[1-9][0-9]{0,9})$")
 _SAFE_SYSTEMD_PATH = re.compile(r"^/[A-Za-z0-9_./-]+$")
+
+
+def reject_extended_acl(path: Path, label: str) -> None:
+    target = Path(path)
+    if not hasattr(os, "getxattr"):
+        raise RuntimeError("Linux extended ACL inspection is required for protected service paths.")
+    for attribute in ("system.posix_acl_access", "system.posix_acl_default"):
+        try:
+            os.getxattr(target, attribute, follow_symlinks=False)
+        except OSError as exc:
+            if exc.errno in {errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP}:
+                continue
+            raise PermissionError(f"Could not verify ACLs for protected {label}.") from exc
+        raise PermissionError(f"Protected {label} must not have extended POSIX ACL entries.")
 
 
 def parse_uid(name: str, value: str) -> int:
@@ -132,6 +147,8 @@ def load_grant_key(
         metadata = key_path.lstat()
     except OSError as exc:
         raise PermissionError("Grant key is unavailable.") from exc
+    reject_extended_acl(key_path.parent, "grant-key directory")
+    reject_extended_acl(key_path, "grant key")
     if (
         not stat.S_ISDIR(parent.st_mode)
         or parent.st_uid != expected_owner_uid
@@ -281,6 +298,7 @@ class ExecutorCommandSandbox:
         cache_input.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.cache_root = cache_input.resolve(strict=True)
         cache_info = self.cache_root.stat()
+        reject_extended_acl(self.cache_root, "Executor cache root")
         if (
             not self.cache_root.is_dir()
             or cache_info.st_uid != os.geteuid()
@@ -323,6 +341,7 @@ class ExecutorCommandSandbox:
         cache.mkdir(mode=0o700, exist_ok=True)
         if cache.is_symlink():
             raise PermissionError("Executor project cache must not be a symlink.")
+        reject_extended_acl(cache, "Executor project cache")
         metadata = cache.stat()
         if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
             raise PermissionError("Executor project cache must be private and Executor-owned.")

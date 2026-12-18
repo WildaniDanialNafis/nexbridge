@@ -52,7 +52,8 @@ def _validate_git_operation_argv(operation: str, argv: list[str]) -> None:
 
     def valid_branch(value: str) -> bool:
         return (
-            bool(branch_pattern.fullmatch(value))
+            isinstance(value, str)
+            and bool(branch_pattern.fullmatch(value))
             and not value.startswith(("-", "/"))
             and not value.endswith(("/", ".lock"))
             and "//" not in value

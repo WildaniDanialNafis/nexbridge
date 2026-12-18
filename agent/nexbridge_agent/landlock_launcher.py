@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from .landlock import LandlockResult, apply_landlock
+
+
+def _absolute_directory(value: str, label: str) -> Path:
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts or path == Path("/"):
+        raise ValueError(f"{label} must be an absolute non-root directory.")
+    if path.is_symlink():
+        raise PermissionError(f"{label} must not be a symlink.")
+    resolved = path.resolve(strict=True)
+    if resolved != path or not resolved.is_dir():
+        raise PermissionError(f"{label} must be a canonical real directory.")
+    return resolved
+
+
+def launch(
+    *,
+    snapshot: Path,
+    workspace: Path,
+    runtime_paths: list[Path],
+    argv: list[str],
+) -> LandlockResult:
+    if not argv or any(not isinstance(item, str) or not item or "\x00" in item for item in argv):
+        raise ValueError("Execution argv is empty or invalid.")
+    snapshot_path = _absolute_directory(str(snapshot), "Snapshot")
+    workspace_path = _absolute_directory(str(workspace), "Workspace")
+    canonical_runtime = [
+        _absolute_directory(str(path), "Runtime allowlist entry")
+        for path in runtime_paths
+    ]
+    result = apply_landlock(
+        snapshot_path=snapshot_path,
+        workspace_path=workspace_path,
+        runtime_paths=canonical_runtime,
+    )
+    os.chdir(workspace_path)
+    os.execvpe(argv[0], argv, os.environ.copy())
+    raise RuntimeError("execvpe unexpectedly returned.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="NexBridge single-threaded Landlock launcher")
+    parser.add_argument("--snapshot", required=True)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--runtime", action="append", default=[])
+    parser.add_argument("argv", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.argv
+    if command and command[0] == "--":
+        command = command[1:]
+    try:
+        if not command:
+            raise ValueError("Execution command is required.")
+        launch(
+            snapshot=Path(args.snapshot),
+            workspace=Path(args.workspace),
+            runtime_paths=[Path(item) for item in args.runtime],
+            argv=command,
+        )
+    except Exception as exc:
+        print(
+            f"NexBridge isolated launcher refused execution: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise SystemExit(126) from exc
+
+
+if __name__ == "__main__":
+    main()

@@ -239,7 +239,7 @@ class SignedApprovalGrant:
     token: str
 
 
-class HMACGrantAuthority:
+class _SignedGrantAuthority:
     """Short-lived request-bound grants shared only by broker and executor.
 
     The secret must never be readable by the relay-facing Agent or dashboard.
@@ -250,16 +250,19 @@ class HMACGrantAuthority:
     _MAX_PAYLOAD_BYTES = 6144
     _MAX_REPLAY_ENTRIES = 10_000
 
-    def __init__(self, secret: bytes, executor_instance_id: str, *, clock=time.time) -> None:
-        if not isinstance(secret, bytes) or len(secret) < 32:
-            raise ValueError("Kunci grant harus minimal 32 byte.")
+    def __init__(self, signer, verifier, executor_instance_id: str, *, clock=time.time) -> None:
+        if signer is not None and not callable(signer):
+            raise ValueError("Grant signer is invalid.")
+        if not callable(verifier):
+            raise ValueError("Grant verifier is invalid.")
         if (
             not isinstance(executor_instance_id, str)
             or not executor_instance_id
             or len(executor_instance_id) > 128
         ):
             raise ValueError("Identitas instance executor tidak valid.")
-        self._secret = secret
+        self._signer = signer
+        self._verifier = verifier
         self._instance_id = executor_instance_id
         self._clock = clock
         self._consumed: dict[str, float] = {}
@@ -293,7 +296,9 @@ class HMACGrantAuthority:
         payload = json.dumps(
             claims, separators=(",", ":"), sort_keys=True, allow_nan=False
         ).encode("utf-8")
-        signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        if self._signer is None:
+            raise RuntimeError("This grant authority is verify-only.")
+        signature = self._signer(payload)
         token = (
             base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
             + "."
@@ -340,7 +345,7 @@ class HMACGrantAuthority:
                 return False
             payload = self._decode_segment(encoded_payload)
             signature = self._decode_segment(encoded_signature)
-            if len(payload) > self._MAX_PAYLOAD_BYTES or len(signature) != hashlib.sha256().digest_size:
+            if len(payload) > self._MAX_PAYLOAD_BYTES or not self._verifier(payload, signature):
                 return False
             claims = json.loads(
                 payload.decode("utf-8"),
@@ -350,9 +355,6 @@ class HMACGrantAuthority:
         except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
             return False
 
-        expected_signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
-        if not hmac.compare_digest(signature, expected_signature):
-            return False
         required_claims = {"v", "instance", "nonce", "request", "issued_at", "expires_at"}
         if (
             not isinstance(claims, dict)
@@ -404,3 +406,55 @@ class HMACGrantAuthority:
                 return False
             self._consumed[nonce] = expires_at
         return True
+
+
+class HMACGrantAuthority(_SignedGrantAuthority):
+    """Legacy symmetric signer retained for compatibility tests only.
+
+    Production Broker/Executor entrypoints use Ed25519 so executable children
+    sharing the Executor UID never receive access to a signing secret.
+    """
+
+    def __init__(self, secret: bytes, executor_instance_id: str, *, clock=time.time) -> None:
+        if not isinstance(secret, bytes) or len(secret) < 32:
+            raise ValueError("Kunci grant harus minimal 32 byte.")
+        self._secret = secret
+        super().__init__(
+            signer=lambda payload: hmac.new(secret, payload, hashlib.sha256).digest(),
+            verifier=lambda payload, signature: hmac.compare_digest(
+                signature, hmac.new(secret, payload, hashlib.sha256).digest()
+            ),
+            executor_instance_id=executor_instance_id,
+            clock=clock,
+        )
+
+
+class Ed25519GrantAuthority(_SignedGrantAuthority):
+    """Asymmetric production grant authority: only Broker holds the private key."""
+
+    def __init__(
+        self,
+        *,
+        executor_instance_id: str,
+        public_key,
+        private_key=None,
+        clock=time.time,
+    ) -> None:
+        if public_key is None or not callable(getattr(public_key, "verify", None)):
+            raise ValueError("Ed25519 public verifier is required.")
+        if private_key is not None and not callable(getattr(private_key, "sign", None)):
+            raise ValueError("Ed25519 private signer is invalid.")
+
+        def verify(payload: bytes, signature: bytes) -> bool:
+            try:
+                public_key.verify(signature, payload)
+                return True
+            except Exception:
+                return False
+
+        super().__init__(
+            signer=private_key.sign if private_key is not None else None,
+            verifier=verify,
+            executor_instance_id=executor_instance_id,
+            clock=clock,
+        )

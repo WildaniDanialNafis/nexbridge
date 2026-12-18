@@ -62,6 +62,12 @@ class RuntimeConfigParsingTests(unittest.TestCase):
         self.assertEqual(config.executor_uid, 1103)
         self.assertEqual(config.shared_gid, 1200)
         self.assertEqual(config.allowed_projects, frozenset({"alpha", "beta"}))
+        spaced = dict(values)
+        spaced["NEXBRIDGE_ALLOWED_PROJECTS"] = "alpha,project with spaces"
+        self.assertEqual(
+            parse_runtime_values(spaced).allowed_projects,
+            frozenset({"alpha", "project with spaces"}),
+        )
 
         for field, bad in (
             ("NEXBRIDGE_AGENT_UID", "0"),
@@ -76,6 +82,36 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             changed[field] = bad
             with self.subTest(field=field, bad=bad), self.assertRaises(ValueError):
                 parse_runtime_values(changed)
+
+
+class RuntimeConfigFileTests(unittest.TestCase):
+    def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
+        content = (
+            "NEXBRIDGE_AGENT_UID=1101\\n"
+            "NEXBRIDGE_BROKER_UID=1102\\n"
+            "NEXBRIDGE_EXECUTOR_UID=1103\\n"
+            "NEXBRIDGE_SHARED_GID=1200\\n"
+            "NEXBRIDGE_PROJECT_ROOT=/var/lib/nexbridge/projects\\n"
+            "NEXBRIDGE_ALLOWED_PROJECTS=alpha\\n"
+            "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\\n"
+            "NEXBRIDGE_EXECUTOR_INSTANCE_ID=0123456789abcdef0123456789abcdef\\n"
+            "NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge/executor.sock\\n"
+            "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\\n"
+        ).encode()
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(content, SimpleNamespace(st_gid=1200)),
+        ):
+            from nexbridge_agent.service_runtime import load_runtime_config
+            config = load_runtime_config(Path("/etc/nexbridge/runtime.env"))
+            self.assertEqual(config.shared_gid, 1200)
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(content, SimpleNamespace(st_gid=1201)),
+        ):
+            from nexbridge_agent.service_runtime import load_runtime_config
+            with self.assertRaises(PermissionError):
+                load_runtime_config(Path("/etc/nexbridge/runtime.env"))
 
 
 class RuntimeBoundaryTests(unittest.TestCase):

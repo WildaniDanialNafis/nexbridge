@@ -1,6 +1,6 @@
 # Per-project Snapshot Isolation — Design
 
-**Status:** Draft design; implementation intentionally not started  
+**Status:** Implemented in draft PR #26; CI and real Ubuntu multi-UID host verification pending  
 **Date:** 2026-12-18  
 **Parent milestone:** Broker/Executor runtime entrypoints (PR #22)
 
@@ -192,6 +192,6 @@ The Executor unit must see the source project tree as read-only. It may write on
 
 ## 11. Explicit non-goals and blockers
 
-This design does not yet provide network isolation, remote Git destination binding, per-project Unix UIDs, immutable audit storage, key rotation, or independent security review. These remain separate production blockers.
+The implemented Executor additionally uses systemd `PrivateNetwork=yes`, AF_UNIX-only service sockets, and namespace restrictions. User-command socket creation is denied by seccomp. Remote Git and local Git mutations remain disabled until destination-bound credentials/egress and owner-approved workspace export/apply are implemented. Per-project Unix UIDs, tamper-evident audit storage, key rotation, fixed abstract socket pre-bind mitigation, real multi-UID Ubuntu validation, and independent security review remain production blockers.
 
 **Production remains NO-GO** until the snapshot/launcher implementation, adversarial Ubuntu tests, and independent review are complete.

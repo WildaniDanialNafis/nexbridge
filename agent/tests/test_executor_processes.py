@@ -26,10 +26,10 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 Path("/etc/ssl/certs"),
                 Path(sys.prefix),
                 Path(sys.base_prefix),
-                Path(sys.executable).resolve(strict=True).parent,
             )
             if path.exists()
         ]
+        self.runtime_executables = [Path(sys.executable).resolve(strict=True)]
         self.runtime_files = [
             path.resolve(strict=True)
             for path in (
@@ -76,6 +76,8 @@ class ExecutorProcessTableTest(unittest.TestCase):
             launcher_argv.extend(["--runtime", str(runtime_path)])
         for runtime_file in self.runtime_files:
             launcher_argv.extend(["--runtime-file", str(runtime_file)])
+        for runtime_executable in self.runtime_executables:
+            launcher_argv.extend(["--runtime-executable", str(runtime_executable)])
         launcher_argv.extend(["--", sys.executable, "-c", code])
         return self.table.start(
             project=self.project,

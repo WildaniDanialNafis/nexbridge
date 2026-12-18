@@ -112,6 +112,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "grant.key"
             path.write_bytes(b"k" * 32)
+            os.chmod(path.parent, 0o750)
             os.chmod(path, 0o640)
             os.chown(path, os.getuid(), os.getgid())
             self.assertEqual(

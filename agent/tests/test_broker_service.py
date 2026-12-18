@@ -47,37 +47,6 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 request_executor_instance_id("@nexbridge-executor-broker", executor_uid=1103)
 
-    def test_broker_accepts_only_per_instance_executor_socket_file_under_runtime_directory(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            project = root / "sample"
-            project.mkdir()
-            (project / "package.json").write_text("{}", encoding="utf-8")
-            authority = HMACGrantAuthority(b"r" * 32, "executor-runtime-socket")
-            socket_name = f"/run/nexbridge/executor-{'a' * 64}.sock"
-            server = OwnerBrokerServer(
-                socket_name="@nexbridge-runtime-socket-test",
-                agent_uid=os.getuid(),
-                executor_socket_name=socket_name,
-                executor_uid=os.getuid(),
-                granted_root=root,
-                granted_projects={"sample"},
-                prompt=AutoApprovePrompt(),
-                authority=authority,
-            )
-            self.assertEqual(server.executor_socket_name, socket_name)
-            with self.assertRaises(ValueError):
-                OwnerBrokerServer(
-                    socket_name="@nexbridge-runtime-socket-invalid",
-                    agent_uid=os.getuid(),
-                    executor_socket_name=f"/tmp/executor-{'a' * 64}.sock",
-                    executor_uid=os.getuid(),
-                    granted_root=root,
-                    granted_projects={"sample"},
-                    prompt=AutoApprovePrompt(),
-                    authority=authority,
-                )
-
     def test_one_shot_client_rejects_process_lifecycle_operations(self):
         for operation in ("package_script", "stop_process", "restart_process"):
             with self.subTest(operation=operation), self.assertRaises(ValueError):

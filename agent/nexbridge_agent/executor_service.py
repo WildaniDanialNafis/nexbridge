@@ -168,6 +168,8 @@ class ExecutorRequestHandler:
         if peer.uid != self.broker_uid:
             raise PermissionError("Hanya owner broker yang boleh meminta eksekusi.")
         envelope = receive_json(connection)
+        if set(envelope) == {"hello"} and envelope["hello"] is True:
+            return {"ok": True, "executor_instance_id": self.authority.executor_instance_id}
         if set(envelope) == {"rpc"} or set(envelope) == {"rpc", "grant"}:
             return self._handle_process_rpc(envelope)
         if set(envelope) != {"request", "grant"}:

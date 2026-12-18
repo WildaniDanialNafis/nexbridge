@@ -41,7 +41,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.verifier.consume(grant, request))
 
     async def test_package_script_prompt_escapes_terminal_control_sequences(self):
-        script_body = "echo ok\\n\\x1b[2J"
+        script_body = "echo ok\n\x1b[2J"
         (self.project / "package.json").write_text(
             json.dumps({"scripts": {"build": script_body}})
         )
@@ -52,9 +52,9 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             argv=["/usr/bin/npm", "run", "build"],
         )
         command = self.prompt.approve.await_args.kwargs["command"]
-        self.assertNotIn("\\x1b", command)
-        self.assertIn("\\\\u001b", command)
-        self.assertIn("\\\\n", command)
+        self.assertNotIn("\x1b", command)
+        self.assertIn("\\u001b", command)
+        self.assertIn("\\n", command)
 
     async def test_denial_does_not_issue_a_grant(self):
         self.prompt.approve.return_value = False

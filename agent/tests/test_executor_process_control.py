@@ -47,6 +47,27 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.assertEqual(result["project"], "demo")
         self.assertTrue(result["process_id"])
 
+    def test_start_accepts_terminal_and_bash_approval_operations(self):
+        argv = [sys.executable, "-c", "print('controlled process')"]
+        for index, operation in enumerate(("command_console", "bash_script"), start=1):
+            with self.subTest(operation=operation):
+                result = self.controller.start(
+                    project_path=str(self.project),
+                    argv=argv,
+                    request=self.approval(operation, argv, f"control-start-{index}"),
+                )
+                self.assertEqual(result["project"], "demo")
+                self.assertTrue(result["process_id"])
+
+    def test_start_rejects_non_process_operation_approval(self):
+        argv = [sys.executable, "-c", "print('must not run')"]
+        with self.assertRaises(PermissionError):
+            self.controller.start(
+                project_path=str(self.project),
+                argv=argv,
+                request=self.approval("git_push", argv, "control-git-push"),
+            )
+
     def test_start_rejects_approval_for_different_argv(self):
         argv = [sys.executable, "-c", "print('actual')"]
         approval = self.approval(

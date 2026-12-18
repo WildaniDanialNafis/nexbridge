@@ -87,4 +87,6 @@ Do not use destructive Bash commands as a deployment smoke test.
 
 ## 6. CI behavior
 
+The repository uses Git's SHA-256 object format. The standard `actions/checkout` implementation initializes a SHA-1 object database and fails with `mismatched algorithms: client sha1; server sha256`. Both workflows therefore download the selected GitHub source tarball through the read-only GitHub API token instead of using `git checkout`. This does not change repository history or write to Git.
+
 The `NexBridge CI` workflow runs for pull requests and pushes to `main`. It runs `npm run qa:local`, builds the OpenNext Cloudflare output, and performs Wrangler dry-run validation for both Workers. CI does not deploy production and does not need Cloudflare credentials.

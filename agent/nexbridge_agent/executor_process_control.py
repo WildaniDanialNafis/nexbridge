@@ -8,6 +8,7 @@ from typing import Any
 
 from .approval_protocol import (
     ApprovalRequest,
+    Ed25519GrantAuthority,
     HMACGrantAuthority,
     SignedApprovalGrant,
     canonical_project_path,

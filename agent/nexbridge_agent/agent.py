@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from .approval import LocalApprovalGate
 from .audit import AuditLog
-from .sandbox import build_sandbox_command, cache_directory
+from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 
 try:
     from websockets.asyncio.client import connect
@@ -886,6 +886,7 @@ async def run() -> None:
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     root = allowed_directory()
+    await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"

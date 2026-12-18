@@ -129,6 +129,9 @@ function relayEnvironment() {
     env: {
       AGENT_TOKEN: "agent-secret",
       DASHBOARD_TOKEN: "dashboard-secret",
+      RELAY_CONNECTION_LIMITER: {
+        async limit() { return { success: true }; },
+      },
       BRIDGE_ROOMS: {
         idFromName(deviceId) { return deviceId; },
         get(deviceId) {
@@ -143,6 +146,18 @@ function relayEnvironment() {
     },
   };
 }
+
+test("relay rate limits WebSocket connection attempts", async () => {
+  const { env, routed } = relayEnvironment();
+  env.RELAY_CONNECTION_LIMITER.limit = async () => ({ success: false });
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+  );
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("Retry-After"), "60");
+  assert.equal(routed.length, 0);
+});
 
 test("relay rejects a missing or invalid bearer token", async () => {
   const { env } = relayEnvironment();

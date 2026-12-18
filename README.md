@@ -36,7 +36,7 @@ Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 - **Process output:** package-script process memakai log polling dan dapat dihentikan/dijalankan ulang melalui Executor. One-shot terminal/Bash production mengirim output setelah command selesai dan tidak dapat dihentikan saat berjalan.
 - **Paste convenience:** editor mendukung Ctrl+Enter/Cmd+Enter dan normalisasi Markdown fences serta prompt terminal umum.
 
-## Contoh Command Console
+## Contoh Command Console (development mode)
 
 Pilih `birthday-card`, lalu tempel satu blok seperti ini:
 
@@ -47,7 +47,7 @@ npm run build && npm run lint
 npm run dev
 ```
 
-Seluruh blok dikirim sebagai satu Bash script. Bash menjalankan perintah secara berurutan sesuai operator dan newline yang kamu tulis. `npm run dev` akan tetap berjalan sebagai managed process sehingga log tampil realtime dan proses bisa dihentikan.
+Contoh ini untuk development mode: seluruh blok dikirim sebagai satu Bash script dan dijalankan berurutan sesuai operator/newline. Pada production mode, Bash Paste adalah one-shot maksimal 120 detik; output baru dikirim setelah selesai dan proses tidak dapat dihentikan. Untuk production, gunakan Git Manager untuk mutasi Git dan Process Manager/terminal package script untuk proses panjang seperti `npm run dev`.
 
 ## Batasan eksekusi
 

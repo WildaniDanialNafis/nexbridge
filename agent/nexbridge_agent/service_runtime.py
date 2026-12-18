@@ -315,6 +315,53 @@ def write_executor_instance_id(path: Path, instance_id: str, *, shared_gid: int)
     _write_executor_instance_file(target, instance_id, shared_gid=shared_gid)
 
 
+def validate_executor_socket_metadata(
+    parent_info: object,
+    socket_info: object,
+    *,
+    expected_uid: int,
+    expected_gid: int,
+) -> None:
+    if (
+        not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != expected_uid
+        or parent_info.st_gid != expected_gid
+        or stat.S_IMODE(parent_info.st_mode) != 0o750
+    ):
+        raise PermissionError("Executor socket directory must be owned by Executor:shared and mode 0750.")
+    if (
+        not stat.S_ISSOCK(socket_info.st_mode)
+        or socket_info.st_uid != expected_uid
+        or socket_info.st_gid != expected_gid
+        or stat.S_IMODE(socket_info.st_mode) != 0o660
+        or socket_info.st_nlink != 1
+    ):
+        raise PermissionError("Executor socket must be a single-link Executor:shared socket with mode 0660.")
+
+
+def validate_executor_socket_file(path: Path, *, expected_uid: int, expected_gid: int) -> Path:
+    target = Path(path)
+    if (
+        not target.is_absolute()
+        or target.parent != Path("/run/nexbridge")
+        or not re.fullmatch(r"executor-[a-f0-9]{64}\\.sock", target.name)
+        or target.parent.is_symlink()
+        or target.is_symlink()
+    ):
+        raise PermissionError("Executor socket path is not a valid per-instance runtime socket.")
+    parent_info = target.parent.lstat()
+    socket_info = target.lstat()
+    validate_executor_socket_metadata(
+        parent_info,
+        socket_info,
+        expected_uid=expected_uid,
+        expected_gid=expected_gid,
+    )
+    if not os.access(target, os.W_OK, effective_ids=True):
+        raise PermissionError("Broker UID cannot connect to the protected Executor socket.")
+    return target
+
+
 def validate_service_identity(
     *,
     role: str,

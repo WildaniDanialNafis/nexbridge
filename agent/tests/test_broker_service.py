@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
 from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution, request_executor_instance_id
+from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
 
@@ -71,10 +72,22 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             executor_name = f"@nexbridge-executor-flow-{suffix}"
             broker_name = f"@nexbridge-owner-broker-flow-{suffix}"
             authority = HMACGrantAuthority(b"q" * 32, f"executor-flow-{suffix}")
+            snapshot_store = root / "snapshots"
+            workspace_store = root / "workspaces"
+            snapshot_store.mkdir(mode=0o700)
+            workspace_store.mkdir(mode=0o700)
+            process_controller = ExecutorProcessController(
+                granted_root=root,
+                granted_projects={"sample"},
+                authority=authority,
+                snapshot_store=snapshot_store,
+                workspace_store=workspace_store,
+            )
             executor_handler = ExecutorRequestHandler(
                 granted_root=root,
                 broker_uid=os.getuid(),
                 authority=authority,
+                process_controller=process_controller,
             )
             executor_server = ExecutorUnixServer(
                 socket_path=Path(executor_name),

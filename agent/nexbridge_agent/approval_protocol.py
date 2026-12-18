@@ -268,6 +268,10 @@ class _SignedGrantAuthority:
         self._consumed: dict[str, float] = {}
         self._lock = threading.Lock()
 
+    @property
+    def executor_instance_id(self) -> str:
+        return self._instance_id
+
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
         if not isinstance(request, ApprovalRequest):
             raise TypeError("Approval request tidak valid.")

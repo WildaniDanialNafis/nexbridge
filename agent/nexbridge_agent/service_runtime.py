@@ -109,23 +109,42 @@ def validate_project_root(root_path: Path, projects: set[str] | frozenset[str]) 
     return root
 
 
-def validate_agent_project_root(root_path: Path, projects: set[str] | frozenset[str]) -> Path:
+def validate_agent_project_root(
+    root_path: Path,
+    projects: set[str] | frozenset[str],
+    *,
+    expected_owner_uid: int = 0,
+    expected_gid: int | None = None,
+) -> Path:
     root = validate_project_root(root_path, projects)
-    if not os.access(root, os.R_OK | os.X_OK, effective_ids=True):
-        raise PermissionError("Agent requires read/list/traverse access to the explicit project root.")
-    if os.access(root, os.W_OK, effective_ids=True):
-        raise PermissionError("Production Agent project root must be read-only.")
+    group_id = os.getegid() if expected_gid is None else expected_gid
+    root_info = root.stat()
+    reject_extended_acl(root, "Agent metadata mirror root")
+    if (
+        root_info.st_uid != expected_owner_uid
+        or root_info.st_gid != group_id
+        or stat.S_IMODE(root_info.st_mode) != 0o550
+    ):
+        raise PermissionError("Agent metadata mirror root must be root-owned, Agent-group-readable, and mode 0550.")
     for name in projects:
         project = root / name
         manifest = project / "package.json"
-        if not os.access(project, os.X_OK, effective_ids=True):
-            raise PermissionError(f"Agent cannot traverse granted project {name!r}.")
-        if os.access(project, os.R_OK, effective_ids=True):
-            raise PermissionError(f"Agent project {name!r} must not be listable; use the metadata-only mirror.")
-        if os.access(project, os.W_OK, effective_ids=True):
-            raise PermissionError(f"Agent project {name!r} must be read-only.")
-        if not os.access(manifest, os.R_OK, effective_ids=True):
-            raise PermissionError(f"Agent requires read access to {name!r}/package.json.")
+        project_info = project.stat()
+        manifest_info = manifest.stat()
+        reject_extended_acl(project, f"Agent metadata project {name!r}")
+        reject_extended_acl(manifest, f"Agent metadata manifest {name!r}")
+        if (
+            project_info.st_uid != expected_owner_uid
+            or project_info.st_gid != group_id
+            or stat.S_IMODE(project_info.st_mode) != 0o510
+        ):
+            raise PermissionError(f"Agent metadata project {name!r} must be root-owned, non-listable, and mode 0510.")
+        if (
+            manifest_info.st_uid != expected_owner_uid
+            or manifest_info.st_gid != group_id
+            or stat.S_IMODE(manifest_info.st_mode) != 0o440
+        ):
+            raise PermissionError(f"Agent metadata {name!r}/package.json must be root-owned and mode 0440.")
     return root
 
 

@@ -349,6 +349,7 @@ class ManagedProcess:
     output: deque[str] = field(default_factory=lambda: deque(maxlen=100))
     watcher: asyncio.Task | None = None
     stop_requested: bool = False
+    operator_email: str | None = None
 
     def public(self) -> dict:
         return {
@@ -386,12 +387,19 @@ class ProcessManager:
         if self.audit_log is not None:
             self.audit_log.record(event, **fields)
 
-    async def _approve_local(self, project: str, operation: str, command: str, request_id: str | None = None) -> None:
+    async def _approve_local(
+        self,
+        project: str,
+        operation: str,
+        command: str,
+        request_id: str | None = None,
+        operator_email: str | None = None,
+    ) -> None:
         if not self.require_local_approval:
             return
         command_digest = hashlib.sha256(command.encode("utf-8")).hexdigest()
         try:
-            approved = await self.approval_gate.approve(project=project, operation=operation, command=command)
+            approved = await self.approval_gate.approve(project=project, operation=operation, command=command, operator=operator_email)
         except Exception as exc:
             self._audit(
                 "local_approval_unavailable",
@@ -400,6 +408,7 @@ class ProcessManager:
                 operation=operation,
                 command_sha256=command_digest,
                 reason=type(exc).__name__,
+                operator_email=operator_email,
             )
             raise
         self._audit(
@@ -410,6 +419,7 @@ class ProcessManager:
             command_sha256=command_digest,
             approved=approved,
             approval_method="agent_host_tty",
+            operator_email=operator_email,
         )
         if not approved:
             raise ValueError("Persetujuan lokal ditolak. Operasi dibatalkan.")
@@ -450,6 +460,7 @@ class ProcessManager:
         package_manager: str,
         raw_command: str | None = None,
         request_id: str | None = None,
+        operator_email: str | None = None,
     ) -> ManagedProcess:
         active = sum(1 for item in self.processes.values() if item.status in {"running", "stopping"})
         if active >= MAX_ACTIVE_PROCESSES:
@@ -457,7 +468,7 @@ class ProcessManager:
         path = project_directory(self.root, project)
         process_id = secrets.token_hex(6)
         command_digest = hashlib.sha256((raw_command or command).encode("utf-8")).hexdigest()
-        self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest)
+        self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest, operator_email=operator_email)
         try:
             launch_argv = self._sandbox_argv(path, argv)
         except Exception as exc:
@@ -480,7 +491,7 @@ class ProcessManager:
             start_new_session=True,
         )
         try:
-            self._audit("execution_started", request_id=request_id, process_id=process_id, project=project, kind=kind, pid=process.pid)
+            self._audit("execution_started", request_id=request_id, process_id=process_id, project=project, kind=kind, pid=process.pid, operator_email=operator_email)
         except Exception:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -500,6 +511,7 @@ class ProcessManager:
             cwd=str(path),
             process=process,
             started_at=datetime.now(timezone.utc).isoformat(),
+            operator_email=operator_email,
         )
         self.processes[process_id] = record
         self._trim_history()
@@ -513,6 +525,7 @@ class ProcessManager:
         script: str,
         request_id: str | None = None,
         require_local_approval: bool = True,
+        operator_email: str | None = None,
     ) -> ManagedProcess:
         path = project_directory(self.root, project)
         package = read_package(path)
@@ -528,10 +541,12 @@ class ProcessManager:
                 "package script",
                 f"{manager} run {script}\npackage.json script body:\n{script_body}",
                 request_id,
+                operator_email,
             )
         return await self._launch(
             project, argv, f"{manager} run {script}", "script", script, manager,
             request_id=request_id,
+            operator_email=operator_email,
         )
 
     async def start_terminal(
@@ -541,6 +556,7 @@ class ProcessManager:
         approved: bool,
         request_id: str | None = None,
         require_local_approval: bool = True,
+        operator_email: str | None = None,
     ) -> ManagedProcess:
         path = project_directory(self.root, project)
         argv, display_command, mutating = parse_terminal_command(command)
@@ -556,10 +572,10 @@ class ProcessManager:
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
             approval_command += f"\npackage.json script body:\n{scripts[argv[2]]}"
         if require_local_approval:
-            await self._approve_local(project, "command console", approval_command, request_id)
+            await self._approve_local(project, "command console", approval_command, request_id, operator_email)
         return await self._launch(
             project, argv, display_command, "terminal", "terminal", "command-console",
-            raw_command=command, request_id=request_id,
+            raw_command=command, request_id=request_id, operator_email=operator_email,
         )
 
     async def start_shell_script(
@@ -569,6 +585,7 @@ class ProcessManager:
         approved: bool,
         request_id: str | None = None,
         require_local_approval: bool = True,
+        operator_email: str | None = None,
     ) -> ManagedProcess:
         """Run a pasted multi-line Bash script as a managed process.
 
@@ -583,7 +600,7 @@ class ProcessManager:
         if not approved:
             raise ValueError("Eksekusi Bash membutuhkan persetujuan eksplisit.")
         if require_local_approval:
-            await self._approve_local(project, "Bash script", clean_script, request_id)
+            await self._approve_local(project, "Bash script", clean_script, request_id, operator_email)
         bash = shutil.which("bash")
         if not bash:
             raise ValueError("Bash tidak ditemukan di laptop.")
@@ -593,7 +610,7 @@ class ProcessManager:
         argv = [bash, "--noprofile", "--norc", "-c", clean_script]
         return await self._launch(
             project, argv, label, "shell", "shell-script", "bash",
-            raw_command=clean_script, request_id=request_id,
+            raw_command=clean_script, request_id=request_id, operator_email=operator_email,
         )
 
     async def git_status(self, project: str, request_id: str | None = None) -> None:
@@ -667,6 +684,7 @@ class ProcessManager:
         message: str = "",
         branch: str = "",
         request_id: str | None = None,
+        operator_email: str | None = None,
     ) -> None:
         path = project_directory(self.root, project)
         if not is_git_repository(path):
@@ -705,7 +723,7 @@ class ProcessManager:
         if mutating and not approved:
             raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
         if mutating:
-            await self._approve_local(project, f"Git {action}", "git " + " ".join(args), request_id)
+            await self._approve_local(project, f"Git {action}", "git " + " ".join(args), request_id, operator_email)
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         try:
@@ -713,7 +731,7 @@ class ProcessManager:
             proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
             output = raw.decode("utf-8", errors="replace")[-10000:]
-            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=proc.returncode == 0, exit_code=proc.returncode)
+            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=proc.returncode == 0, exit_code=proc.returncode, operator_email=operator_email)
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)
         except asyncio.TimeoutError:
@@ -722,7 +740,7 @@ class ProcessManager:
             except ProcessLookupError:
                 pass
             await proc.wait()
-            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=False, outcome="timeout")
+            self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=False, outcome="timeout", operator_email=operator_email)
             raise ValueError("Operasi Git melewati batas waktu 90 detik.")
 
     async def _watch(self, record: ManagedProcess) -> None:
@@ -766,6 +784,7 @@ class ProcessManager:
         process_id: str,
         request_id: str | None = None,
         require_local_approval: bool = True,
+        operator_email: str | None = None,
     ) -> None:
         record = self.processes.get(process_id)
         if not record:
@@ -773,7 +792,7 @@ class ProcessManager:
         if record.status != "running" or record.process.returncode is not None:
             raise ValueError("Proses tersebut sudah selesai.")
         if require_local_approval:
-            await self._approve_local(record.project, "stop process", f"Stop {record.kind}: {record.command}", request_id)
+            await self._approve_local(record.project, "stop process", f"Stop {record.kind}: {record.command}", request_id, operator_email)
         record.stop_requested = True
         record.status = "stopping"
         try:
@@ -790,7 +809,13 @@ class ProcessManager:
             await record.process.wait()
         await self.send({"type": "process_stopped", "request_id": request_id, "process_id": process_id})
 
-    async def restart(self, process_id: str, request_id: str | None = None, approved: bool = False) -> ManagedProcess:
+    async def restart(
+        self,
+        process_id: str,
+        request_id: str | None = None,
+        approved: bool = False,
+        operator_email: str | None = None,
+    ) -> ManagedProcess:
         record = self.processes.get(process_id)
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
@@ -803,14 +828,15 @@ class ProcessManager:
             "restart process",
             f"Restart {kind}: {record.command}\nCommand to rerun:\n{restart_command}",
             request_id,
+            operator_email,
         )
         if record.status in {"running", "stopping"} or record.process.returncode is None:
-            await self.stop(process_id, require_local_approval=False)
+            await self.stop(process_id, require_local_approval=False, operator_email=operator_email)
         if kind == "shell" and raw_command:
-            return await self.start_shell_script(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False)
+            return await self.start_shell_script(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False, operator_email=operator_email)
         if kind == "terminal" and raw_command:
-            return await self.start_terminal(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False)
-        return await self.start(project, script, request_id, require_local_approval=False)
+            return await self.start_terminal(project, raw_command, approved=approved, request_id=request_id, require_local_approval=False, operator_email=operator_email)
+        return await self.start(project, script, request_id, require_local_approval=False, operator_email=operator_email)
 
     async def handle(self, raw: str) -> None:
         request_id = None
@@ -822,14 +848,24 @@ class ProcessManager:
                 raise ValueError("Operasi tidak didukung.")
             request_id = message.get("request_id")
             kind = message["type"]
+            candidate_email = message.get("operator_email")
+            operator_email = (
+                candidate_email.strip().lower()
+                if message.get("operator_authentication") == "cloudflare_access"
+                and isinstance(candidate_email, str)
+                and len(candidate_email) <= 320
+                and re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,255}", candidate_email.strip())
+                else None
+            )
             if kind in {"run_script", "run_terminal_command", "run_shell_script", "git_action", "stop_process", "restart_process"}:
                 self._audit(
                     "command_requested", request_id=request_id, operation=kind,
                     project=message.get("project") if isinstance(message.get("project"), str) else None,
                     client_approval_flag=bool(message.get("approved")),
+                    operator_email=operator_email,
                 )
                 if message.get("approved") is True:
-                    self._audit("client_approval_flag_received", request_id=request_id, operation=kind)
+                    self._audit("client_approval_flag_received", request_id=request_id, operation=kind, operator_email=operator_email)
             if kind == "list_folders":
                 await self.send({"type": "folder_list", "request_id": request_id, "folders": list_folders(self.root)})
             elif kind == "create_folder":
@@ -847,28 +883,28 @@ class ProcessManager:
                     for line in list(record.output)[-20:]:
                         await self.send({"type": "process_log", "process_id": record.process_id, "line": line, "replay": True})
             elif kind == "run_script":
-                await self.start(message.get("project"), message.get("script"), request_id)
+                await self.start(message.get("project"), message.get("script"), request_id, operator_email=operator_email)
             elif kind == "stop_process":
-                await self.stop(message.get("process_id"), request_id)
+                await self.stop(message.get("process_id"), request_id, operator_email=operator_email)
             elif kind == "restart_process":
-                await self.restart(message.get("process_id"), request_id, bool(message.get("approved")))
+                await self.restart(message.get("process_id"), request_id, bool(message.get("approved")), operator_email)
             elif kind == "git_status":
                 await self.git_status(message.get("project"), request_id)
             elif kind == "git_action":
                 await self.git_action(
                     message.get("project"), message.get("action"),
                     bool(message.get("approved")), message.get("message", ""),
-                    message.get("branch", ""), request_id,
+                    message.get("branch", ""), request_id, operator_email,
                 )
             elif kind == "run_terminal_command":
                 await self.start_terminal(
                     message.get("project"), message.get("command", ""),
-                    bool(message.get("approved")), request_id,
+                    bool(message.get("approved")), request_id, operator_email=operator_email,
                 )
             elif kind == "run_shell_script":
                 await self.start_shell_script(
                     message.get("project"), message.get("script", ""),
-                    bool(message.get("approved")), request_id,
+                    bool(message.get("approved")), request_id, operator_email=operator_email,
                 )
         except FileExistsError:
             await self.send({"type": "error", "request_id": request_id, "message": "Folder dengan nama tersebut sudah ada."})

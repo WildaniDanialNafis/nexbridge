@@ -121,10 +121,26 @@ async def verify_sandbox(project_path: Path) -> None:
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        exit_hints = {
+            200: "EXIT_CHDIR: systemd gagal berpindah ke direktori kerja proyek.",
+            203: "EXIT_EXEC: executable preflight tidak dapat dijalankan.",
+            217: "EXIT_USER: systemd gagal menyiapkan kredensial atau user namespace (PrivateUsers).",
+            218: (
+                "EXIT_CAPABILITIES: systemd gagal menurunkan atau menerapkan Linux capabilities. "
+                "Periksa kebijakan capability/kernel dan journal unit; jangan menonaktifkan "
+                "pembatasan sandbox untuk melewati kegagalan ini."
+            ),
+            219: "EXIT_CGROUP: systemd gagal menyiapkan control group service.",
+        }
+        hint = exit_hints.get(process.returncode, f"systemd service exit code {process.returncode}")
+        diagnostic = detail or hint
+        if detail and process.returncode in exit_hints:
+            diagnostic = f"{hint} Detail: {detail}"
         raise RuntimeError(
             "Sandbox systemd tidak aktif atau tidak dapat membatasi filesystem. "
             "Eksekusi Agent dinonaktifkan. "
-            + (detail or f"exit code {process.returncode}")
+            f"Unit: {unit_name}. {diagnostic} "
+            f"Periksa: journalctl --user -b -u {unit_name} --no-pager -n 40"
         )
 
 

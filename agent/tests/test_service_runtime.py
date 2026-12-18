@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from nexbridge_agent.service_runtime import (
+    ExecutorCommandSandbox,
     build_executor_sandbox_command,
     load_grant_key,
     parse_project_names,
@@ -86,6 +87,24 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             symlink.symlink_to(path)
             with self.assertRaises(PermissionError):
                 load_grant_key(symlink, expected_gid=os.getgid(), expected_owner_uid=os.getuid())
+
+    def test_executor_sandbox_object_uses_private_cache_and_hidden_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            cache_root = root / "cache-root"
+            hidden = root / "private"
+            for path in (project, cache_root, hidden):
+                path.mkdir(mode=0o700)
+            sandbox = ExecutorCommandSandbox(
+                cache_root=cache_root,
+                inaccessible_paths=[hidden],
+                systemd_run="/usr/bin/systemd-run",
+            )
+            command = sandbox(["/usr/bin/node", "--version"], project, {"PATH": "/usr/bin"})
+            self.assertIn("--user", command)
+            self.assertTrue(any(str(sandbox.cache_for(project)) in item for item in command))
+            self.assertTrue(any(str(hidden) in item for item in command))
 
     def test_executor_sandbox_hides_authority_state_and_limits_writes(self):
         with tempfile.TemporaryDirectory() as temporary:

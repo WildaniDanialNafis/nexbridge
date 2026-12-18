@@ -56,6 +56,17 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("\\u001b", command)
         self.assertIn("\\n", command)
 
+    async def test_generic_command_prompt_escapes_terminal_control_sequences(self):
+        await self.broker.approve(
+            request_id="broker-generic-terminal-safe",
+            project_name="sample-app",
+            operation="bash_script",
+            argv=["/bin/bash", "-c", "echo \x1b[31m"],
+        )
+        command = self.prompt.approve.await_args.kwargs["command"]
+        self.assertNotIn("\x1b", command)
+        self.assertIn("\\u001b", command)
+
     async def test_denial_does_not_issue_a_grant(self):
         self.prompt.approve.return_value = False
         with patch.object(self.signer, "issue", wraps=self.signer.issue) as issue:

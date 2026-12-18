@@ -292,7 +292,7 @@ class OwnerBrokerServer:
                 except socket.timeout:
                     continue
                 with connection:
-                    connection.settimeout(5)
+                    connection.settimeout(130)
                     try:
                         self._handle(connection)
                     except Exception as exc:
@@ -394,5 +394,5 @@ async def request_process_rpc(
         socket_name,
         broker_uid,
         payload,
-        timeout_seconds=15,
+        timeout_seconds=130 if action in {"start", "stop"} else 10,
     )

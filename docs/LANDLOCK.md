@@ -29,9 +29,9 @@ Snapshot and workspace paths must be separate, non-overlapping, real directories
 
 ## Metadata limitation: not a fully immutable snapshot
 
-Landlock does not restrict several metadata operations, including `stat`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl`, and `access`. The current snapshot copy is owned by the Executor UID, so a sandboxed child running under that same UID can change file or directory metadata (for example, chmod a snapshot file or directory). Landlock still denies content writes/truncation to the snapshot, but metadata changes can invalidate its digest or cause denial of service to later reuse.
+Landlock does not restrict several metadata operations, including `stat`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl`, and `access`. The current snapshot, workspace stores, and Executor StateDirectory are owned by the Executor UID, so a sandboxed child running under that same UID can change metadata on any such path it can resolve. For example, it can chmod a snapshot file or store ancestor, invalidating a digest or locking the Executor out of its state directory. Landlock still denies content writes/truncation to the snapshot, but metadata changes can cause denial of service and break later snapshot reuse.
 
-Therefore this policy provides **content-write isolation, not complete snapshot immutability**. A production design must make snapshots owned by a separate trusted UID or expose them through a genuinely read-only mount/volume before untrusted commands run. This module does not provision such an identity or mount. Do not describe an Executor-owned snapshot as immutable until that additional boundary is implemented and tested.
+Therefore this policy provides **content-write isolation, not complete snapshot immutability or same-UID state-directory integrity**. A production design must make snapshots and Executor state stores owned by a separate trusted UID, or expose snapshots through a genuinely read-only mount/volume, while commands run under a distinct execution UID. This module does not provision those identities or mounts. Do not describe an Executor-owned snapshot as immutable or the state directory as tamper-resistant until that additional boundary is implemented and tested.
 
 ## Process requirements
 

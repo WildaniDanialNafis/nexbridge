@@ -191,6 +191,7 @@ class ExecutorProcessControllerTest(unittest.TestCase):
             grant=stop_grant,
         )
         self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(list(self.workspace_store.iterdir()), [])
 
     def test_stop_rejects_grant_for_another_process(self):
         request, grant = self.approval("package_script", self.argv)

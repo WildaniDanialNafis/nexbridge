@@ -256,7 +256,12 @@ class ExecutorUnixServerTest(unittest.TestCase):
             server = ExecutorUnixServer(socket_path=name, handler=handler)
             listener = server.bind()
             try:
-                self.assertTrue(listener.getsockname().startswith(b"\\0nexbridge-"))
+                address = listener.getsockname()
+                self.assertTrue(
+                    address.startswith("\\0nexbridge-")
+                    if isinstance(address, str)
+                    else address.startswith(b"\\0nexbridge-")
+                )
             finally:
                 listener.close()
 

@@ -40,6 +40,14 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
                     operation="bash_script", argv=["/bin/bash", "-c", "id"])
             issue.assert_not_called()
 
+    async def test_broker_sanitizes_untrusted_operator_metadata(self):
+        await self.broker.approve(request_id="broker-safe-label", project_name="sample-app",
+            operation="package_script", argv=["npm", "run", "build"],
+            operator_email="admin@example.com\x1b[31m")
+        label = self.prompt.approve.await_args.kwargs["operator"]
+        self.assertNotIn("\x1b", label)
+        self.assertIn("tidak diverifikasi broker", label)
+
     async def test_broker_rejects_project_without_explicit_grant(self):
         with self.assertRaisesRegex(PermissionError, "belum diberikan izin eksplisit"):
             await self.broker.approve(request_id="broker-4", project_name="other-app",

@@ -172,6 +172,17 @@ export class DeviceRoom {
         return;
       }
 
+      // Never leave dashboard requests hanging or implicitly queue them while
+      // the device Agent is offline. Status polling is handled above.
+      if (role === "dashboard" && ![...this.sockets.values()].includes("agent")) {
+        send(server, {
+          type: "error",
+          request_id: message.request_id,
+          message: "Agent Offline. Operasi ditolak karena tidak ada Agent yang terhubung.",
+        });
+        return;
+      }
+
       if (role === "dashboard" && COMMAND_REQUESTS.has(message.type)) {
         const verifiedEmail = this.socketIdentities.get(server);
         const clientIp = this.socketIps.get(server);

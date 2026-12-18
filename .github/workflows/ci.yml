@@ -12,6 +12,7 @@ on:
       - security/approval-grant-protocol
       - security/owner-broker-ipc-core
       - security/isolated-executor-integration
+      - security/production-execution-no-go-gate
   push:
     branches:
       - main

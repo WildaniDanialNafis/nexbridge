@@ -97,6 +97,7 @@ class ExecutorProcessTable:
             or not workspace.is_dir()
             or not isinstance(workspace_id, str)
             or not _WORKSPACE_ID.fullmatch(workspace_id)
+            or workspace.name != workspace_id
             or not isinstance(snapshot_sha256, str)
             or not _SNAPSHOT_SHA256.fullmatch(snapshot_sha256)
             or len(argv) < 9
@@ -157,6 +158,8 @@ class ExecutorProcessTable:
                 process.wait()
                 if record.reader.is_alive():
                     record.reader.join(timeout=5)
+                if process.stdout is not None:
+                    process.stdout.close()
                 self._records.pop(process_id, None)
                 if self.cleanup_workspace is not None:
                     self.cleanup_workspace(workspace_id)

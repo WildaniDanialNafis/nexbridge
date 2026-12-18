@@ -31,6 +31,7 @@ def run(env_file: Path) -> None:
         executor_uid=config.executor_uid,
         shared_gid=config.shared_gid,
     )
+    require_controlling_tty()
     project_root = validate_project_access(
         config.project_root,
         config.allowed_projects,
@@ -54,7 +55,6 @@ def run(env_file: Path) -> None:
 
     # The Broker deliberately stays attached to the owner's terminal. A
     # detached service cannot safely satisfy the existing out-of-band prompt.
-    require_controlling_tty()
     server = OwnerBrokerServer(
         socket_name=config.broker_socket,
         agent_uid=config.agent_uid,

@@ -354,7 +354,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status["behind"], 1)
             self.assertEqual(status["modified"], ["README.md"])
             self.assertEqual(status["untracked"], ["notes.txt"])
-            await manager.git_action("sample-app", "push", approved=True, request_id="git-push-1")
+            await manager.git_action("sample-app", "push", approved=True, branch="main", request_id="git-push-1")
             self.assertEqual([call.kwargs["operation"] for call in request.await_args_list], ["command_console", "git_push"])
             self.assertTrue(any(item.get("action") == "push" and item["type"] == "git_result" for item in websocket.messages))
         await manager.shutdown()

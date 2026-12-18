@@ -67,6 +67,8 @@ class ExecutorProcessControllerTest(unittest.TestCase):
             grant=grant,
         )
         self.assertEqual(result["project"], "demo")
+        self.assertEqual(result["script"], "dev")
+        self.assertEqual(result["package_manager"], "npm")
         self.assertTrue(result["process_id"])
 
     def test_start_rejects_approval_for_different_argv(self):

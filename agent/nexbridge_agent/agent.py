@@ -19,6 +19,7 @@ from .approval import LocalApprovalGate
 from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 from .runtime_guard import validate_execution_target
+from .broker_service import request_process_rpc
 
 try:
     from websockets.asyncio.client import connect
@@ -351,6 +352,36 @@ def build_relay_headers(
     return headers
 
 
+
+@dataclass
+class RemoteManagedProcess:
+    process_id: str
+    project: str
+    script: str
+    package_manager: str
+    command: str
+    kind: str
+    argv: list[str]
+    cwd: str
+    pid: int | None
+    started_at: str
+    status: str = "running"
+    exit_code: int | None = None
+    output: deque[str] = field(default_factory=lambda: deque(maxlen=100))
+    sequence: int = 0
+    poller: asyncio.Task | None = None
+    operator_email: str | None = None
+
+    def public(self) -> dict:
+        return {
+            "process_id": self.process_id, "project": self.project,
+            "script": self.script, "package_manager": self.package_manager,
+            "kind": self.kind, "command": self.command, "cwd": self.cwd,
+            "pid": self.pid, "started_at": self.started_at,
+            "status": self.status, "exit_code": self.exit_code,
+        }
+
+
 @dataclass
 class ManagedProcess:
     process_id: str
@@ -395,6 +426,8 @@ class ProcessManager:
         require_local_approval: bool = True,
         sandbox_required: bool = True,
         execution_mode: str = "production",
+        broker_socket_name: str | None = None,
+        broker_uid: int | None = None,
     ):
         if execution_mode not in {"development", "production"}:
             raise ValueError("execution_mode must be 'development' or 'production'.")
@@ -405,6 +438,9 @@ class ProcessManager:
         self.require_local_approval = require_local_approval
         self.sandbox_required = sandbox_required
         self.execution_mode = execution_mode
+        self.broker_socket_name = broker_socket_name
+        self.broker_uid = broker_uid
+        self.remote_processes: dict[str, RemoteManagedProcess] = {}
         self.approval_gate = LocalApprovalGate()
 
     def _assert_direct_execution_allowed(self) -> None:
@@ -417,6 +453,79 @@ class ProcessManager:
     def _audit(self, event: str, **fields) -> None:
         if self.audit_log is not None:
             self.audit_log.record(event, **fields)
+
+
+    async def _request_remote_process(self, *, action: str, project: str,
+        request_id: str | None = None, process_id: str | None = None,
+        argv: list[str] | None = None, after_sequence: int | None = None,
+        operator_email: str | None = None) -> dict:
+        if (not isinstance(self.broker_socket_name, str) or not self.broker_socket_name
+            or type(self.broker_uid) is not int or self.broker_uid < 0):
+            raise RuntimeError("Production mode requires an explicitly configured isolated Broker/Executor socket and Broker UID.")
+        result = await request_process_rpc(
+            socket_name=self.broker_socket_name, broker_uid=self.broker_uid,
+            action=action, request_id=request_id or secrets.token_urlsafe(18),
+            project=project, argv=argv, process_id=process_id,
+            after_sequence=after_sequence, operator_email=operator_email,
+        )
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            error = result.get("error", "Broker process RPC failed") if isinstance(result, dict) else "Invalid Broker response"
+            raise RuntimeError(f"Isolated Broker/Executor rejected {action}: {error}")
+        return result
+
+    async def _poll_remote_process(self, record: RemoteManagedProcess) -> None:
+        failures = 0
+        while record.status in {"running", "stopping"}:
+            try:
+                result = await self._request_remote_process(
+                    action="read", project=record.project,
+                    process_id=record.process_id, after_sequence=record.sequence,
+                )
+                failures = 0
+                for item in result.get("lines", []):
+                    sequence, line = item.get("sequence"), item.get("line")
+                    if type(sequence) is int and sequence > record.sequence and isinstance(line, str):
+                        record.sequence = sequence
+                        clean_line = line[:MAX_LOG_LINE]
+                        record.output.append(clean_line)
+                        await self.send({"type": "process_log", "process_id": record.process_id,
+                            "timestamp": datetime.now(timezone.utc).isoformat(), "line": clean_line})
+                record.status = result.get("status", record.status)
+                record.exit_code = result.get("exit_code")
+                if record.status not in {"running", "stopping"}:
+                    await self.send({"type": "process_exit", "process_id": record.process_id,
+                        "exit_code": record.exit_code, "status": record.status})
+                    return
+            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+                failures += 1
+                if failures >= 3:
+                    await self.send({"type": "error", "request_id": None,
+                        "message": f"Status proses terisolasi tidak dapat diperbarui: {type(exc).__name__}"})
+                    return
+            await asyncio.sleep(0.5 if failures == 0 else min(2.0, failures * 0.5))
+
+    async def _start_remote_script(self, project: str, script: str, argv: list[str],
+        manager: str, request_id: str | None, operator_email: str | None) -> RemoteManagedProcess:
+        result = await self._request_remote_process(action="start", project=project,
+            request_id=request_id, argv=argv, operator_email=operator_email)
+        process_id = result.get("process_id")
+        if not isinstance(process_id, str) or not process_id:
+            raise RuntimeError("Isolated Executor returned an invalid process ID.")
+        path = project_directory(self.root, project)
+        record = RemoteManagedProcess(process_id=process_id, project=project, script=script,
+            package_manager=manager, command=f"{manager} run {script}", kind="script",
+            argv=argv, cwd=str(path), pid=result.get("pid") if type(result.get("pid")) is int else None,
+            started_at=datetime.now(timezone.utc).isoformat(),
+            status=result.get("status", "running"), exit_code=result.get("exit_code"),
+            operator_email=operator_email)
+        self.remote_processes[process_id] = record
+        await self.send({"type": "process_started", "request_id": request_id, **record.public()})
+        if record.status in {"running", "stopping"}:
+            record.poller = asyncio.create_task(self._poll_remote_process(record))
+        else:
+            await self.send({"type": "process_exit", "process_id": process_id,
+                "exit_code": record.exit_code, "status": record.status})
+        return record
 
     async def _approve_local(
         self,
@@ -579,7 +688,7 @@ class ProcessManager:
         request_id: str | None = None,
         require_local_approval: bool = True,
         operator_email: str | None = None,
-    ) -> ManagedProcess:
+    ) -> ManagedProcess | RemoteManagedProcess:
         path = project_directory(self.root, project)
         package = read_package(path)
         scripts = package.get("scripts", {})
@@ -587,6 +696,8 @@ class ProcessManager:
             raise ValueError("Script tidak ditemukan pada package.json proyek ini.")
         manager = detect_package_manager(path, package)
         argv = build_script_command(manager, script)
+        if self.execution_mode == "production":
+            return await self._start_remote_script(project, script, argv, manager, request_id, operator_email)
         if require_local_approval:
             script_body = scripts[script]
             await self._approve_local(
@@ -841,6 +952,20 @@ class ProcessManager:
         require_local_approval: bool = True,
         operator_email: str | None = None,
     ) -> None:
+        if self.execution_mode == "production":
+            record = self.remote_processes.get(process_id)
+            if record is None:
+                raise ValueError("Proses terisolasi tidak ditemukan atau belum dimuat.")
+            if record.status not in {"running", "stopping"}:
+                raise ValueError("Proses tersebut sudah selesai.")
+            result = await self._request_remote_process(action="stop", project=record.project,
+                request_id=request_id, process_id=process_id, operator_email=operator_email)
+            record.status = result.get("status", "stopped")
+            record.exit_code = result.get("exit_code")
+            await self.send({"type": "process_stopped", "request_id": request_id, "process_id": process_id})
+            if record.poller is None or record.poller.done():
+                record.poller = asyncio.create_task(self._poll_remote_process(record))
+            return
         record = self.processes.get(process_id)
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")
@@ -870,7 +995,16 @@ class ProcessManager:
         request_id: str | None = None,
         approved: bool = False,
         operator_email: str | None = None,
-    ) -> ManagedProcess:
+    ) -> ManagedProcess | RemoteManagedProcess:
+        if self.execution_mode == "production":
+            record = self.remote_processes.get(process_id)
+            if record is None or not record.script:
+                raise ValueError("Restart hanya tersedia untuk script yang masih memiliki metadata Agent.")
+            if record.status in {"running", "stopping"}:
+                await self.stop(process_id, request_id, operator_email=operator_email)
+            # Stop and start are two independent Broker approvals, never one bypass.
+            return await self.start(record.project, record.script, request_id=request_id,
+                require_local_approval=False, operator_email=operator_email)
         record = self.processes.get(process_id)
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")

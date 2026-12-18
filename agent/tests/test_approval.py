@@ -55,7 +55,7 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
         with patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
             Path, "open", return_value=tty
         ):
-            await gate.approve(project="sample-app", operation="Bash script", command="printf '\\x1b[2J' \u202e")
+            await gate.approve(project="sample-app", operation="Bash script", command="printf '\x1b[2J' \u202e")
         rendered = "".join(tty.writes)
         self.assertIn("\\u001b", rendered)
         self.assertIn("\\u202e", rendered)

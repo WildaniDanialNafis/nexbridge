@@ -144,7 +144,7 @@ class RuntimeConfigFileTests(unittest.TestCase):
             "NEXBRIDGE_ALLOWED_PROJECTS=alpha\n"
             "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/grant-private.key\n"
             "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE=/etc/nexbridge/grant-public.key\n"
-            "NEXBRIDGE_EXECUTOR_SOCKET=@nexbridge-executor-broker\n"
+            "NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge/executor.sock\n"
             "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\n"
         ).encode()
         with patch(

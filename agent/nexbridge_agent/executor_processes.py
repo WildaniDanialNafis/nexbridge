@@ -82,11 +82,11 @@ class ExecutorProcessTable:
         package_manager: str = "",
     ) -> dict[str, Any]:
         if not isinstance(argv, list) or any(
-            not isinstance(part, str) or not part or "\\x00" in part for part in argv
+            not isinstance(part, str) or not part or "\x00" in part for part in argv
         ):
             raise ValueError("Argumen proses tidak valid.")
         if not isinstance(environment, dict) or any(
-            not isinstance(key, str) or not isinstance(value, str) or "\\x00" in key or "\\x00" in value
+            not isinstance(key, str) or not isinstance(value, str) or "\x00" in key or "\x00" in value
             for key, value in environment.items()
         ):
             raise ValueError("Lingkungan proses sandbox tidak valid.")
@@ -99,11 +99,11 @@ class ExecutorProcessTable:
             or not _WORKSPACE_ID.fullmatch(workspace_id)
             or not isinstance(snapshot_sha256, str)
             or not _SNAPSHOT_SHA256.fullmatch(snapshot_sha256)
-            or not isinstance(argv, list)
             or len(argv) < 9
             or not Path(argv[0]).is_absolute()
             or argv[1:3] != ["-m", "nexbridge_agent.sandbox_launcher"]
             or argv[3] != "--snapshot"
+            or not Path(argv[4]).is_absolute()
             or Path(argv[4]).name != snapshot_sha256
             or Path(argv[4]).is_symlink()
             or not Path(argv[4]).is_dir()

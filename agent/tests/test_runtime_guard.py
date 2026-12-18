@@ -9,9 +9,21 @@ class ExecutionTargetGuardTest(unittest.TestCase):
             with self.subTest(url=url):
                 validate_execution_target(url, "development")
 
-    def test_blocks_production_even_when_relay_uses_tls(self):
-        with self.assertRaisesRegex(RuntimeError, "Production execution is blocked"):
+    def test_production_requires_explicit_broker_configuration(self):
+        with self.assertRaisesRegex(RuntimeError, "explicit Broker"):
             validate_execution_target("wss://relay.example.com", "production")
+
+    def test_allows_tls_production_relay_only_with_broker_configuration(self):
+        validate_execution_target(
+            "wss://relay.example.com",
+            "production",
+            broker_configured=True,
+        )
+
+    def test_production_rejects_non_tls_or_credentialed_relay(self):
+        for url in ("ws://relay.example.com", "wss://user:secret@relay.example.com"):
+            with self.subTest(url=url), self.assertRaises(RuntimeError):
+                validate_execution_target(url, "production", broker_configured=True)
 
     def test_blocks_remote_relay_in_development_mode(self):
         for url in ("wss://relay.example.com", "ws://192.168.1.10:8787"):

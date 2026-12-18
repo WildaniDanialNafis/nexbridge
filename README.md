@@ -62,7 +62,7 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 - Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menyetujui di dashboard maupun terminal Agent.
 - Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.
-- Verifikasi identitas Cloudflare Access dan pengikatan email operator ke setiap perintah tersedia di relay Worker, tetapi hanya aktif jika Access dikonfigurasi dan `REQUIRE_ACCESS_IDENTITY=true`. Agent memerlukan Service Token Cloudflare Access untuk mode ini.
+- Verifikasi identitas Cloudflare Access dan pengikatan email operator ke setiap perintah tersedia di relay Worker, tetapi hanya aktif jika Access dikonfigurasi dan `REQUIRE_ACCESS_IDENTITY=true`. Agent memerlukan Service Token Cloudflare Access untuk mode ini. Mode Access membatasi perintah dashboard hingga 10 per menit per operator (limit Cloudflare bersifat perkiraan per lokasi).
 - Dashboard HTTP rate limiting, remote tamper-resistant audit, dan dedicated unprivileged Agent account/container masih belum tersedia. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval tetap diwajibkan.
 
 ## QA

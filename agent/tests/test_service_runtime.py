@@ -90,6 +90,38 @@ class RuntimeConfigParsingTests(unittest.TestCase):
 
 
 class RuntimeConfigFileTests(unittest.TestCase):
+    def test_ed25519_key_loaders_enforce_broker_private_and_public_key_metadata(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
+
+        private = Ed25519PrivateKey.generate()
+        private_bytes = private.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+        public_bytes = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(private_bytes, SimpleNamespace(st_uid=1102, st_mode=stat.S_IFREG | 0o400)),
+        ) as read_private:
+            loaded_private = load_ed25519_private_key(
+                Path("/etc/nexbridge/grant-private.key"),
+                expected_owner_uid=1102,
+            )
+        self.assertEqual(
+            loaded_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw),
+            public_bytes,
+        )
+        self.assertEqual(read_private.call_args.kwargs["expected_owner_uid"], 1102)
+        self.assertEqual(read_private.call_args.kwargs["expected_mode"], 0o400)
+
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(public_bytes, SimpleNamespace(st_uid=0, st_gid=0, st_mode=stat.S_IFREG | 0o644)),
+        ) as read_public:
+            loaded_public = load_ed25519_public_key(Path("/etc/nexbridge/grant-public.key"))
+        loaded_public.verify(private.sign(b"runtime-key-test"), b"runtime-key-test")
+        self.assertEqual(read_public.call_args.kwargs["expected_owner_uid"], 0)
+        self.assertEqual(read_public.call_args.kwargs["expected_gid"], 0)
+        self.assertEqual(read_public.call_args.kwargs["expected_mode"], 0o644)
+
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (
             "NEXBRIDGE_AGENT_UID=1101\n"

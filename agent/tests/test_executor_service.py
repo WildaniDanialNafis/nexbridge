@@ -218,8 +218,6 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
-            snapshot_store=snapshot_store,
-            workspace_store=workspace_store,
         )
         handler = ExecutorRequestHandler(
             granted_root=self.root,

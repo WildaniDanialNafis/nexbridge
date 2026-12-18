@@ -1153,8 +1153,12 @@ class ProcessManager:
                 process_id=process_id, project=record.project, operator_email=operator_email)
             result = await self._request_remote_process(action="stop", project=record.project,
                 request_id=request_id, process_id=process_id, operator_email=operator_email)
-            record.status = result.get("status", "stopped")
-            record.exit_code = result.get("exit_code")
+            status = result.get("status", "stopped")
+            if not isinstance(status, str) or status not in {"running", "stopping", "completed", "failed", "stopped"}:
+                raise RuntimeError("Isolated Executor returned an invalid stop status.")
+            record.status = status
+            exit_code = result.get("exit_code")
+            record.exit_code = exit_code if type(exit_code) is int else None
             self._audit("isolated_process_stopped", request_id=request_id, process_id=process_id,
                 project=record.project, status=record.status, operator_email=operator_email)
             await self.send({"type": "process_stopped", "request_id": request_id, "process_id": process_id})

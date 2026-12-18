@@ -29,6 +29,7 @@ const AGENT_RESPONSES = new Set([
 
 export class DeviceRoom {
   sockets = new Map();
+  socketIdentities = new Map();
 
   async fetch(request) {
     const url = new URL(request.url);
@@ -47,6 +48,7 @@ export class DeviceRoom {
       for (const [peer, peerRole] of this.sockets) {
         if (peerRole !== "agent") continue;
         this.sockets.delete(peer);
+        this.socketIdentities.delete(peer);
         try { peer.close(1012, "Agent session replaced by a newer connection"); } catch { /* stale socket */ }
       }
     }
@@ -56,12 +58,15 @@ export class DeviceRoom {
     const server = pair[1];
     server.accept();
     this.sockets.set(server, role);
+    const operatorEmail = role === "dashboard" ? request.headers.get("X-NexBridge-Access-Email") : null;
+    if (operatorEmail) this.socketIdentities.set(server, operatorEmail);
 
     const send = (peer, payload) => {
       try {
         peer.send(JSON.stringify(payload));
       } catch {
         this.sockets.delete(peer);
+        this.socketIdentities.delete(peer);
       }
     };
 
@@ -112,9 +117,22 @@ export class DeviceRoom {
         const shouldForward = role === "dashboard" ? peerRole === "agent" : peerRole === "dashboard";
         if (!shouldForward) continue;
         try {
-          peer.send(raw);
+          if (role === "dashboard") {
+            const forwarded = { ...message };
+            delete forwarded.operator_email;
+            delete forwarded.operator_authentication;
+            const verifiedEmail = this.socketIdentities.get(server);
+            if (verifiedEmail) {
+              forwarded.operator_email = verifiedEmail;
+              forwarded.operator_authentication = "cloudflare_access";
+            }
+            peer.send(JSON.stringify(forwarded));
+          } else {
+            peer.send(raw);
+          }
         } catch {
           this.sockets.delete(peer);
+          this.socketIdentities.delete(peer);
         }
       }
     });
@@ -122,6 +140,7 @@ export class DeviceRoom {
     server.addEventListener("close", () => {
       const wasCurrentAgent = role === "agent" && this.sockets.get(server) === "agent";
       this.sockets.delete(server);
+      this.socketIdentities.delete(server);
       if (wasCurrentAgent && ![...this.sockets.values()].includes("agent")) {
         for (const [peer, peerRole] of this.sockets) {
           if (peerRole === "dashboard") send(peer, { type: "agent_status", message: "offline" });
@@ -129,13 +148,16 @@ export class DeviceRoom {
       }
     });
 
-    server.addEventListener("error", () => this.sockets.delete(server));
+    server.addEventListener("error", () => {
+      this.sockets.delete(server);
+      this.socketIdentities.delete(server);
+    });
     return new Response(null, { status: 101, webSocket: client });
   }
 }
 
 const worker = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{1,64})$/);
     if (!match) {
@@ -155,21 +177,61 @@ const worker = {
     }
 
     const role = url.searchParams.get("role");
-    // Agent credentials travel in the Authorization header, never the URL.
-    // Browser WebSocket clients cannot set custom headers, so the dashboard
-    // currently retains its browser-compatible query-token transport.
+    if (role !== "agent" && role !== "dashboard") {
+      return new Response("Invalid role", { status: 400 });
+    }
+
+    const accessRequired = env.REQUIRE_ACCESS_IDENTITY === "true";
+    let accessEmail = null;
+    if (accessRequired) {
+      if (!ctx?.access) {
+        return new Response("Cloudflare Access authentication required", { status: 403 });
+      }
+      if (role === "dashboard") {
+        let identity;
+        try {
+          identity = await ctx.access.getIdentity();
+        } catch {
+          return new Response("Cloudflare Access identity unavailable", { status: 403 });
+        }
+        const email = typeof identity?.email === "string" ? identity.email.trim().toLowerCase() : "";
+        const allowedEmails = new Set(
+          String(env.ACCESS_ALLOWED_EMAILS || "")
+            .split(",")
+            .map((value) => value.trim().toLowerCase())
+            .filter(Boolean),
+        );
+        if (!email || !allowedEmails.has(email)) {
+          return new Response("Dashboard identity is not authorized", { status: 403 });
+        }
+        accessEmail = email;
+      }
+    }
+
+    // Agent credentials travel in Authorization, plus a Cloudflare Access
+    // Service Token when hostname-based Access is enabled for this relay.
     const token = role === "agent"
       ? (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "")
-      : role === "dashboard" ? (url.searchParams.get("token") ?? "") : "";
-    const expected = role === "agent" ? env.AGENT_TOKEN : role === "dashboard" ? env.DASHBOARD_TOKEN : "";
-    if (!expected || token.length !== expected.length || token !== expected) {
-      console.warn(`[NexBridge] WebSocket authentication rejected: role=${role || "missing"}, device=${match[1]}`);
+      : accessRequired ? "" : (url.searchParams.get("token") ?? "");
+    const expected = role === "agent" ? env.AGENT_TOKEN : accessRequired ? "" : env.DASHBOARD_TOKEN;
+    if (role === "agent" && (!expected || token.length !== expected.length || token !== expected)) {
+      console.warn(`[NexBridge] WebSocket authentication rejected: role=${role}, device=${match[1]}`);
+      return new Response("Unauthorized", { status: 401 });
+    }
+    if (role === "dashboard" && !accessRequired && (!expected || token.length !== expected.length || token !== expected)) {
+      console.warn(`[NexBridge] WebSocket authentication rejected: role=${role}, device=${match[1]}`);
       return new Response("Unauthorized", { status: 401 });
     }
 
-    console.log(`[NexBridge] WebSocket accepted: role=${role}, device=${match[1]}`);
+    const headers = new Headers(request.headers);
+    // Never trust identity headers supplied by a browser or Agent.
+    headers.delete("x-nexbridge-access-email");
+    if (accessEmail) headers.set("X-NexBridge-Access-Email", accessEmail);
+    const roomRequest = new Request(request, { headers });
+
+    console.log(`[NexBridge] WebSocket accepted: role=${role}, device=${match[1]}, access=${accessRequired ? "required" : "local-token"}`);
     const id = env.BRIDGE_ROOMS.idFromName(match[1]);
-    return env.BRIDGE_ROOMS.get(id).fetch(request);
+    return env.BRIDGE_ROOMS.get(id).fetch(roomRequest);
   },
 };
 

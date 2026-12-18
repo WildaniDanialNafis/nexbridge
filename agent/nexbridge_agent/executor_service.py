@@ -53,6 +53,8 @@ class ExecutorRequestHandler:
             raise ValueError("Broker UID tidak valid.")
         if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= _MAX_TIMEOUT_SECONDS:
             raise ValueError("Batas waktu executor tidak valid.")
+        if process_controller is not None and process_controller.authority is not authority:
+            raise ValueError("Executor handler and process controller must share one grant authority.")
         self.granted_root = Path(granted_root)
         self.broker_uid = broker_uid
         self.authority = authority

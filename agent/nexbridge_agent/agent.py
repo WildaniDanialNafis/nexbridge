@@ -1053,7 +1053,7 @@ class ProcessManager:
             if not isinstance(output, str):
                 output = ""
             if action == "remote_list":
-                output = re.sub(r"(https?://)[^/@]+@", r"\\1***@", output)
+                output = re.sub(r"(https?://)[^/@]+@", r"\1***@", output)
             self._audit(
                 "git_action_finished", request_id=request_id, project=project,
                 action=action, success=success, exit_code=result["exit_code"],
@@ -1076,7 +1076,7 @@ class ProcessManager:
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
             output = raw.decode("utf-8", errors="replace")[-10000:]
             if action == "remote_list":
-                output = re.sub(r"(https?://)[^/@]+@", r"\\1***@", output)
+                output = re.sub(r"(https?://)[^/@]+@", r"\1***@", output)
             self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=proc.returncode == 0, exit_code=proc.returncode, operator_email=operator_email)
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)

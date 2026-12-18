@@ -1105,8 +1105,16 @@ class ProcessManager:
                             record = self.remote_processes.get(process_id)
                             if record is None:
                                 record = RemoteManagedProcess(
-                                    process_id=process_id, project=project_name, script="",
-                                    package_manager="unknown", command="Executor-managed process",
+                                    process_id=process_id, project=project_name,
+                                    script=item.get("script") if isinstance(item.get("script"), str) and SCRIPT_PATTERN.fullmatch(item.get("script")) else "",
+                                    package_manager=item.get("package_manager") if item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"} else "unknown",
+                                    command=(
+                                        f"{item.get('package_manager')} run {item.get('script')}"
+                                        if item.get("package_manager") in {"npm", "pnpm", "yarn", "bun"}
+                                        and isinstance(item.get("script"), str)
+                                        and SCRIPT_PATTERN.fullmatch(item.get("script"))
+                                        else "Executor-managed process"
+                                    ),
                                     kind="script", argv=[], cwd=str(self.root / project_name),
                                     pid=item.get("pid") if type(item.get("pid")) is int else None,
                                     started_at=datetime.now(timezone.utc).isoformat(),

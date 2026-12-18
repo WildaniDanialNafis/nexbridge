@@ -9,7 +9,7 @@ Status: foundational broker/executor IPC and an executor-local process controlle
 - `broker_service.py`: owner broker listener checks Agent UID, validates a fixed request schema, prompts the owner, and forwards a signed grant directly to the executor. The Agent receives only a result.
 - `executor_service.py`: broker-UID-only execution endpoint, validates and consumes the grant, launches argv without a shell, uses a minimal environment, bounds captured output/runtime, and kills the process group on timeout.
 - `executor_processes.py`: executor-local long-running process table with bounded active/history counts, bounded sequence-numbered output, runtime ceiling, opaque IDs, project-bound read/stop, and process-group cleanup.
-- `executor_process_control.py`: broker-side authorization facade for process start/read/stop. Start and stop require a matching ApprovalRequest; read is non-mutating and remains project-bound. The mutating facade methods must only be called after the executor transport has consumed the corresponding signed grant.
+- `executor_process_control.py`: executor-local authorization facade over `ExecutorProcessTable` for process start/read/stop. Start and stop require a matching `ApprovalRequest`; read is non-mutating and remains project-bound. The current executor request handler does **not** invoke this controller, and the current broker protocol does **not** expose process-lifecycle RPCs. The facade must only be called after the executor transport has consumed the corresponding signed grant.
 
 ## Important limitations
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -9,32 +10,50 @@ from .approval_protocol import ApprovalRequest, canonical_project_path, command_
 from .executor_processes import ExecutorProcessTable
 
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
+_SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
+_PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _MAX_CURSOR = 2**63 - 1
+_MAX_MANIFEST_BYTES = 1_048_576
 
 
 class ExecutorProcessController:
-    """Broker-only process lifecycle facade over the executor-local process table.
+    """Executor-local process lifecycle facade.
 
-    Mutating methods require the exact ApprovalRequest whose signed grant was
-    consumed by the executor transport. Read operations are non-mutating and
-    remain project-bound. Never expose this controller on the Agent socket.
+    The transport must authenticate the Broker and consume the exact signed
+    grant before calling a mutating method. This controller independently
+    rechecks request binding and the explicit project allowlist.
     """
 
     def __init__(
         self,
         *,
         granted_root: Path,
+        granted_projects: set[str],
         process_table: ExecutorProcessTable | None = None,
     ) -> None:
         self.granted_root = Path(granted_root).resolve(strict=True)
         if not self.granted_root.is_dir():
             raise ValueError("Executor grant root must be a directory.")
+        if not isinstance(granted_projects, set) or not granted_projects:
+            raise ValueError("Executor project allowlist must be explicit and non-empty.")
+        if any(
+            not isinstance(name, str)
+            or not _PROJECT_NAME.fullmatch(name)
+            or name in {".", ".."}
+            for name in granted_projects
+        ):
+            raise ValueError("Executor project allowlist contains an invalid name.")
+        self.granted_projects = frozenset(granted_projects)
         self.process_table = process_table or ExecutorProcessTable()
 
     def _project(self, project_path: str) -> Path:
         if not isinstance(project_path, str) or not project_path:
             raise ValueError("Project path is required.")
-        return canonical_project_path(Path(project_path), self.granted_root)
+        project = canonical_project_path(Path(project_path), self.granted_root)
+        if project.name not in self.granted_projects:
+            raise PermissionError("Project is not explicitly granted to the executor.")
+        return project
 
     @staticmethod
     def _require_approval(
@@ -49,9 +68,39 @@ class ExecutorProcessController:
         if (
             request.project_path != str(project)
             or request.operation != operation
-            or (argv is not None and request.command_sha256 != command_digest(argv, project, operation=operation))
+            or (
+                argv is not None
+                and request.command_sha256
+                != command_digest(argv, project, operation=operation)
+            )
         ):
             raise PermissionError("Approval does not match the exact process operation.")
+
+    @staticmethod
+    def _validate_package_script(project: Path, argv: list[str]) -> None:
+        if (
+            not isinstance(argv, list)
+            or len(argv) != 3
+            or not isinstance(argv[0], str)
+            or not Path(argv[0]).is_absolute()
+            or Path(argv[0]).name not in _PACKAGE_MANAGERS
+            or argv[1] != "run"
+            or not isinstance(argv[2], str)
+            or not _SCRIPT_NAME.fullmatch(argv[2])
+        ):
+            raise ValueError("Executor process start accepts only an exact package-manager run script.")
+        manifest = project / "package.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise PermissionError("package.json must remain a regular non-symlink file.")
+        if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
+            raise ValueError("package.json exceeds the executor validation limit.")
+        try:
+            package = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("package.json is not valid UTF-8 JSON.") from exc
+        scripts = package.get("scripts") if isinstance(package, dict) else None
+        if not isinstance(scripts, dict) or not isinstance(scripts.get(argv[2]), str):
+            raise PermissionError("Requested package script is not present in the granted manifest.")
 
     def start(
         self,
@@ -64,6 +113,7 @@ class ExecutorProcessController:
         self._require_approval(
             request, project=project, operation="package_script", argv=argv
         )
+        self._validate_package_script(project, argv)
         environment = {
             "PATH": os.defpath,
             "HOME": str(project),
@@ -106,8 +156,6 @@ class ExecutorProcessController:
         project = self._project(project_path)
         if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
             raise ValueError("Process ID is invalid.")
-        # Bind stop approval to the opaque process ID and project. The argv
-        # digest is constructed by the broker and must be identical here.
         expected_argv = ["nexbridge-process-stop", process_id]
         self._require_approval(
             request, project=project, operation="stop_process", argv=expected_argv

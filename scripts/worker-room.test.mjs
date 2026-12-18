@@ -150,6 +150,7 @@ function relayEnvironment() {
       DASHBOARD_TOKEN: "dashboard-secret",
       REQUIRE_ACCESS_IDENTITY: "false",
       ACCESS_ALLOWED_EMAILS: "",
+      ACCESS_AGENT_SERVICE_TOKEN_ID: "agent-service-token-id",
       RELAY_CONNECTION_LIMITER: {
         async limit() { return { success: true }; },
       },
@@ -264,6 +265,19 @@ test("Access dashboard session is bound to an allowlisted email and browser head
   assert.equal(routed[0].headers.get("x-nexbridge-access-email"), "owner@example.com");
 });
 
+test("Access dashboard rejects service-token identities", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  env.ACCESS_ALLOWED_EMAILS = "owner@example.com";
+  const response = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "dashboard" }),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com", service_token_status: true }; } } },
+  );
+  assert.equal(response.status, 403);
+  assert.equal(routed.length, 0);
+});
+
 test("Access dashboard rejects an authenticated but non-allowlisted identity", async () => {
   const { env, routed } = relayEnvironment();
   env.REQUIRE_ACCESS_IDENTITY = "true";
@@ -287,11 +301,29 @@ test("Access Agent session requires Access service authentication and the separa
   const valid = await worker.fetch(
     relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
     env,
-    { access: { async getIdentity() { return { name: "NexBridge Agent service token" }; } } },
+    { access: { async getIdentity() { return { service_token_status: true, service_token_id: "agent-service-token-id" }; } } },
   );
   assert.equal(noAccess.status, 403);
   assert.equal(valid.status, 101);
   assert.equal(routed.length, 1);
+});
+
+test("Access Agent role rejects a human identity and a different service token", async () => {
+  const { env, routed } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  const human = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com" }; } } },
+  );
+  const wrongService = await worker.fetch(
+    relayRequest("/ws/ubuntu-main", { role: "agent", token: "agent-secret" }),
+    env,
+    { access: { async getIdentity() { return { service_token_status: true, service_token_id: "other-token" }; } } },
+  );
+  assert.equal(human.status, 403);
+  assert.equal(wrongService.status, 403);
+  assert.equal(routed.length, 0);
 });
 
 test("local dashboard token mode strips untrusted identity headers", async () => {

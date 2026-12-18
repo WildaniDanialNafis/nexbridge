@@ -16,6 +16,7 @@ from nexbridge_agent.service_runtime import (
     parse_uid,
     reject_extended_acl,
     require_distinct_service_uids,
+    validate_agent_metadata_mount,
     validate_agent_project_root,
     validate_project_root,
     validate_service_identity,
@@ -107,6 +108,32 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
                 root.chmod(0o755)
                 project.chmod(0o755)
                 manifest.chmod(0o644)
+
+    def test_agent_requires_readonly_bind_mount_of_metadata_mirror(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "metadata"
+            target = root / "projects"
+            source.mkdir()
+            target.mkdir()
+            mountinfo = root / "mountinfo"
+            mountinfo.write_text(
+                f"42 1 0:1 {source} {target} ro,relatime shared:1 - ext4 /dev/test ro\\n",
+                encoding="utf-8",
+            )
+            validate_agent_metadata_mount(target, source, mountinfo_path=mountinfo)
+            mountinfo.write_text(
+                f"42 1 0:1 {source} {target} rw,relatime shared:1 - ext4 /dev/test rw\\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(PermissionError):
+                validate_agent_metadata_mount(target, source, mountinfo_path=mountinfo)
+            mountinfo.write_text(
+                f"42 1 0:1 {root / 'other'} {target} ro,relatime shared:1 - ext4 /dev/test ro\\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(PermissionError):
+                validate_agent_metadata_mount(target, source, mountinfo_path=mountinfo)
 
     def test_grant_key_requires_root_owned_group_readonly_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:

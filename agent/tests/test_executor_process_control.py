@@ -1,4 +1,3 @@
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,10 +13,24 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.project = self.root / "demo"
         self.project.mkdir()
-        (self.project / "package.json").write_text("{}")
+        (self.project / "package.json").write_text(
+            '{"scripts":{"dev":"node server.js","build":"node build.js"}}'
+        )
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.npm = self.bin / "npm"
+        self.npm.write_text(
+            "#!/usr/bin/python3\\n"
+            "import sys, time\\n"
+            "print('controlled package script', flush=True)\\n"
+            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
+        )
+        self.npm.chmod(0o755)
+        self.argv = [str(self.npm), "run", "dev"]
         self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
+            granted_projects={"demo"},
             process_table=self.table,
         )
 
@@ -35,37 +48,43 @@ class ExecutorProcessControllerTest(unittest.TestCase):
             working_directory=self.project,
         )
 
-    def test_start_requires_exact_consumed_approval_request(self):
-        argv = [sys.executable, "-c", "print('controlled')"]
+    def test_start_requires_exact_approval_request(self):
         with self.assertRaises(PermissionError):
-            self.controller.start(project_path=str(self.project), argv=argv, request=None)
+            self.controller.start(project_path=str(self.project), argv=self.argv, request=None)
         result = self.controller.start(
             project_path=str(self.project),
-            argv=argv,
-            request=self.approval("package_script", argv),
+            argv=self.argv,
+            request=self.approval("package_script", self.argv),
         )
         self.assertEqual(result["project"], "demo")
         self.assertTrue(result["process_id"])
 
     def test_start_rejects_approval_for_different_argv(self):
-        argv = [sys.executable, "-c", "print('actual')"]
         approval = self.approval(
             "package_script",
-            [sys.executable, "-c", "print('different')"],
+            [str(self.npm), "run", "build"],
         )
         with self.assertRaises(PermissionError):
             self.controller.start(
                 project_path=str(self.project),
-                argv=argv,
+                argv=self.argv,
                 request=approval,
             )
 
+    def test_start_rejects_non_package_manager_argv(self):
+        argv = ["/usr/bin/python3", "-c", "print('not a package script')"]
+        with self.assertRaises(ValueError):
+            self.controller.start(
+                project_path=str(self.project),
+                argv=argv,
+                request=self.approval("package_script", argv, "control-non-package"),
+            )
+
     def test_read_and_stop_are_project_bound(self):
-        argv = [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(10)"]
         started = self.controller.start(
             project_path=str(self.project),
-            argv=argv,
-            request=self.approval("package_script", argv),
+            argv=self.argv,
+            request=self.approval("package_script", self.argv),
         )
         output = self.controller.read(
             project_path=str(self.project),
@@ -81,6 +100,8 @@ class ExecutorProcessControllerTest(unittest.TestCase):
                 project_path=str(other),
                 process_id=started["process_id"],
             )
+        with self.assertRaises(PermissionError):
+            self.controller.list(project_path=str(other))
 
         stop_argv = ["nexbridge-process-stop", started["process_id"]]
         stopped = self.controller.stop(
@@ -91,11 +112,10 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.assertEqual(stopped["status"], "stopped")
 
     def test_stop_rejects_grant_for_another_process(self):
-        argv = [sys.executable, "-c", "import time; time.sleep(10)"]
         started = self.controller.start(
             project_path=str(self.project),
-            argv=argv,
-            request=self.approval("package_script", argv),
+            argv=self.argv,
+            request=self.approval("package_script", self.argv),
         )
         other_id = "abcdefghijklmnopqrstuvwx"
         approval = self.approval(

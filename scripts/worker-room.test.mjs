@@ -137,7 +137,7 @@ test("DeviceRoom rate limits dashboard commands per verified operator", async ()
 });
 
 test("Access-required DeviceRoom fails closed when command limiter binding is missing", async () => {
-  const room = new DeviceRoom({}, { REQUIRE_ACCESS_IDENTITY: true });
+  const room = new DeviceRoom({}, { REQUIRE_ACCESS_IDENTITY: "true" });
   await connect(room, "agent");
   await connect(room, "dashboard", "owner@example.com");
   const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");

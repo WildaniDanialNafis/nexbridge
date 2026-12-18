@@ -293,8 +293,7 @@ const worker = {
     headers.delete("x-nexbridge-access-email");
     headers.delete("x-nexbridge-client-ip");
     if (accessEmail) headers.set("X-NexBridge-Access-Email", accessEmail);
-    const clientIp = request.headers.get("CF-Connecting-IP");
-    if (clientIp) headers.set("X-NexBridge-Client-IP", clientIp);
+    if (clientIp !== "unknown") headers.set("X-NexBridge-Client-IP", clientIp);
     const roomRequest = new Request(request, { headers });
 
     console.log(`[NexBridge] WebSocket accepted: role=${role}, device=${match[1]}, access=${accessRequired ? "required" : "local-token"}`);

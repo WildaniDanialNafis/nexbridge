@@ -54,6 +54,23 @@ class _RulesetAttr(ctypes.Structure):
     ]
 
 
+
+class _SockFilter(ctypes.Structure):
+    _fields_ = [
+        ("code", ctypes.c_uint16),
+        ("jt", ctypes.c_uint8),
+        ("jf", ctypes.c_uint8),
+        ("k", ctypes.c_uint32),
+    ]
+
+
+class _SockFprog(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_uint16),
+        ("filters", ctypes.POINTER(_SockFilter)),
+    ]
+
+
 class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [
         ("allowed_access", ctypes.c_uint64),
@@ -189,6 +206,38 @@ def apply_execution_landlock(*, snapshot_path: Path, workspace_path: Path) -> in
     finally:
         os.close(ruleset_fd)
     return abi
+
+
+
+def apply_no_socket_seccomp() -> None:
+    """Deny socket APIs in the command process, including local IPC sockets."""
+    machine = platform.machine()
+    blocked = {
+        "x86_64": (41, 53, 42, 49, 50, 43, 288, 44, 46, 307, 45, 47, 299, 48, 54, 55, 425),
+        "aarch64": (198, 199, 203, 200, 201, 202, 242, 206, 211, 269, 207, 212, 243, 210, 208, 209, 425),
+    }.get(machine)
+    if blocked is None:
+        raise LandlockError("No verified seccomp syscall table exists for this architecture.")
+
+    instructions: list[_SockFilter] = [
+        _SockFilter(0x20, 0, 0, 0),  # BPF_LD | BPF_W | BPF_ABS: seccomp_data.nr
+    ]
+    for syscall_number in blocked:
+        instructions.append(_SockFilter(0x15, 0, 1, syscall_number))  # BPF_JMP | BPF_JEQ | BPF_K
+        instructions.append(_SockFilter(0x06, 0, 0, 0x00050000 | errno.EPERM))  # BPF_RET | SECCOMP_RET_ERRNO
+    instructions.append(_SockFilter(0x06, 0, 0, 0x7FFF0000))  # SECCOMP_RET_ALLOW
+    array_type = _SockFilter * len(instructions)
+    filters = array_type(*instructions)
+    program = _SockFprog(len(instructions), ctypes.cast(filters, ctypes.POINTER(_SockFilter)))
+    libc, _numbers = _libc()
+    try:
+        libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+        libc.prctl.restype = ctypes.c_int
+        if libc.prctl(22, 2, ctypes.byref(program), 0, 0) != 0:  # PR_SET_SECCOMP, SECCOMP_MODE_FILTER
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+    except OSError as exc:
+        raise LandlockError("Could not enforce the no-socket seccomp policy.") from exc
 
 
 def launcher_environment(workspace: Path, *, application_root: Path) -> dict[str, str]:

@@ -13,7 +13,7 @@ The dashboard can send Bash scripts to the Python Agent. Bash runs with the full
 
 The dashboard token is compiled into browser JavaScript as `NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN`. Treat it as a bearer credential, not as a server-only secret. Do not expose the dashboard through a public `workers.dev` URL.
 
-The dashboard Wrangler config sets `workers_dev=false`. Before deploying it, attach a custom domain to the Worker and protect that hostname with Cloudflare Access (or a reviewed equivalent authentication layer). Keep the Access application and policy in place before enabling the GitHub readiness flag.
+The dashboard Wrangler config publishes a `workers.dev` hostname. A custom domain is **not required**. Before deploying the dashboard, create a **hostname-based Cloudflare Access application** for the exact future dashboard hostname (for example, `nexbridge-dashboard.<account-subdomain>.workers.dev`) and restrict its Allow policy to your own identity. Cloudflare supports Access protection for `workers.dev` URLs. Do not use a Worker-level Access policy for WebSocket endpoints: Cloudflare documents that Worker-level Access policies do not support WebSocket upgrades. Protect only the dashboard hostname; keep the relay public with its separate role-specific bearer tokens. Keep the hostname-based Access application and policy in place before enabling the GitHub readiness flag.
 
 ## 1. GitHub production Environment
 
@@ -36,7 +36,7 @@ Add these Environment **variables**:
 
 | Variable | Purpose |
 |---|---|
-| `NEXBRIDGE_DASHBOARD_DOMAIN` | Hostname attached to the dashboard Worker and protected by Access, without scheme or path |
+| `NEXBRIDGE_DASHBOARD_HOSTNAME` | Hostname attached to the dashboard Worker and protected by Access, without scheme or path |
 | `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to the literal `true` only after the custom domain and Access policy have been configured and independently tested |
 
 The dashboard workflow intentionally fails if the Access readiness variable or custom hostname is missing.
@@ -49,16 +49,19 @@ The workflow deploys `worker/wrangler.toml` and writes `AGENT_TOKEN` and `DASHBO
 
 The relay endpoint should use `wss://`. The Worker validates role-specific tokens before upgrading the WebSocket. Do not log or publish either token.
 
-## 3. Protect and configure the dashboard domain
+## 3. Protect the dashboard (custom domain not required)
 
-1. Choose a domain or subdomain in a Cloudflare-managed zone.
-2. Attach the hostname as a custom domain to the `nexbridge-dashboard` Worker. Do not enable the `workers.dev` route.
-3. In Cloudflare Zero Trust, create a Self-hosted Access application for that exact hostname.
-4. Add an allow policy restricted to the intended user identity (for example, the owner's exact email identity). Do not use a public/Everyone allow policy.
-5. Verify in a private browser session that an unauthenticated visitor is redirected to Access and cannot load the dashboard.
-6. Sign in as the allowed identity and verify the dashboard loads only after Access authentication.
-7. Confirm the dashboard custom hostname is the only dashboard route and that the Worker has no public `workers.dev` hostname.
-8. Only after these checks, set `NEXBRIDGE_DASHBOARD_ACCESS_READY=true` in the GitHub `production` Environment.
+The simplest setup is to use the Worker's built-in `workers.dev` hostname. The expected hostname is `nexbridge-dashboard.<account-subdomain>.workers.dev`; obtain the account subdomain from Cloudflare Workers.
+
+1. In Cloudflare Zero Trust, create a **Self-hosted / hostname-based Access application** for the exact dashboard hostname. Cloudflare supports hostname-based Access for `workers.dev` URLs.
+2. Add an Allow policy restricted to your own identity (for example, your exact email address). Never use a public/Everyone allow policy.
+3. Keep the application scoped to the dashboard hostname only. Do not apply Access to the relay hostname: the Agent and dashboard connect to the relay using role-specific bearer tokens, and Worker-level Access policies do not support WebSocket upgrades.
+4. Verify in a private browser session that an unauthenticated visitor is redirected to Access and cannot load the dashboard.
+5. Sign in as the allowed identity and verify the dashboard loads only after Access authentication.
+6. Confirm the dashboard's `workers.dev` hostname is covered by the Access application.
+7. Only after these checks, set `NEXBRIDGE_DASHBOARD_ACCESS_READY=true` and `NEXBRIDGE_DASHBOARD_HOSTNAME` in the GitHub `production` Environment.
+
+A custom domain can be used instead if you already have one, but it is not a prerequisite.
 
 Cloudflare Access is a perimeter control; it does not replace the dashboard's own authorization model or isolate Bash execution. Use a dedicated unprivileged OS account and OS/container restrictions for the Agent before treating this as a high-assurance remote administration system.
 
@@ -66,7 +69,7 @@ Cloudflare Access is a perimeter control; it does not replace the dashboard's ow
 
 Run the workflow and select `dashboard` or `both`. Confirm the production deployment checkbox.
 
-The workflow requires the Access readiness variable and hostname, validates the WebSocket origin uses `wss://`, and supplies the dashboard build-time configuration from Environment secrets. The dashboard deployment is blocked until the readiness gate passes.
+The workflow requires the Access readiness variable and hostname, validates the WebSocket origin uses `wss://`, and supplies the dashboard build-time configuration from Environment secrets. The dashboard deployment is blocked until the hostname-based Access readiness gate passes.
 
 If the domain or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again.
 
@@ -74,7 +77,7 @@ If the domain or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_R
 
 Perform these checks manually after the workflow reports a successful deployment:
 
-1. Open the dashboard custom domain in a private browser session; verify Cloudflare Access authentication is required.
+1. Open the dashboard workers.dev hostname or custom hostname in a private browser session; verify Cloudflare Access authentication is required.
 2. Sign in with the allowed identity and confirm the dashboard loads.
 3. Open the relay base URL; confirm it responds with the relay status message.
 4. Start the NexBridge Python Agent on the Ubuntu laptop using its separately configured Agent token.

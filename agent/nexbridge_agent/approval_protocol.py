@@ -152,3 +152,84 @@ class OneTimeGrantRegistry:
         if grant is None or self._clock() >= grant.expires_at:
             return False
         return secrets.compare_digest(grant.fingerprint, request.fingerprint())
+
+
+@dataclass(frozen=True, slots=True)
+class SignedApprovalGrant:
+    """Opaque broker-to-executor envelope; never return this value to the relay Agent."""
+    token: str
+
+
+class HMACGrantAuthority:
+    """Short-lived request-bound grants signed by the broker and consumed by executor.
+
+    The HMAC key must be provisioned only to the owner broker and isolated
+    executor. It must never be readable by the relay-facing Agent or dashboard.
+    """
+    def __init__(self, secret: bytes, executor_instance_id: str, *, clock=time.time) -> None:
+        if not isinstance(secret, bytes) or len(secret) < 32:
+            raise ValueError("Kunci grant harus minimal 32 byte.")
+        if not isinstance(executor_instance_id, str) or not executor_instance_id or len(executor_instance_id) > 128:
+            raise ValueError("Identitas instance executor tidak valid.")
+        self._secret = secret
+        self._instance_id = executor_instance_id
+        self._clock = clock
+        self._consumed: set[str] = set()
+        self._lock = threading.Lock()
+
+    def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
+        if not 0 < ttl_seconds <= _MAX_TTL_SECONDS:
+            raise ValueError("Masa berlaku grant harus lebih dari 0 dan maksimal 30 detik.")
+        now = self._clock()
+        claims = {
+            "v": 1,
+            "instance": self._instance_id,
+            "nonce": secrets.token_urlsafe(24),
+            "request": {
+                "request_id": request.request_id,
+                "project_path": request.project_path,
+                "operation": request.operation,
+                "command_sha256": request.command_sha256,
+            },
+            "issued_at": now,
+            "expires_at": now + ttl_seconds,
+        }
+        payload = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        token = base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii") + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+        return SignedApprovalGrant(token)
+
+    def consume(self, grant: SignedApprovalGrant, request: ApprovalRequest) -> bool:
+        if not isinstance(grant, SignedApprovalGrant) or not isinstance(grant.token, str):
+            return False
+        try:
+            encoded_payload, encoded_signature = grant.token.split(".", 1)
+            payload = base64.urlsafe_b64decode(encoded_payload + "=" * (-len(encoded_payload) % 4))
+            signature = base64.urlsafe_b64decode(encoded_signature + "=" * (-len(encoded_signature) % 4))
+            claims = json.loads(payload)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return False
+        expected = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected):
+            return False
+        if not isinstance(claims, dict) or claims.get("v") != 1 or claims.get("instance") != self._instance_id:
+            return False
+        issued_at, expires_at, nonce = claims.get("issued_at"), claims.get("expires_at"), claims.get("nonce")
+        if not isinstance(issued_at, (int, float)) or not isinstance(expires_at, (int, float)) or not isinstance(nonce, str):
+            return False
+        now = self._clock()
+        if issued_at > now or expires_at <= now or expires_at - issued_at > _MAX_TTL_SECONDS or not nonce:
+            return False
+        expected_request = {
+            "request_id": request.request_id,
+            "project_path": request.project_path,
+            "operation": request.operation,
+            "command_sha256": request.command_sha256,
+        }
+        if claims.get("request") != expected_request:
+            return False
+        with self._lock:
+            if nonce in self._consumed:
+                return False
+            self._consumed.add(nonce)
+        return True

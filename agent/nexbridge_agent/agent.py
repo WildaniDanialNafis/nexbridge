@@ -1157,14 +1157,31 @@ class ProcessManager:
     ) -> ManagedProcess | RemoteManagedProcess:
         if self.execution_mode == "production":
             record = self.remote_processes.get(process_id)
-            if record is None or not record.script:
-                raise ValueError("Restart hanya tersedia untuk script yang masih memiliki metadata Agent.")
+            if record is None:
+                raise ValueError("Proses terisolasi tidak ditemukan atau belum dimuat.")
             base_request_id = (request_id or secrets.token_urlsafe(18))[:80]
+            start_request_id = f"{base_request_id}:start"
+            if record.kind == "shell" and record.raw_command:
+                return await self.start_shell_script(
+                    record.project, record.raw_command, approved=True,
+                    request_id=start_request_id, require_local_approval=False,
+                    operator_email=operator_email,
+                )
+            if record.kind == "terminal" and record.raw_command:
+                return await self.start_terminal(
+                    record.project, record.raw_command, approved=True,
+                    request_id=start_request_id, require_local_approval=False,
+                    operator_email=operator_email,
+                )
+            if not record.script:
+                raise ValueError("Restart tidak memiliki metadata package script yang valid.")
             if record.status in {"running", "stopping"}:
                 await self.stop(process_id, f"{base_request_id}:stop", operator_email=operator_email)
             # Stop and start are two independent Broker approvals with distinct replay IDs.
-            return await self.start(record.project, record.script, request_id=f"{base_request_id}:start",
-                require_local_approval=False, operator_email=operator_email)
+            return await self.start(
+                record.project, record.script, request_id=start_request_id,
+                require_local_approval=False, operator_email=operator_email,
+            )
         record = self.processes.get(process_id)
         if not record:
             raise ValueError("Proses tidak ditemukan atau sudah tidak tercatat.")

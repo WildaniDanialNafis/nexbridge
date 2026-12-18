@@ -318,13 +318,13 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             "ok": True, "exit_code": 0, "output": "broker-bash-ok\\n", "timed_out": False,
         })) as request:
             record = await manager.start_shell_script(
-                "sample-app", "printf 'broker-bash-ok\\n'", approved=True,
+                "sample-app", "printf 'broker-bash-ok'", approved=True,
                 request_id="bash-one-shot",
             )
             self.assertEqual(record.kind, "shell")
             self.assertEqual(record.status, "completed")
             self.assertEqual(request.await_args.kwargs["operation"], "bash_script")
-            self.assertEqual(request.await_args.kwargs["argv"][-1], "printf 'broker-bash-ok\\n'")
+            self.assertEqual(request.await_args.kwargs["argv"][-1], "printf 'broker-bash-ok'")
         await manager.shutdown()
 
     async def test_production_git_status_and_mutations_use_broker(self):

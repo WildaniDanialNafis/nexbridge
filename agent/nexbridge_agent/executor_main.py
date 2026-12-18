@@ -57,10 +57,9 @@ def run(env_file: Path) -> None:
         process_controller=process_controller,
     )
     server = ExecutorUnixServer(
-        socket_path=config.executor_socket,
+        socket_path=Path(config.executor_socket),
         handler=handler,
-        socket_mode=0o660,
-        socket_gid=config.shared_gid,
+        socket_mode=0o600,
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     print("NexBridge Executor ready; only the configured Broker UID is accepted.", flush=True)

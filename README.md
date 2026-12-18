@@ -32,8 +32,8 @@ Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 - **Script Explorer:** mendeteksi framework, package manager npm/pnpm/Yarn/Bun, dependency state, dan package scripts.
 - **Process Manager:** start, stop, restart, PID, exit code, dan output realtime untuk package scripts serta Bash script.
 - **Git Manager:** branch/upstream, ahead/behind, staged/modified/untracked files, remotes, recent commits, fetch, pull, stage all, commit, push, dan switch branch.
-- **Bash Paste Console:** paste satu blok perintah lengkap; mendukung multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, dan heredoc. Setiap eksekusi membutuhkan challenge approval di terminal Agent.
-- **Process output:** stdout/stderr Bash script dikirim realtime; proses panjang seperti `npm run dev` bisa dihentikan atau dijalankan ulang.
+- **Bash Paste Console:** paste satu blok perintah lengkap; mendukung multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, dan heredoc. Development mode memakai challenge approval di terminal Agent; production mode meminta owner approval melalui Broker.
+- **Process output:** package-script process memakai log polling dan dapat dihentikan/dijalankan ulang melalui Executor. One-shot terminal/Bash production mengirim output setelah command selesai dan tidak dapat dihentikan saat berjalan.
 - **Paste convenience:** editor mendukung Ctrl+Enter/Cmd+Enter dan normalisasi Markdown fences serta prompt terminal umum.
 
 ## Contoh Command Console
@@ -58,9 +58,9 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 - Rilis ini ditujukan untuk satu pengguna pada Wi-Fi pribadi tepercaya. Jangan mengekspos port 3001/8787 ke internet.
 - Mode LAN lokal memakai bearer token di browser dan HTTP/`ws://` tanpa TLS. Mode produksi Access tidak mengirim Dashboard bearer token di WebSocket URL; browser memakai cookie Access pada hostname relay.
 - Agent menemukan proyek satu tingkat di bawah `~/Downloads`; proyek harus berupa folder non-symlink dengan `package.json` reguler.
-- Managed commands dijalankan di systemd user-scope sandbox: hanya proyek terpilih dan cache NexBridge yang writable, dengan NoNewPrivileges dan private user namespace. Proses tetap memakai UID Ubuntu yang sama, masih dapat membaca file yang dapat dibaca akun tersebut, dan tetap memiliki akses jaringan. Ini bukan pengganti dedicated unprivileged Agent account atau container/VM terisolasi.
+- Managed commands pada development mode dijalankan di systemd user-scope sandbox: hanya proyek terpilih dan cache NexBridge yang writable, dengan NoNewPrivileges dan private user namespace. Production process RPC belum memiliki service entrypoint/UID terpisah dan belum boleh diaktifkan. Proses development tetap memakai UID Ubuntu yang sama, masih dapat membaca file yang dapat dibaca akun tersebut, dan tetap memiliki akses jaringan.
 - Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menyetujui di dashboard maupun terminal Agent.
-- Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
+- Git development mode menggunakan konfigurasi/credential helper lokal Ubuntu. Production Executor menonaktifkan Git hooks, fsmonitor, system config, dan credential helper; secure remote credential provisioning belum tersedia, sehingga authenticated fetch/push dapat gagal.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.
 - Verifikasi identitas Cloudflare Access dan pengikatan email operator ke setiap perintah tersedia di relay Worker, tetapi hanya aktif jika Access dikonfigurasi dan `REQUIRE_ACCESS_IDENTITY=true`. Agent memerlukan Service Token Cloudflare Access untuk mode ini. Mode Access membatasi perintah dashboard hingga 10 per menit per operator (limit Cloudflare bersifat perkiraan per lokasi).
 - Dashboard HTTP rate limiting, remote tamper-resistant audit, dan dedicated unprivileged Agent account/container masih belum tersedia. Managed commands memakai systemd user-scope sandbox dengan filesystem read-only di luar proyek/cache, NoNewPrivileges, dan private user namespace; local TTY approval tetap diwajibkan.

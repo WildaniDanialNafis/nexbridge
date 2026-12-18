@@ -54,7 +54,7 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             "NEXBRIDGE_PROJECT_ROOT": "/srv/nexbridge/projects",
             "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
             "NEXBRIDGE_GRANT_KEY_FILE": "/etc/nexbridge/grant.key",
-            "NEXBRIDGE_EXECUTOR_INSTANCE_ID": "0123456789abcdef0123456789abcdef",
+            "NEXBRIDGE_EXECUTOR_INSTANCE_FILE": "/run/nexbridge/executor.instance",
             "NEXBRIDGE_EXECUTOR_SOCKET": "/run/nexbridge/executor.sock",
             "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
         }
@@ -78,6 +78,7 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             ("NEXBRIDGE_SHARED_GID", "0"),
             ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
             ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
+            ("NEXBRIDGE_EXECUTOR_INSTANCE_FILE", "/tmp/instance-id"),
             ("NEXBRIDGE_BROKER_SOCKET", "/tmp/broker.sock"),
         ):
             changed = dict(values)
@@ -96,7 +97,7 @@ class RuntimeConfigFileTests(unittest.TestCase):
             "NEXBRIDGE_PROJECT_ROOT=/var/lib/nexbridge/projects\n"
             "NEXBRIDGE_ALLOWED_PROJECTS=alpha\n"
             "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\n"
-            "NEXBRIDGE_EXECUTOR_INSTANCE_ID=0123456789abcdef0123456789abcdef\n"
+            "NEXBRIDGE_EXECUTOR_INSTANCE_FILE=/run/nexbridge/executor.instance\n"
             "NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge/executor.sock\n"
             "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\n"
         ).encode()

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
+import secrets
 import shutil
+import signal
+import sys
 from pathlib import Path
 
 
@@ -22,6 +26,56 @@ def cache_directory(project_path: Path) -> Path:
         raise RuntimeError("Direktori cache sandbox tidak valid.")
     os.chmod(path, 0o700)
     return path.resolve(strict=True)
+
+
+async def verify_sandbox(project_path: Path) -> None:
+    """Verify that the active user manager enforces the filesystem allow-list."""
+    project = project_path.resolve(strict=True)
+    cache = cache_directory(project)
+    python = sys.executable
+    blocked_probe = Path.home() / f".nexbridge-sandbox-probe-{secrets.token_hex(8)}"
+    probe_code = (
+        "from pathlib import Path; import sys; "
+        "project, cache, blocked = map(Path, sys.argv[1:]); "
+        "a = project / '.nexbridge-sandbox-probe'; "
+        "b = cache / '.nexbridge-sandbox-probe'; "
+        "a.write_text('ok'); b.write_text('ok'); "
+        "blocked.write_text('unexpected')"
+    )
+    argv = build_sandbox_command(
+        [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],
+        project,
+        cache,
+    )
+    process = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=str(project),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
+    except asyncio.TimeoutError as exc:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await process.wait()
+        raise RuntimeError("Preflight sandbox systemd melewati batas waktu.") from exc
+    finally:
+        (project / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
+        (cache / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
+        blocked_probe.unlink(missing_ok=True)
+
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Sandbox systemd tidak aktif atau tidak dapat membatasi filesystem. "
+            "Eksekusi Agent dinonaktifkan. "
+            + (detail or f"exit code {process.returncode}")
+        )
 
 
 def _systemd_quote(value: str) -> str:

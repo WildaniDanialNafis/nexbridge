@@ -114,7 +114,9 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         raise RuntimeError("XDG_RUNTIME_DIR must be an absolute, non-symlink user-manager runtime directory.")
     inaccessible = [
         config["key_file"].parent,
+        config["key_file"],
         state_dir,
+        replay_db,
         socket_path.parent,
         user_runtime_dir,
     ]

@@ -500,7 +500,13 @@ class ProcessManager:
         manager = detect_package_manager(path, package)
         argv = build_script_command(manager, script)
         if require_local_approval:
-            await self._approve_local(project, "package script", f"{manager} run {script}", request_id)
+            script_body = scripts[script]
+            await self._approve_local(
+                project,
+                "package script",
+                f"{manager} run {script}\npackage.json script body:\n{script_body}",
+                request_id,
+            )
         return await self._launch(
             project, argv, f"{manager} run {script}", "script", script, manager,
             request_id=request_id,
@@ -518,15 +524,17 @@ class ProcessManager:
         argv, display_command, mutating = parse_terminal_command(command)
         if mutating and not approved:
             raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
-        if require_local_approval:
-            await self._approve_local(project, "command console", display_command, request_id)
         # For package-manager run commands, require the script to exist in package.json.
+        approval_command = display_command
         executable = Path(argv[0]).name
         if executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) >= 3 and argv[1] == "run":
             package = read_package(path)
             scripts = package.get("scripts", {})
             if not isinstance(scripts, dict) or argv[2] not in scripts:
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
+            approval_command += f"\npackage.json script body:\n{scripts[argv[2]]}"
+        if require_local_approval:
+            await self._approve_local(project, "command console", approval_command, request_id)
         return await self._launch(
             project, argv, display_command, "terminal", "terminal", "command-console",
             raw_command=command, request_id=request_id,
@@ -767,7 +775,13 @@ class ProcessManager:
         project, script, kind, raw_command = record.project, record.script, record.kind, record.raw_command
         if kind in {"shell", "terminal"} and not approved:
             raise ValueError("Restart membutuhkan konfirmasi dashboard.")
-        await self._approve_local(project, "restart process", f"Restart {kind}: {record.command}", request_id)
+        restart_command = raw_command or f"{record.package_manager} run {script}"
+        await self._approve_local(
+            project,
+            "restart process",
+            f"Restart {kind}: {record.command}\nCommand to rerun:\n{restart_command}",
+            request_id,
+        )
         if record.status in {"running", "stopping"} or record.process.returncode is None:
             await self.stop(process_id, require_local_approval=False)
         if kind == "shell" and raw_command:

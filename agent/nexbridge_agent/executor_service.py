@@ -189,6 +189,16 @@ class ExecutorRequestHandler:
             "HOME": str(project),
             "LANG": "C.UTF-8",
             "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "4",
+            "GIT_CONFIG_KEY_0": "core.hooksPath",
+            "GIT_CONFIG_VALUE_0": "/dev/null",
+            "GIT_CONFIG_KEY_1": "core.fsmonitor",
+            "GIT_CONFIG_VALUE_1": "false",
+            "GIT_CONFIG_KEY_2": "credential.helper",
+            "GIT_CONFIG_VALUE_2": "",
+            "GIT_CONFIG_KEY_3": "diff.external",
+            "GIT_CONFIG_VALUE_3": "",
             "PYTHONNOUSERSITE": "1",
         }
         with self._lock, tempfile.TemporaryFile() as output_file:

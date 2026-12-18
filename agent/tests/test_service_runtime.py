@@ -176,7 +176,7 @@ class SystemdTemplateTests(unittest.TestCase):
             self.assertIn("ProtectSystem=strict", content)
             self.assertIn("ProtectHome=yes", content)
             self.assertIn("CapabilityBoundingSet=", content)
-        self.assertIn("ReadOnlyPaths=/var/lib/nexbridge/projects", agent)
+        self.assertIn("ReadOnlyPaths=/opt/nexbridge /var/lib/nexbridge/projects", agent)
         self.assertIn("ReadWritePaths=/var/lib/nexbridge/projects", executor)
         self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
         self.assertFalse((root / "packaging/systemd/nexbridge-broker.service").exists())

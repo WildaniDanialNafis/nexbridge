@@ -43,6 +43,8 @@ ALLOWED_MESSAGES = {
 MAX_ACTIVE_PROCESSES = 8
 MAX_PROCESS_HISTORY = 40
 MAX_LOG_LINE = 3000
+MAX_ONE_SHOT_OUTPUT_CHARS = 48 * 1024
+MAX_ONE_SHOT_LINES = 100
 MAX_TERMINAL_COMMAND = 1000
 MAX_SHELL_SCRIPT = 16000
 TERMINAL_COMMANDS = {"git", "npm", "pnpm", "yarn", "bun", "node", "python", "python3", "pip", "pip3", "ls", "pwd", "cat", "head", "tail", "grep"}
@@ -526,7 +528,15 @@ class ProcessManager:
         await self.send({"type": "process_started", "request_id": effective_request_id, **record.public()})
         output = result.get("output", "")
         if isinstance(output, str):
-            for line in output.splitlines():
+            lines = output[-MAX_ONE_SHOT_OUTPUT_CHARS:].splitlines()
+            if len(lines) > MAX_ONE_SHOT_LINES:
+                lines = lines[-MAX_ONE_SHOT_LINES:]
+                await self.send({
+                    "type": "process_log", "process_id": process_id,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "line": "… [output truncated; showing the last 100 lines]",
+                })
+            for line in lines:
                 clean_line = line[:MAX_LOG_LINE]
                 record.output.append(clean_line)
                 await self.send({
@@ -903,6 +913,9 @@ class ProcessManager:
             if result["exit_code"] != 0:
                 raise ValueError(str(result.get("output") or "Gagal membaca git status.")[-2000:])
             status = result.get("output", "")
+            if not isinstance(status, str):
+                raise RuntimeError("Executor returned invalid Git status output.")
+            status = status[-16000:]
             remotes_raw = ""
             recent = ""
         else:

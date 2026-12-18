@@ -136,6 +136,10 @@ class ExecutorProcessController:
             "GIT_TERMINAL_PROMPT": "0",
             "PYTHONNOUSERSITE": "1",
         }
+        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            value = os.environ.get(name)
+            if value:
+                environment[name] = value
         result = self.process_table.start(
             project=project,
             argv=argv,

@@ -140,6 +140,8 @@ class ExecutorProcessController:
             project=project,
             argv=argv,
             environment=environment,
+            script=argv[2],
+            package_manager=Path(argv[0]).name,
         )
         return {**result, "project_path": str(project)}
 

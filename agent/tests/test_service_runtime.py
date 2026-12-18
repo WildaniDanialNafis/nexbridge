@@ -6,6 +6,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
@@ -16,8 +17,10 @@ from nexbridge_agent.service_runtime import (
     parse_uid,
     reject_extended_acl,
     require_distinct_service_uids,
+    validate_account_groups,
     validate_agent_metadata_mount,
     validate_agent_project_root,
+    validate_named_group_id,
     validate_project_root,
     validate_service_identity,
 )
@@ -50,6 +53,39 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             ):
                 with self.assertRaises(PermissionError):
                     reject_extended_acl(path, "test path")
+
+    def test_service_account_groups_enforce_privilege_separation(self):
+        gids = {
+            "nexbridge-approval": 100,
+            "nexbridge-project-read": 101,
+            "nexbridge-project-write": 102,
+        }
+        groups = [
+            SimpleNamespace(gr_gid=100, gr_mem=["owner"]),
+            SimpleNamespace(gr_gid=101, gr_mem=["executor"]),
+            SimpleNamespace(gr_gid=102, gr_mem=["executor"]),
+        ]
+        executor = SimpleNamespace(pw_name="executor", pw_gid=200)
+        with (
+            patch("nexbridge_agent.service_runtime.pwd.getpwuid", return_value=executor),
+            patch("nexbridge_agent.service_runtime.grp.getgrall", return_value=groups),
+            patch(
+                "nexbridge_agent.service_runtime.grp.getgrnam",
+                side_effect=lambda name: SimpleNamespace(gr_gid=gids[name]),
+            ),
+        ):
+            validate_account_groups(
+                1002,
+                required_groups={"nexbridge-project-read", "nexbridge-project-write"},
+                forbidden_groups={"nexbridge-approval"},
+            )
+            with self.assertRaises(PermissionError):
+                validate_account_groups(1002, forbidden_groups={"nexbridge-project-write"})
+            with self.assertRaises(PermissionError):
+                validate_account_groups(1002, required_groups={"nexbridge-approval"})
+            self.assertEqual(validate_named_group_id("nexbridge-approval", 100), 100)
+            with self.assertRaises(PermissionError):
+                validate_named_group_id("nexbridge-approval", 101)
 
     def test_service_uids_must_be_distinct_and_non_root(self):
         require_distinct_service_uids(agent_uid=1001, broker_uid=1000, executor_uid=1002)

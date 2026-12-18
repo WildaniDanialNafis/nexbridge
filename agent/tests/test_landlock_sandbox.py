@@ -79,8 +79,8 @@ class LandlockExecutionTests(unittest.TestCase):
         code = f"""
 from pathlib import Path
 import json
-source = Path({str("/placeholder")!r})
-sibling = Path({str("/placeholder")!r})
+source = Path({str(self.project / "secret.txt")!r})
+sibling = Path({str(self.sibling / "secret.txt")!r})
 result = {{"workspace": Path("secret.txt").read_text()}}
 blocked_reads = 0
 blocked_writes = 0
@@ -97,14 +97,7 @@ Path("workspace-write.txt").write_text("allowed")
 result["blocked_reads"] = blocked_reads
 result["blocked_writes"] = blocked_writes
 print(json.dumps(result, sort_keys=True))
-""".replace(
-            {str("/placeholder")!r},
-            {str(self.project / "secret.txt")!r},
-        )
-        code = code.replace(
-            {str("/placeholder")!r},
-            {str(self.sibling / "secret.txt")!r},
-        )
+"""
         result, prepared = self.run_sandbox(code)
         try:
             self.assertEqual(result.returncode, 0, result.stdout.decode("utf-8", errors="replace"))

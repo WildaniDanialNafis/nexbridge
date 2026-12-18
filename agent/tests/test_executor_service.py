@@ -102,6 +102,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
                     "operation": self.request.operation,
                     "argv": self.argv,
                     "cwd": self.request.project_path,
+                    "project_snapshot_sha256": self.request.project_snapshot_sha256,
                 },
                 "grant": grant,
             })
@@ -158,6 +159,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "operation": request.operation,
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
+            "project_snapshot_sha256": request.project_snapshot_sha256,
         }
         controller = ExecutorProcessController(
             granted_root=self.root,
@@ -177,6 +179,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "operation": request.operation,
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
+            "project_snapshot_sha256": request.project_snapshot_sha256,
         }
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -207,6 +210,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
                     "operation": request.operation,
                     "argv": ["/usr/bin/npm", "run", "test"],
                     "cwd": request.project_path,
+                    "project_snapshot_sha256": request.project_snapshot_sha256,
                 },
                 "grant": grant.token,
             })
@@ -227,6 +231,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
                     "operation": self.request.operation,
                     "argv": ["/usr/bin/python3", "-c", "print('changed')"],
                     "cwd": self.request.project_path,
+                    "project_snapshot_sha256": self.request.project_snapshot_sha256,
                 },
                 "grant": grant.token,
             })
@@ -239,8 +244,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
 class ExecutorUnixServerTest(unittest.TestCase):
     def test_binds_linux_abstract_socket_without_filesystem_path(self):
-        root = Path(tempfile.mkdtemp())
-        try:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "grants"
+            root.mkdir()
             handler = ExecutorRequestHandler(
                 granted_root=root,
                 broker_uid=os.getuid(),
@@ -250,11 +256,9 @@ class ExecutorUnixServerTest(unittest.TestCase):
             server = ExecutorUnixServer(socket_path=name, handler=handler)
             listener = server.bind()
             try:
-                self.assertTrue(listener.getsockname().startswith(b"\0nexbridge-"))
+                self.assertTrue(listener.getsockname().startswith(b"\\0nexbridge-"))
             finally:
                 listener.close()
-        finally:
-            root.rmdir()
 
     def test_creates_group_access_socket_for_broker_uid_group(self):
         with tempfile.TemporaryDirectory() as temp:

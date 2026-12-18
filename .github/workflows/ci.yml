@@ -6,6 +6,7 @@ on:
       - main
       - ci/cloudflare-testing-deployment
       - security/agent-sandbox-local-approval
+      - security/cloudflare-access-identity
   push:
     branches:
       - main

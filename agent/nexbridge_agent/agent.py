@@ -20,7 +20,7 @@ from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 from .runtime_guard import validate_execution_target
 from .broker_service import request_execution, request_process_rpc
-from .service_runtime import parse_project_names, parse_uid, require_distinct_service_uids, validate_project_root, validate_service_identity
+from .service_runtime import parse_project_names, parse_uid, require_distinct_service_uids, validate_agent_project_root, validate_service_identity
 
 try:
     from websockets.asyncio.client import connect
@@ -1449,7 +1449,7 @@ async def run() -> None:
         if not broker_socket_name or not broker_socket_name.startswith("@nexbridge-"):
             raise RuntimeError("Production Agent requires an abstract NEXBRIDGE_BROKER_SOCKET.")
         broker_projects = set(parse_project_names(os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "")))
-        root = validate_project_root(Path(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "")), broker_projects)
+        root = validate_agent_project_root(Path(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "")), broker_projects)
     else:
         root = allowed_directory("development")
         await verify_sandbox(root)

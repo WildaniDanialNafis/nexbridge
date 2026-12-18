@@ -369,6 +369,7 @@ class ExecutorCommandSandbox:
                         | getattr(os, "O_NOFOLLOW", 0),
                         0o600,
                     )
+                    os.write(descriptor, b"nexbridge-sandbox-probe")
                     os.close(descriptor)
                     markers.append(marker)
             hidden.extend(markers)
@@ -381,10 +382,11 @@ class ExecutorCommandSandbox:
                 "for name in hidden:\n"
                 " try:\n"
                 "  fd = os.open(name, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))\n"
-                "  os.close(fd)\n"
+                "  try: data = os.read(fd, 64)\n"
+                "  finally: os.close(fd)\n"
                 " except OSError:\n"
                 "  continue\n"
-                " raise SystemExit('executor sandbox exposed protected service state')\n"
+                " if data: raise SystemExit('executor sandbox exposed protected service state')\n"
             )
             command = build_executor_sandbox_command(
                 [sys.executable, "-c", probe, str(project), str(cache), *map(str, hidden)],

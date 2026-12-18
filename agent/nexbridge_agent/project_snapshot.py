@@ -371,8 +371,7 @@ class ProjectSnapshotStore:
         if not isinstance(expected_sha256, str) or not _SNAPSHOT_NAME.fullmatch(expected_sha256):
             raise SnapshotError("Owner-approved project snapshot digest is required.")
         with self._lock:
-            temporary_snapshot = Path(tempfile.mkdtemp(prefix=".snapshot-", dir=self.snapshot_root))
-            shutil.rmtree(temporary_snapshot)
+            temporary_snapshot = self.snapshot_root / (".snapshot-" + secrets.token_hex(16))
             workspace_temporary: Path | None = None
             try:
                 actual = _copy_tree(Path(project), temporary_snapshot, workspace=False)
@@ -390,8 +389,7 @@ class ProjectSnapshotStore:
                     os.rename(temporary_snapshot, final_snapshot)
                 workspace_id = "ws_" + secrets.token_hex(16)
                 workspace_path = self.workspace_root / workspace_id
-                workspace_temporary = Path(tempfile.mkdtemp(prefix=".workspace-", dir=self.workspace_root))
-                shutil.rmtree(workspace_temporary)
+                workspace_temporary = self.workspace_root / (".workspace-" + secrets.token_hex(16))
                 workspace_digest = _copy_tree(final_snapshot, workspace_temporary, workspace=True)
                 if workspace_digest != expected_sha256:
                     shutil.rmtree(workspace_temporary, ignore_errors=True)

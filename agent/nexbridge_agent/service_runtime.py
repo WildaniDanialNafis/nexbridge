@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import shutil
+import subprocess
+import sys
 import stat
 from pathlib import Path
 
@@ -234,3 +238,114 @@ def build_executor_sandbox_command(
     ])
     command.extend(argv)
     return command
+
+
+
+class ExecutorCommandSandbox:
+    """Build fail-closed per-project systemd scopes for untrusted project commands."""
+
+    def __init__(
+        self,
+        *,
+        cache_root: Path,
+        inaccessible_paths: list[Path] | tuple[Path, ...],
+        systemd_run: str | None = None,
+    ) -> None:
+        cache_input = Path(cache_root)
+        if not cache_input.is_absolute() or cache_input.is_symlink():
+            raise ValueError("Executor cache root must be absolute and must not be a symlink.")
+        cache_input.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.cache_root = cache_input.resolve(strict=True)
+        cache_info = self.cache_root.stat()
+        if (
+            not self.cache_root.is_dir()
+            or cache_info.st_uid != os.geteuid()
+            or stat.S_IMODE(cache_info.st_mode) & 0o077
+        ):
+            raise PermissionError("Executor cache root must be private and owned by the Executor UID.")
+        if not isinstance(inaccessible_paths, (list, tuple)) or not inaccessible_paths:
+            raise ValueError("Executor sandbox must hide service authority and state.")
+        self.inaccessible_paths = tuple(
+            _safe_absolute_path(path, "Inaccessible path") for path in inaccessible_paths
+        )
+        self.systemd_run = systemd_run or shutil.which("systemd-run")
+        if not isinstance(self.systemd_run, str) or not Path(self.systemd_run).is_absolute():
+            raise RuntimeError("systemd-run is required for isolated Executor command execution.")
+
+    def cache_for(self, project_path: Path) -> Path:
+        project = Path(project_path).resolve(strict=True)
+        identity = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:24]
+        cache = self.cache_root / identity
+        cache.mkdir(mode=0o700, exist_ok=True)
+        if cache.is_symlink():
+            raise PermissionError("Executor project cache must not be a symlink.")
+        metadata = cache.stat()
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise PermissionError("Executor project cache must be private and Executor-owned.")
+        os.chmod(cache, 0o700)
+        return cache.resolve(strict=True)
+
+    def __call__(
+        self,
+        argv: list[str],
+        project_path: Path,
+        environment: dict[str, str],
+    ) -> list[str]:
+        return build_executor_sandbox_command(
+            argv,
+            project_path=Path(project_path),
+            cache_path=self.cache_for(project_path),
+            inaccessible_paths=self.inaccessible_paths,
+            systemd_run=self.systemd_run,
+        )
+
+    def verify(self, project_path: Path, *, timeout_seconds: int = 20) -> None:
+        project = Path(project_path).resolve(strict=True)
+        cache = self.cache_for(project)
+        probe = (
+            "import os, pathlib, sys\n"
+            "project, cache, hidden = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]\n"
+            "for base in (project, cache):\n"
+            " p = base / '.nexbridge-executor-sandbox-probe'\n"
+            " p.write_text('ok', encoding='utf-8'); p.unlink()\n"
+            "for name in hidden:\n"
+            " try:\n"
+            "  fd = os.open(name, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))\n"
+            "  os.close(fd)\n"
+            " except OSError:\n"
+            "  continue\n"
+            " raise SystemExit('executor sandbox exposed protected service state')\n"
+        )
+        command = self(
+            [sys.executable, "-c", probe, str(project), str(cache), *map(str, self.inaccessible_paths)],
+            project,
+            {},
+        )
+        environment = {
+            "PATH": os.defpath,
+            "HOME": str(project),
+            "LANG": "C.UTF-8",
+        }
+        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            value = os.environ.get(name)
+            if value:
+                environment[name] = value
+        try:
+            result = subprocess.run(
+                command,
+                cwd=project,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("Executor systemd sandbox preflight failed.") from exc
+        if result.returncode != 0:
+            detail = result.stderr.decode("utf-8", errors="replace")[-1000:].strip()
+            raise RuntimeError(
+                "Executor systemd sandbox did not enforce project/cache-only writes and protected-path isolation."
+                + (f" {detail}" if detail else "")
+            )

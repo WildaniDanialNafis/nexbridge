@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority, SignedApprovalGrant
+from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
 from .executor_process_control import ExecutorProcessController
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -177,6 +177,8 @@ class ExecutorRequestHandler:
         if not isinstance(request_payload, dict) or not isinstance(token, str):
             raise ValueError("Grant atau request executor tidak valid.")
         request = _request_from_payload(request_payload, self.granted_root)
+        if request.operation not in ONE_SHOT_OPERATIONS:
+            raise PermissionError("Operation requires the dedicated process lifecycle RPC.")
         if not self.authority.consume(SignedApprovalGrant(token), request):
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
@@ -349,6 +351,8 @@ async def execute_approved_request(
     grant: SignedApprovalGrant,
 ) -> dict[str, Any]:
     """Broker-side transport. Never return or log the grant token to the Agent."""
+    if request.operation not in ONE_SHOT_OPERATIONS:
+        raise ValueError("Operation requires the dedicated process lifecycle RPC.")
     if not isinstance(grant, SignedApprovalGrant) or not grant.token:
         raise ValueError("Signed grant broker tidak valid.")
     return await asyncio.to_thread(

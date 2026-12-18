@@ -187,40 +187,6 @@ class ExecutorUnixServer:
         self._stop.set()
 
 
-def _execute_sync(
-    *,
-    socket_path: Path,
-    executor_uid: int,
-    request: ApprovalRequest,
-    argv: list[str],
-) -> dict[str, Any]:
-    if type(executor_uid) is not int or executor_uid < 0:
-        raise ValueError("Executor UID tidak valid.")
-    if not isinstance(argv, list) or not argv:
-        raise ValueError("Argumen eksekusi tidak valid.")
-    request_payload = {
-        "request_id": request.request_id,
-        "project_path": request.project_path,
-        "operation": request.operation,
-        "argv": argv,
-        "cwd": request.project_path,
-    }
-    # Recompute the digest at the broker boundary; never forward a mismatched argv.
-    from .approval_protocol import command_digest
-    if command_digest(argv, Path(request.project_path)) != request.command_sha256:
-        raise PermissionError("Argumen berubah setelah persetujuan owner.")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(130)
-        connection.connect(str(socket_path))
-        peer = peer_credentials(connection)
-        if peer.uid != executor_uid:
-            raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")
-        send_json(connection, {"request": request_payload, "grant": ""})
-        # This helper intentionally does not issue grants. The owner broker must
-        # replace the empty token with its signed grant before calling transport.
-        raise NotImplementedError("Gunakan execute_approved_request dengan grant internal broker.")
-
-
 async def execute_approved_request(
     *,
     socket_path: Path,

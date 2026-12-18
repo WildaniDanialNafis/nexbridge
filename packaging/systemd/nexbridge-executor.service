@@ -1,0 +1,47 @@
+[Unit]
+Description=NexBridge isolated command Executor
+Documentation=https://github.com/WildaniDanialNafis/nexbridge
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=nexbridge-executor
+Group=nexbridge-executor
+SupplementaryGroups=nexbridge-shared
+WorkingDirectory=/opt/nexbridge/agent
+Environment=NEXBRIDGE_RUNTIME_CONFIG=/etc/nexbridge/runtime.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env
+Restart=on-failure
+RestartSec=3
+UMask=0027
+RuntimeDirectory=nexbridge
+RuntimeDirectoryMode=0750
+RuntimeDirectoryGroup=nexbridge-shared
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/nexbridge/projects /var/lib/nexbridge/cache /run/nexbridge
+ReadOnlyPaths=/opt/nexbridge /etc/nexbridge
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

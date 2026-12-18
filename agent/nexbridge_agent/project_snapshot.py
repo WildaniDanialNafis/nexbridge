@@ -270,6 +270,25 @@ def compute_project_digest(project_root: Path, *, limits: SnapshotLimits = Snaps
         os.close(source_fd)
 
 
+def _remove_tree_at(parent_fd: int, name: str) -> None:
+    info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(name, dir_fd=parent_fd)
+        return
+    descriptor = os.open(
+        name,
+        os.O_RDONLY | _DIRECTORY_FLAG | _NOFOLLOW | _CLOEXEC,
+        dir_fd=parent_fd,
+    )
+    try:
+        os.fchmod(descriptor, 0o700)
+        for child in os.listdir(descriptor):
+            _remove_tree_at(descriptor, child)
+    finally:
+        os.close(descriptor)
+    os.rmdir(name, dir_fd=parent_fd)
+
+
 def copy_project_snapshot(
     project_root: Path,
     snapshot_store: Path,
@@ -287,7 +306,6 @@ def copy_project_snapshot(
     source_fd = _open_directory_chain(Path(project_root))
     store_fd = _open_directory_chain(Path(snapshot_store))
     temporary_name = f".snapshot-{secrets.token_hex(16)}"
-    published_path: Path | None = None
     try:
         store_info = os.fstat(store_fd)
         if (
@@ -335,7 +353,6 @@ def copy_project_snapshot(
             src_dir_fd=store_fd,
             dst_dir_fd=store_fd,
         )
-        published_path = Path(snapshot_store) / destination_name
         return SnapshotResult(
             path=published_path,
             sha256=result.sha256,

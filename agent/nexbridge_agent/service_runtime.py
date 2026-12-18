@@ -47,9 +47,6 @@ def parse_project_names(value: str) -> frozenset[str]:
     if any(
         not _PROJECT_NAME.fullmatch(name)
         or name in {".", ".."}
-        or "/" in name
-        or "\\\\" in name
-        or "\\x00" in name
         for name in names
     ):
         raise ValueError("Project allowlist contains an invalid project name.")
@@ -97,9 +94,6 @@ def validate_project_root(root_path: Path, projects: set[str] | frozenset[str]) 
             not isinstance(name, str)
             or not _PROJECT_NAME.fullmatch(name)
             or name in {".", ".."}
-            or "/" in name
-            or "\\\\" in name
-            or "\\x00" in name
         ):
             raise ValueError("Project allowlist contains an invalid project name.")
         project = root / name
@@ -226,7 +220,7 @@ def build_executor_sandbox_command(
     if (
         not isinstance(argv, list)
         or not argv
-        or any(not isinstance(part, str) or not part or "\\x00" in part for part in argv)
+        or any(not isinstance(part, str) or not part or chr(0) in part for part in argv)
     ):
         raise ValueError("Executor sandbox requires a non-empty, NUL-free argv.")
     if not isinstance(systemd_run, str) or not Path(systemd_run).is_absolute():

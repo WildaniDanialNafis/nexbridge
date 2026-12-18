@@ -71,8 +71,8 @@ def _metadata_signature(info: os.stat_result) -> tuple[int, int, int, int, int, 
 
 def _open_directory_chain(path: Path) -> int:
     candidate = Path(path)
-    if not candidate.is_absolute() or ".." in candidate.parts:
-        raise ValueError("Snapshot paths must be absolute and contain no traversal components.")
+    if not candidate.is_absolute() or ".." in candidate.parts or candidate == Path("/"):
+        raise ValueError("Snapshot paths must be absolute non-root paths with no traversal components.")
     descriptor = os.open("/", os.O_RDONLY | _DIRECTORY_FLAG | _CLOEXEC)
     try:
         for component in candidate.parts[1:]:

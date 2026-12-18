@@ -47,7 +47,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         launch = launcher_argv(
             snapshot_path=prepared.snapshot_path,
             workspace_path=prepared.workspace_path,
-            argv=[sys.executable, "-c", code],
+            argv=["/usr/bin/python3", "-c", code],
             python=sys.executable,
             application_root=self.application_root,
         )

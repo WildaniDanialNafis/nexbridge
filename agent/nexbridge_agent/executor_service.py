@@ -194,6 +194,11 @@ class ExecutorRequestHandler:
         environment = {
             "PATH": os.defpath,
             "HOME": str(project),
+            "TMPDIR": str(project),
+            "TMP": str(project),
+            "TEMP": str(project),
+            "XDG_CACHE_HOME": str(project / ".nexbridge-cache"),
+            "npm_config_cache": str(project / ".nexbridge-cache" / "npm"),
             "LANG": "C.UTF-8",
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_CONFIG_NOSYSTEM": "1",

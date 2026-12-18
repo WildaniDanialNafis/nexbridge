@@ -53,7 +53,10 @@ class ExecutorRequestHandler:
             raise ValueError("Broker UID tidak valid.")
         if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= _MAX_TIMEOUT_SECONDS:
             raise ValueError("Batas waktu executor tidak valid.")
-        resolved_root = Path(granted_root).resolve(strict=True)
+        root_input = Path(granted_root)
+        if root_input.is_symlink():
+            raise ValueError("Executor grant root must not be a symlink.")
+        resolved_root = root_input.resolve(strict=True)
         if not resolved_root.is_dir():
             raise ValueError("Executor grant root must be a directory.")
         if process_controller is not None:

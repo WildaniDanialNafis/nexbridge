@@ -95,18 +95,27 @@ class OwnerBrokerServer:
         request_id = payload["request_id"]
         if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
             raise ValueError("Request ID broker tidak valid.")
-        with self._seen_lock:
-            if request_id in self._seen_request_ids:
-                raise PermissionError("Request ID broker sudah pernah diproses.")
-            if len(self._seen_request_ids) >= 10_000:
-                raise RuntimeError("Kapasitas replay guard broker penuh; broker harus direstart.")
-            self._seen_request_ids.add(request_id)
         if not isinstance(payload["project"], str) or not isinstance(payload["operation"], str):
             raise ValueError("Proyek atau operasi tidak valid.")
         if not isinstance(payload["argv"], list) or not payload["argv"]:
             raise ValueError("Argumen eksekusi tidak valid.")
         if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
             raise ValueError("Metadata operator tidak valid.")
+        project_path = self.granted_root / payload["project"]
+        ApprovalRequest.create(
+            request_id=request_id,
+            project_path=project_path,
+            granted_root=self.granted_root,
+            operation=payload["operation"],
+            argv=payload["argv"],
+            working_directory=project_path,
+        )
+        with self._seen_lock:
+            if request_id in self._seen_request_ids:
+                raise PermissionError("Request ID broker sudah pernah diproses.")
+            if len(self._seen_request_ids) >= 10_000:
+                raise RuntimeError("Kapasitas replay guard broker penuh; broker harus direstart.")
+            self._seen_request_ids.add(request_id)
         result = asyncio.run(self._approve_and_execute(payload))
         send_json(connection, result)
 

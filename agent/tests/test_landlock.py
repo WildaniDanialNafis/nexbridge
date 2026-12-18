@@ -139,7 +139,7 @@ class LandlockIntegrationTests(unittest.TestCase):
                 Path("/lib"),
                 Path("/lib64"),
                 Path(sys.prefix),
-                Path(sys.executable).parent,
+                Path(sys.executable).resolve().parent,
                 Path("/etc/ssl/certs"),
             }
             runtime = {path for path in runtime if path.exists()}
@@ -175,8 +175,9 @@ except PermissionError:
 else:
     raise AssertionError("snapshot write was not denied")
 
+python_executable = str(Path(sys.executable).resolve())
 child = subprocess.run(
-    [sys.executable, "-S", "-c",
+    [python_executable, "-S", "-c",
      "import pathlib,sys; "
      "p=pathlib.Path(sys.argv[1]); "
      "exec('try:\\n p.open(\\\'rb\\\').read()\\nexcept PermissionError:\\n raise SystemExit(0)\\nraise SystemExit(9)')",

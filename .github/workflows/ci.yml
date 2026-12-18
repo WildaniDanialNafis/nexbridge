@@ -8,6 +8,7 @@ on:
       - security/agent-sandbox-local-approval
       - security/cloudflare-access-identity
       - security/dashboard-command-rate-limit
+      - security/agent-isolation-architecture
   push:
     branches:
       - main

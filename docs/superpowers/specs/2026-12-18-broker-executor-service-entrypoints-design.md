@@ -24,7 +24,7 @@ This milestone adds:
 - Executor generates a fresh 256-bit instance ID at every process start and atomically publishes it in `/run/nexbridge/executor.instance`, owned by Executor and readable only by the shared Broker/Executor group. Broker reads this live ID before starting; restarting Executor invalidates old grants and requires Broker restart before further approvals.
 - Project roots must be real, non-symlink directories. Each granted project must be an immediate child with a regular non-symlink package.json. Agent and Broker require project traversal plus package-manifest read access; Executor requires read/write access.
 - The current Executor unit grants its one service UID write access to the entire configured project root. This is not per-project isolation: an approved script in one project can access other granted projects. Mutually untrusted projects must not share this Executor identity until a per-project worker/sandbox boundary exists.
-- The Executor uses a reserved abstract Unix socket; every connection is authenticated with SO_PEERCRED and accepted only from the exact Broker UID. The shared group is used for the root-owned HMAC key and the Executor-owned instance-ID file, not socket access.
+- The Executor derives a fresh, unguessable abstract Unix socket name from its per-start 256-bit instance ID; every connection is authenticated with SO_PEERCRED and accepted only from the exact Broker UID. This prevents an unprivileged local process from pre-binding a predictable Executor socket name. The shared group is used for the root-owned HMAC key and the Executor-owned instance-ID file, not socket access.
 - The Agent-to-Broker socket remains an abstract Unix socket with peer UID authentication.
 
 ## Runtime behavior

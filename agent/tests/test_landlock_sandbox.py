@@ -76,24 +76,41 @@ class LandlockExecutionTests(unittest.TestCase):
             raise
 
     def test_child_can_read_workspace_but_not_source_sibling_or_snapshot_writes(self):
-        code = (
-            "from pathlib import Path; import json; "
-            f"source=Path({str(self.project / 'secret.txt')!r}); "
-            f"sibling=Path({str(self.sibling / 'secret.txt')!r}); "
-            "result={'workspace':Path('secret.txt').read_text()}; "
-            "forbidden=[]; "
-            "for path in (source,sibling): "
-            "    try: path.read_text(); forbidden.append('read') "
-            "    except (PermissionError,OSError): pass; "
-            "result['forbidden_reads']=len(forbidden); "
-            "Path('workspace-write.txt').write_text('allowed'); "
-            "print(json.dumps(result,sort_keys=True))"
+        code = f"""
+from pathlib import Path
+import json
+source = Path({str("/placeholder")!r})
+sibling = Path({str("/placeholder")!r})
+result = {{"workspace": Path("secret.txt").read_text()}}
+blocked_reads = 0
+blocked_writes = 0
+for path in (source, sibling):
+    try:
+        path.read_text()
+    except (PermissionError, OSError):
+        blocked_reads += 1
+    try:
+        path.write_text("tampered")
+    except (PermissionError, OSError):
+        blocked_writes += 1
+Path("workspace-write.txt").write_text("allowed")
+result["blocked_reads"] = blocked_reads
+result["blocked_writes"] = blocked_writes
+print(json.dumps(result, sort_keys=True))
+""".replace(
+            {str("/placeholder")!r},
+            {str(self.project / "secret.txt")!r},
+        )
+        code = code.replace(
+            {str("/placeholder")!r},
+            {str(self.sibling / "secret.txt")!r},
         )
         result, prepared = self.run_sandbox(code)
         try:
             self.assertEqual(result.returncode, 0, result.stdout.decode("utf-8", errors="replace"))
             self.assertIn("approved-project-secret", result.stdout.decode())
-            self.assertIn('"forbidden_reads": 0', result.stdout.decode())
+            self.assertIn('"blocked_reads": 2', result.stdout.decode())
+            self.assertIn('"blocked_writes": 2', result.stdout.decode())
             self.assertTrue((prepared.workspace_path / "workspace-write.txt").is_file())
             self.assertFalse((self.project / "workspace-write.txt").exists())
         finally:
@@ -132,9 +149,12 @@ class LandlockExecutionTests(unittest.TestCase):
 
     def test_socket_creation_is_denied_to_project_code(self):
         result, prepared = self.run_sandbox(
-            "import socket; "
-            "try: socket.socket(); print('unexpected') "
-            "except PermissionError: print('socket-denied')"
+            "import socket\\n"
+            "try:\\n"
+            "    socket.socket()\\n"
+            "    print('unexpected')\\n"
+            "except PermissionError:\\n"
+            "    print('socket-denied')\\n"
         )
         try:
             self.assertEqual(result.returncode, 0, result.stdout.decode("utf-8", errors="replace"))

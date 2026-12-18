@@ -174,7 +174,7 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
     if instance_file != Path("/run/nexbridge/executor.instance"):
         raise ValueError("Executor instance file must be exactly /run/nexbridge/executor.instance.")
 
-    raw_projects = values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")
+    raw_projects = [item.strip() for item in values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")]
     if not raw_projects or any(not item for item in raw_projects):
         raise ValueError("Allowed project list must be explicit and non-empty.")
     projects: set[str] = set()

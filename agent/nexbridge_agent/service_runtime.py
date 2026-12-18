@@ -189,19 +189,20 @@ def load_grant_key(
     key_path = Path(path)
     if not key_path.is_absolute() or key_path.is_symlink():
         raise PermissionError("Grant key path must be absolute and must not be a symlink.")
+    parent_path = key_path.parent
     try:
-        parent = key_path.parent.lstat()
+        parent = parent_path.lstat()
         metadata = key_path.lstat()
     except OSError as exc:
         raise PermissionError("Grant key is unavailable.") from exc
-    reject_extended_acl(key_path.parent, "grant-key directory")
+    reject_extended_acl(parent_path, "grant-key directory")
     reject_extended_acl(key_path, "grant key")
     if (
         not stat.S_ISDIR(parent.st_mode)
         or parent.st_uid != expected_owner_uid
         or parent.st_gid != expected_gid
         or stat.S_IMODE(parent.st_mode) != 0o750
-        or parent.resolve(strict=True) != key_path.parent
+        or parent_path.resolve(strict=True) != parent_path
         or not stat.S_ISREG(metadata.st_mode)
         or metadata.st_uid != expected_owner_uid
         or metadata.st_gid != expected_gid

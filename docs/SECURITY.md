@@ -1,5 +1,12 @@
 # NexBridge v0.3.4 — Security model and limitations
 
+## Isolated execution migration status
+
+The Agent's production package-script lifecycle now uses Broker `start/read/list/stop`; restart is two separately approved mutations. The Agent never receives the signed grant. Production startup requires an explicit Broker socket, Broker UID, and configured project discovery list.
+
+This is a partial integration only. Production terminal commands, pasted Bash, and Git operations remain fail-closed. Broker/Executor service entrypoints and credential provisioning, distinct non-login Linux UIDs, immutable Executor-owned snapshots, adversarial multi-UID Ubuntu tests, and independent security review are still missing. The process RPC code is not yet a deployed service installation. **Production remains NO-GO.**
+
+
 ## Current controls
 
 - Agent project discovery is non-recursive under `~/Downloads`, excludes symlink folders/manifests and requires a regular `package.json`.

@@ -2,6 +2,17 @@
 
 Status: the Agent now routes its production execution paths through the owner Broker and Executor. Package-script processes use lifecycle RPC; bounded terminal/Bash/Git commands use one-shot RPC. This is a partial migration, not an enabled or production-ready isolation deployment.
 
+## Runtime entrypoints (not yet installed)
+
+- `service_runtime.py` parses a strict non-shell runtime config and loads root-owned, single-link, exact-mode 0640 files with `O_NOFOLLOW` and `fstat`. The grant key is shared only by Broker and Executor through the explicit shared group.
+- `executor_main.py` wires the Executor process controller, HMAC authority, Broker-UID-only request handler, and group-restricted filesystem Unix socket.
+- `broker_main.py` wires the owner approval prompt, Agent-UID-only abstract socket, and direct Broker-to-Executor grant forwarding. It requires a controlling TTY and must run in the foreground as the dedicated Broker UID; there is deliberately no headless Broker systemd unit.
+- `packaging/systemd/nexbridge-executor.service` and `nexbridge-agent.service` provide hardened unit templates. The Agent service runs without the shared credential group and sees the project tree read-only; the Executor service gets write access only to the configured project tree/cache/socket paths.
+- `scripts/run-broker-console.sh` starts the foreground Broker as `nexbridge-broker` while retaining the owner's terminal.
+- Runtime config and Agent environment examples are in `agent/runtime.env.example` and `agent/agent-service.env.example`.
+
+These are templates and entrypoints only. No root installer, user/group creation, ACL grant/revoke workflow, application copy to `/opt/nexbridge`, secret generation/rotation, environment-file installation, or systemd enablement is implemented. Do not install or enable these templates yet. A real Ubuntu host must prove the configured UID, group, file, project, TTY, and socket permissions before the runtime can be considered operational.
+
 ## Implemented components
 
 - `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Git operation labels are additionally bound to strict Git argv shapes. Grants are one-use.
@@ -23,7 +34,7 @@ Status: the Agent now routes its production execution paths through the owner Br
 
 ## Remaining blockers — production NO-GO
 
-1. **Runtime service wiring is incomplete.** Hardened Broker and Executor service entry points still need explicit UIDs, socket paths, project allowlists, and credentials. The current RPC classes are not a deployed service installation.
+1. **Host provisioning is not implemented or tested.** Runtime entrypoints and Agent/Executor unit templates exist, but no installer creates the non-login users/groups, copies the code into a root-owned installation path, provisions project ACLs, generates/rotates the grant key, installs protected environment files, or installs/enables units. The foreground Broker's controlling-TTY workflow and the filesystem socket/group permissions still require adversarial validation on Ubuntu.
 2. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager and one-shot commands later reopen project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
 3. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
 4. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.

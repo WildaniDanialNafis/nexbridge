@@ -16,10 +16,11 @@ class MockSocket extends EventTarget {
     Object.defineProperties(event, { code: { value: code }, reason: { value: reason } });
     this.dispatchEvent(event);
   }
-  message(payload) {
+  async message(payload) {
     const event = new Event("message");
     Object.defineProperty(event, "data", { value: JSON.stringify(payload) });
     this.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   decoded() { return this.sent.map((value) => JSON.parse(value)); }
 }
@@ -44,14 +45,15 @@ globalThis.Response = MockResponse;
 globalThis.WebSocketPair = MockWebSocketPair;
 const { default: worker, DeviceRoom } = await import("../worker/src/index.js?worker-room-tests=1");
 
-function upgrade(role, operatorEmail = null) {
+function upgrade(role, operatorEmail = null, clientIp = null) {
   const headers = { Upgrade: "websocket" };
   if (operatorEmail) headers["X-NexBridge-Access-Email"] = operatorEmail;
+  if (clientIp) headers["X-NexBridge-Client-IP"] = clientIp;
   return new Request(`http://nexbridge.local/ws/ubuntu-main?role=${role}`, { headers });
 }
 
-async function connect(room, role, operatorEmail = null) {
-  const response = await room.fetch(upgrade(role, operatorEmail));
+async function connect(room, role, operatorEmail = null, clientIp = null) {
+  const response = await room.fetch(upgrade(role, operatorEmail, clientIp));
   assert.equal(response.status, 101);
   return response;
 }
@@ -89,12 +91,15 @@ test("dashboard requests are forwarded to the Agent", async () => {
 });
 
 test("DeviceRoom stamps the authenticated Access email over forged dashboard identity fields", async () => {
-  const room = new DeviceRoom();
+  const room = new DeviceRoom({}, {
+    REQUIRE_ACCESS_IDENTITY: true,
+    DASHBOARD_COMMAND_LIMITER: { async limit() { return { success: true }; } },
+  });
   await connect(room, "agent");
   await connect(room, "dashboard", "owner@example.com");
   const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
   const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
-  dashboardServer.message({
+  await dashboardServer.message({
     type: "run_shell_script",
     request_id: "access-identity-1",
     operator_email: "attacker@example.com",
@@ -104,6 +109,42 @@ test("DeviceRoom stamps the authenticated Access email over forged dashboard ide
   const forwarded = agentServer.decoded().find((item) => item.request_id === "access-identity-1");
   assert.equal(forwarded.operator_email, "owner@example.com");
   assert.equal(forwarded.operator_authentication, "cloudflare_access");
+});
+
+test("DeviceRoom rate limits dashboard commands per verified operator", async () => {
+  const keys = [];
+  let calls = 0;
+  const room = new DeviceRoom({}, {
+    REQUIRE_ACCESS_IDENTITY: true,
+    DASHBOARD_COMMAND_LIMITER: {
+      async limit({ key }) {
+        keys.push(key);
+        calls += 1;
+        return { success: calls === 1 };
+      },
+    },
+  });
+  await connect(room, "agent");
+  await connect(room, "dashboard", "owner@example.com", "203.0.113.10");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  await dashboardServer.message({ type: "run_shell_script", request_id: "command-allowed", script: "printf safe" });
+  await dashboardServer.message({ type: "run_shell_script", request_id: "command-limited", script: "printf blocked" });
+  assert.ok(agentServer.decoded().some((item) => item.request_id === "command-allowed"));
+  assert.equal(agentServer.decoded().some((item) => item.request_id === "command-limited"), false);
+  assert.ok(dashboardServer.decoded().some((item) => item.type === "error" && item.request_id === "command-limited"));
+  assert.deepEqual(keys, ["user:owner@example.com", "user:owner@example.com"]);
+});
+
+test("Access-required DeviceRoom fails closed when command limiter binding is missing", async () => {
+  const room = new DeviceRoom({}, { REQUIRE_ACCESS_IDENTITY: true });
+  await connect(room, "agent");
+  await connect(room, "dashboard", "owner@example.com");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  await dashboardServer.message({ type: "run_shell_script", request_id: "command-no-limiter", script: "printf blocked" });
+  assert.equal(agentServer.decoded().some((item) => item.request_id === "command-no-limiter"), false);
+  assert.ok(dashboardServer.decoded().some((item) => item.type === "error" && item.request_id === "command-no-limiter"));
 });
 
 test("a replacement Agent supersedes a stale socket without rejecting the new one", async () => {

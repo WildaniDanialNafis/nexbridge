@@ -44,8 +44,8 @@ def run(env_file: Path) -> None:
         public_key=public_key,
     )
     snapshot_store = ProjectSnapshotStore(
-        snapshot_root=project_root.parent / "snapshots",
-        workspace_root=project_root.parent / "workspaces",
+        snapshot_root=Path("/var/lib/nexbridge-snapshots"),
+        workspace_root=Path("/var/lib/nexbridge-workspaces"),
     )
     snapshot_store.cleanup_orphan_workspaces()
     process_controller = ExecutorProcessController(

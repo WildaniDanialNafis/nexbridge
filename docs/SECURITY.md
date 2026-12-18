@@ -8,7 +8,7 @@
 - Process execution is managed as separate process groups with Stop/Restart, PID/status tracking, stdout/stderr capture and bounded output history.
 - Git Manager uses fixed Git argument arrays, validates branch/message input, uses fast-forward-only pull, and requires approval for mutating actions.
 - The v0.3.2 Command Console supports pasted multi-line Bash scripts, shell chaining, pipes, redirects and normal Bash syntax. The dashboard presents the script and requires an explicit confirmation before sending it; the Agent also requires the approval flag.
-- Local bearer tokens are generated during setup and stored in owner-only configuration files.
+- Local bearer tokens are generated during setup and stored in owner-only configuration files. The Agent sends its token in an Authorization header rather than a URL query string. The browser dashboard still sends its token in the WebSocket URL because browser WebSocket clients cannot set arbitrary headers; the dashboard must remain behind Cloudflare Access and request URLs must not be logged.
 
 ## Critical limitation: full shell is powerful, not sandboxed
 

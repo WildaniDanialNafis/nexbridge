@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - ci/cloudflare-testing-deployment
   push:
     branches:
       - main

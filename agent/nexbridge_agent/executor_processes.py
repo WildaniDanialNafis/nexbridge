@@ -87,8 +87,8 @@ class ExecutorProcessTable:
         spawn_cwd = Path(launcher_cwd).resolve(strict=True)
         if cleanup_path is not None:
             cleanup_path = Path(cleanup_path).resolve(strict=True)
-            if cleanup_path == project or cleanup_path == cwd:
-                raise ValueError("Workspace cleanup path cannot be the project or execution directory.")
+            if cleanup_path != cwd:
+                raise ValueError("Workspace cleanup path must be the exact isolated execution directory.")
         with self._lock:
             active = sum(record.status in {"running", "stopping"} for record in self._records.values())
             if active >= self.max_active:

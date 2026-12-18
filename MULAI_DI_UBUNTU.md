@@ -12,7 +12,7 @@ Pasang komponen Ubuntu yang diperlukan:
 
 ```bash
 sudo apt update
-sudo apt install -y git python3 python3-venv python3-pip curl iproute2 openssl
+sudo apt install -y git python3 python3-venv python3-pip curl iproute2 openssl systemd
 ```
 
 Periksa versi:

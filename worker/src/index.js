@@ -134,7 +134,15 @@ export class DeviceRoom {
         const verifiedEmail = this.socketIdentities.get(server);
         const clientIp = this.socketIps.get(server);
         const rateLimitKey = verifiedEmail ? `user:${verifiedEmail}` : `ip:${clientIp || "unknown"}`;
-        if (this.env?.DASHBOARD_COMMAND_LIMITER) {
+        if (this.env?.REQUIRE_ACCESS_IDENTITY === "true") {
+          if (!this.env.DASHBOARD_COMMAND_LIMITER) {
+            send(server, {
+              type: "error",
+              request_id: message.request_id,
+              message: "Pembatasan perintah belum dikonfigurasi. Operasi ditolak.",
+            });
+            return;
+          }
           try {
             const rateLimit = await this.env.DASHBOARD_COMMAND_LIMITER.limit({ key: rateLimitKey });
             if (!rateLimit.success) {
@@ -153,13 +161,6 @@ export class DeviceRoom {
             });
             return;
           }
-        } else if (this.env?.REQUIRE_ACCESS_IDENTITY === "true") {
-          send(server, {
-            type: "error",
-            request_id: message.request_id,
-            message: "Pembatasan perintah belum dikonfigurasi. Operasi ditolak.",
-          });
-          return;
         }
       }
 

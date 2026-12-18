@@ -32,7 +32,12 @@ jobs:
       - name: Require explicit confirmation
         env:
           CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+          SOURCE_REF: ${{ github.ref }}
         run: |
+          if [ "$SOURCE_REF" != "refs/heads/main" ]; then
+            echo "::error::Production deployment must run from the protected main branch."
+            exit 1
+          fi
           if [ "$CONFIRM_PRODUCTION" != "true" ]; then
             echo "::error::Production deployment requires confirm_production=true."
             exit 1

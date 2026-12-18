@@ -150,9 +150,9 @@ def apply_process_group_seccomp() -> None:
         _SockFilter(0x15, 1, 0, audit_arch),  # require the reviewed 64-bit ABI
         _SockFilter(0x06, 0, 0, _SECCOMP_RET_KILL_PROCESS),
         _SockFilter(0x20, 0, 0, 0),  # load seccomp_data.nr
-        _SockFilter(0x15, 1, 0, setpgid_number),
+        _SockFilter(0x15, 0, 1, setpgid_number),
         _SockFilter(0x06, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
-        _SockFilter(0x15, 1, 0, setsid_number),
+        _SockFilter(0x15, 0, 1, setsid_number),
         _SockFilter(0x06, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
         _SockFilter(0x06, 0, 0, _SECCOMP_RET_ALLOW),
     )

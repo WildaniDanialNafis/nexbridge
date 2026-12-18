@@ -33,7 +33,7 @@ Use a content-addressed read-only snapshot plus a per-execution writable workspa
 - Broker computes a canonical project-tree digest before showing the owner prompt.
 - The digest is displayed in the owner prompt and included in the signed approval request.
 - After receiving the signed grant, Executor copies the project tree into an Executor-owned snapshot using descriptor-relative, no-follow file operations. It computes the digest from the bytes actually copied and requires an exact match with the approved digest.
-- Executor stores the verified snapshot under a content-addressed path and makes its content read-only.
+- Executor stores the verified snapshot under a content-addressed path. Before untrusted code runs, the snapshot must be owned by a trusted UID distinct from the execution UID (with read/traverse-only DAC permissions), or exposed through a genuinely read-only mount. Landlock additionally denies content writes. An Executor-owned snapshot is not immutable against a child running under the same UID because chmod and other metadata operations are not mediated by Landlock.
 - Executor creates a separate writable workspace from that snapshot. The user command runs in this workspace, never in the source project directory.
 - A sandbox launcher applies Landlock restrictions and then execs the requested command. The restriction is inherited by every descendant process.
 - One-shot workspaces are retained only long enough to produce the bounded response and are then cleaned. Managed-process workspaces remain until the process exits/stops, then are cleaned according to a bounded retention policy.
@@ -104,7 +104,7 @@ Do not allow the source project root, snapshot store root, workspace parent, sib
 
 Landlock restrictions apply to the enforcing thread and its future children. Files/directories opened before enforcement are not subject to those restrictions. The launcher must therefore start with close_fds=True, avoid inherited directory descriptors, and open only approved paths before enforcement.
 
-Landlock does not restrict all metadata operations. The initial goal is isolation of file contents and writes; metadata visibility may remain possible. If metadata confidentiality between projects is required, add per-project Unix UIDs or a mount namespace in a later hardening stage.
+Landlock does not restrict metadata operations including stat, chmod, chown, setxattr, utime, fcntl, and access. A child running under the same UID as an Executor-owned snapshot can change its mode/metadata and cause denial of service or invalidate its digest, even though Landlock denies file-content writes. Therefore the snapshot owner must be a separate trusted UID, or the snapshot must be exposed through a genuinely read-only mount, before it can be called immutable. The execution workspace should be owned by a dedicated per-project execution UID. This requires a reviewed systemd/root-provisioning design; do not add CAP_SYS_ADMIN or a privileged mount helper to the Executor. Metadata visibility between projects may still remain possible; per-project UIDs and/or mount namespaces are required if metadata confidentiality is also a goal.
 
 References:
 - https://docs.kernel.org/userspace-api/landlock.html

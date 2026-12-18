@@ -20,8 +20,9 @@ _RUNTIME_KEYS = frozenset({
     "NEXBRIDGE_SHARED_GID",
     "NEXBRIDGE_PROJECT_ROOT",
     "NEXBRIDGE_ALLOWED_PROJECTS",
-    "NEXBRIDGE_GRANT_KEY_FILE",
-    "NEXBRIDGE_EXECUTOR_INSTANCE_FILE",
+    "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE",
+    "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE",
+    "NEXBRIDGE_EXECUTOR_SOCKET",
     "NEXBRIDGE_EXECUTOR_SOCKET",
     "NEXBRIDGE_BROKER_SOCKET",
 })
@@ -35,8 +36,9 @@ class RuntimeConfig:
     shared_gid: int
     project_root: Path
     allowed_projects: frozenset[str]
-    grant_key_file: Path
-    executor_instance_file: Path
+    grant_private_key_file: Path
+    grant_public_key_file: Path
+    executor_socket: str
     executor_socket: str
     broker_socket: str
 
@@ -155,22 +157,25 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         raise ValueError("Agent, Broker, and Executor must use three distinct UIDs.")
 
     project_root = Path(values["NEXBRIDGE_PROJECT_ROOT"])
-    key_file = Path(values["NEXBRIDGE_GRANT_KEY_FILE"])
+    private_key_file = Path(values["NEXBRIDGE_GRANT_PRIVATE_KEY_FILE"])
+    public_key_file = Path(values["NEXBRIDGE_GRANT_PUBLIC_KEY_FILE"])
     executor_socket = values["NEXBRIDGE_EXECUTOR_SOCKET"]
     if not project_root.is_absolute() or ".." in project_root.parts or project_root == Path("/"):
         raise ValueError("Project root must be an explicit absolute non-root path.")
-    if (
-        not key_file.is_absolute()
-        or not str(key_file).startswith("/etc/nexbridge/")
-        or ".." in key_file.parts
-    ):
-        raise ValueError("Grant key must be stored under /etc/nexbridge without traversal.")
+    for key_path in (private_key_file, public_key_file):
+        if (
+            not key_path.is_absolute()
+            or not str(key_path).startswith("/etc/nexbridge/")
+            or ".." in key_path.parts
+        ):
+            raise ValueError("Ed25519 key files must be stored under /etc/nexbridge without traversal.")
+    if private_key_file == public_key_file:
+        raise ValueError("Ed25519 private and public key paths must be different.")
+    if not _BROKER_SOCKET.fullmatch(executor_socket) or executor_socket == values["NEXBRIDGE_BROKER_SOCKET"]:
+        raise ValueError("Executor socket must use a distinct reserved @nexbridge- abstract namespace.")
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
-    instance_file = Path(values["NEXBRIDGE_EXECUTOR_INSTANCE_FILE"])
-    if instance_file != Path("/run/nexbridge/executor.instance"):
-        raise ValueError("Executor instance file must be exactly /run/nexbridge/executor.instance.")
 
     raw_projects = [item.strip() for item in values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")]
     if not raw_projects or any(not item for item in raw_projects):
@@ -195,8 +200,9 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         shared_gid=shared_gid,
         project_root=project_root,
         allowed_projects=frozenset(projects),
-        grant_key_file=key_file,
-        executor_instance_file=instance_file,
+        grant_private_key_file=private_key_file,
+        grant_public_key_file=public_key_file,
+        executor_socket=executor_socket,
         broker_socket=broker_socket,
     )
 
@@ -217,6 +223,38 @@ def load_runtime_config(path: Path) -> RuntimeConfig:
     if info.st_gid != config.shared_gid:
         raise PermissionError("Runtime environment file must belong to the configured Broker/Executor shared group.")
     return config
+
+
+def load_ed25519_private_key(path: Path, *, expected_owner_uid: int):
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    except ImportError as exc:
+        raise RuntimeError("The cryptography package is required for production grant signing.") from exc
+    content, _info = _read_open_file(
+        Path(path),
+        expected_gid=None,
+        min_size=32,
+        max_size=32,
+        expected_owner_uid=expected_owner_uid,
+        expected_mode=0o400,
+    )
+    return Ed25519PrivateKey.from_private_bytes(content)
+
+
+def load_ed25519_public_key(path: Path):
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError as exc:
+        raise RuntimeError("The cryptography package is required for production grant verification.") from exc
+    content, _info = _read_open_file(
+        Path(path),
+        expected_gid=0,
+        min_size=32,
+        max_size=32,
+        expected_owner_uid=0,
+        expected_mode=0o644,
+    )
+    return Ed25519PublicKey.from_public_bytes(content)
 
 
 def load_grant_key(path: Path, *, expected_gid: int) -> bytes:

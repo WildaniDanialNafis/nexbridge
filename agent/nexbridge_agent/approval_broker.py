@@ -13,14 +13,21 @@ class OwnerApprovalBroker:
     Signed grants are internal broker-to-executor values. A future IPC adapter
     must forward them directly to the executor, never to Agent or browser.
     """
-    def __init__(self, *, granted_root: Path, prompt: ApprovalPrompt, authority: HMACGrantAuthority) -> None:
-        self.granted_root, self.prompt, self.authority = Path(granted_root), prompt, authority
+    def __init__(self, *, granted_root: Path, granted_projects: set[str], prompt: ApprovalPrompt, authority: HMACGrantAuthority) -> None:
+        if not isinstance(granted_projects, set) or not granted_projects:
+            raise ValueError("Daftar proyek yang diberikan harus eksplisit dan tidak kosong.")
+        if any(not isinstance(name, str) or not name or name in {".", ".."} or "/" in name or "\\\\" in name for name in granted_projects):
+            raise ValueError("Daftar proyek berisi nama yang tidak valid.")
+        self.granted_root, self.granted_projects = Path(granted_root), frozenset(granted_projects)
+        self.prompt, self.authority = prompt, authority
 
     async def approve(self, *, request_id: str, project_name: str, operation: str,
                       argv: list[str], operator_email: str | None = None) -> SignedApprovalGrant:
         if (not isinstance(project_name, str) or not project_name or project_name in {".", ".."}
                 or "/" in project_name or "\\" in project_name or "\x00" in project_name):
             raise ValueError("Nama proyek tidak valid.")
+        if project_name not in self.granted_projects:
+            raise PermissionError("Proyek belum diberikan izin eksplisit kepada NexBridge.")
         project = self.granted_root / project_name
         request = ApprovalRequest.create(request_id=request_id, project_path=project,
             granted_root=self.granted_root, operation=operation, argv=argv, working_directory=project)

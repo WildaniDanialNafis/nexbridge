@@ -1,0 +1,188 @@
+import asyncio
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.approval_broker import OwnerApprovalBroker
+from nexbridge_agent.approval_protocol import HMACGrantAuthority
+from nexbridge_agent.broker_service import OwnerBrokerServer, request_process_rpc
+from nexbridge_agent.executor_process_control import ExecutorProcessController
+from nexbridge_agent.executor_processes import ExecutorProcessTable
+from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
+
+
+class AutoApprovePrompt:
+    def __init__(self):
+        self.calls = []
+
+    async def approve(self, *, project, operation, command, operator=None):
+        self.calls.append((project, operation, command, operator))
+        return True
+
+
+class BrokerExecutorProcessRpcTest(unittest.TestCase):
+    def test_lifecycle_rpc_keeps_grants_inside_broker_executor_boundary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            project = root / "sample"
+            project.mkdir()
+            (project / "package.json").write_text('{"scripts":{"dev":"node server.js"}}')
+            binary = Path(temp) / "npm"
+            binary.write_text(
+                "#!/usr/bin/python3\\n"
+                "import sys, time\\n"
+                "print('broker process ready', flush=True)\\n"
+                "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
+            )
+            binary.chmod(0o755)
+            argv = [str(binary), "run", "dev"]
+
+            suffix = str(os.getpid())
+            executor_name = f"@nexbridge-executor-rpc-{suffix}"
+            broker_name = f"@nexbridge-owner-broker-rpc-{suffix}"
+            authority = HMACGrantAuthority(b"p" * 32, f"executor-rpc-{suffix}")
+            table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20)
+            controller = ExecutorProcessController(
+                granted_root=root,
+                granted_projects={"sample"},
+                process_table=table,
+            )
+            handler = ExecutorRequestHandler(
+                granted_root=root,
+                broker_uid=os.getuid(),
+                authority=authority,
+                process_controller=controller,
+            )
+            executor = ExecutorUnixServer(
+                socket_path=Path(executor_name),
+                handler=handler,
+            )
+            executor.bind()
+            executor_thread = threading.Thread(target=executor.serve_forever, daemon=True)
+            executor_thread.start()
+
+            prompt = AutoApprovePrompt()
+            broker = OwnerBrokerServer(
+                socket_name=broker_name,
+                agent_uid=os.getuid(),
+                executor_socket_name=executor_name,
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=prompt,
+                authority=authority,
+            )
+            broker.bind()
+            broker_thread = threading.Thread(target=broker.serve_forever, daemon=True)
+            broker_thread.start()
+            try:
+                started = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="start",
+                    request_id="broker-process-start-1",
+                    project="sample",
+                    argv=argv,
+                    operator_email="untrusted@example.test",
+                ))
+                self.assertTrue(started["ok"])
+                self.assertEqual(started["action"], "start")
+                self.assertNotIn("grant", started)
+                process_id = started["process_id"]
+                self.assertEqual(len(prompt.calls), 1)
+
+                deadline = time.monotonic() + 3
+                output = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="read",
+                    request_id="broker-process-read-1",
+                    project="sample",
+                    process_id=process_id,
+                    after_sequence=0,
+                ))
+                while not output["lines"] and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                    output = asyncio.run(request_process_rpc(
+                        socket_name=broker_name,
+                        broker_uid=os.getuid(),
+                        action="read",
+                        request_id=f"broker-process-read-{int(time.monotonic() * 1000)}",
+                        project="sample",
+                        process_id=process_id,
+                        after_sequence=0,
+                    ))
+                self.assertIn("broker process ready", [line["line"] for line in output["lines"]])
+                listed = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="list",
+                    request_id="broker-process-list-1",
+                    project="sample",
+                ))
+                self.assertEqual([item["process_id"] for item in listed["processes"]], [process_id])
+                self.assertEqual(len(prompt.calls), 1, "read/list must not trigger owner approval")
+
+                stop_argv = ["nexbridge-process-stop", process_id]
+                stopped = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="stop",
+                    request_id="broker-process-stop-1",
+                    project="sample",
+                    process_id=process_id,
+                    operator_email="untrusted@example.test",
+                ))
+                self.assertTrue(stopped["ok"])
+                self.assertEqual(stopped["status"], "stopped")
+                self.assertEqual(len(prompt.calls), 2)
+                self.assertEqual(prompt.calls[1][1], "stop_process")
+                self.assertIn(process_id, prompt.calls[1][2])
+
+                replay = asyncio.run(request_process_rpc(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    action="stop",
+                    request_id="broker-process-stop-1",
+                    project="sample",
+                    process_id=process_id,
+                ))
+                self.assertFalse(replay.get("ok", True))
+                self.assertEqual(len(prompt.calls), 2)
+            finally:
+                broker.stop()
+                executor.stop()
+                broker_thread.join(timeout=2)
+                executor_thread.join(timeout=2)
+
+    def test_broker_rejects_ungranted_project_before_executor_rpc(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            project = root / "sample"
+            project.mkdir()
+            (project / "package.json").write_text("{}")
+            suffix = str(os.getpid())
+            authority = HMACGrantAuthority(b"u" * 32, f"ungranted-{suffix}")
+            prompt = AutoApprovePrompt()
+            broker = OwnerBrokerServer(
+                socket_name=f"@nexbridge-broker-ungranted-{suffix}",
+                agent_uid=os.getuid(),
+                executor_socket_name=f"@nexbridge-executor-missing-{suffix}",
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"another-project"},
+                prompt=prompt,
+                authority=authority,
+            )
+            with self.assertRaises(PermissionError):
+                broker._validate_project("sample")
+            self.assertEqual(prompt.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

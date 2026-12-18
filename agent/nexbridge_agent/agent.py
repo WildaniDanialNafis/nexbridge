@@ -52,8 +52,14 @@ GIT_SUBCOMMANDS = {"status", "diff", "log", "branch", "remote", "fetch", "pull",
 GIT_MUTATING = {"fetch", "pull", "push", "add", "commit", "switch"}
 
 
-def allowed_directory() -> Path:
-    path = (Path.home() / "Downloads").resolve(strict=True)
+def allowed_directory(configured_root: str | None = None) -> Path:
+    if configured_root is None:
+        candidate = Path.home() / "Downloads"
+    else:
+        candidate = Path(configured_root)
+        if not candidate.is_absolute() or candidate.is_symlink():
+            raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must be an absolute real directory, not a symlink.")
+    path = candidate.resolve(strict=True)
     if not path.is_dir():
         raise RuntimeError(f"Allowed path is not a directory: {path}")
     return path
@@ -1414,8 +1420,6 @@ async def run() -> None:
     access_client_secret = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_SECRET", "").strip()
     access_required = os.environ.get("NEXBRIDGE_ACCESS_REQUIRED", "false").strip().lower() == "true"
     access_headers = build_relay_headers(token, access_client_id, access_client_secret, access_required)
-    root = allowed_directory()
-    await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
@@ -1428,8 +1432,33 @@ async def run() -> None:
         broker_uid = int(broker_uid_raw)
     broker_projects_raw = os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "").strip()
     broker_projects = {item.strip() for item in broker_projects_raw.split(",") if item.strip()}
-    if execution_mode == "production" and (not broker_socket_name or broker_uid is None or not broker_projects):
-        raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET, NEXBRIDGE_BROKER_UID, and NEXBRIDGE_BROKER_PROJECTS; direct execution fallback is disabled.")
+    if execution_mode == "production":
+        from .service_runtime import validate_project_access, validate_service_identity
+
+        if not broker_socket_name or broker_uid is None or not broker_projects:
+            raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET, NEXBRIDGE_BROKER_UID, and NEXBRIDGE_BROKER_PROJECTS; direct execution fallback is disabled.")
+        def required_uid(name: str) -> int:
+            value = os.environ.get(name, "").strip()
+            if not value.isdecimal() or int(value) <= 0:
+                raise RuntimeError(f"{name} must be an explicit positive service UID/GID.")
+            return int(value)
+        agent_uid = required_uid("NEXBRIDGE_AGENT_UID")
+        executor_uid = required_uid("NEXBRIDGE_EXECUTOR_UID")
+        shared_gid = required_uid("NEXBRIDGE_SHARED_GID")
+        validate_service_identity(
+            role="agent",
+            current_uid=os.geteuid(),
+            current_groups=set(os.getgroups()) | {os.getegid()},
+            agent_uid=agent_uid,
+            broker_uid=broker_uid,
+            executor_uid=executor_uid,
+            shared_gid=shared_gid,
+        )
+        root = allowed_directory(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip())
+        validate_project_access(root, broker_projects, role="agent")
+    else:
+        root = allowed_directory()
+        await verify_sandbox(root)
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,
         sandbox_required=True, execution_mode=execution_mode,

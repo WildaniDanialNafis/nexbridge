@@ -16,6 +16,7 @@ from nexbridge_agent.service_runtime import (
     parse_runtime_values,
     require_controlling_tty,
     require_systemd_unit,
+    validate_executor_socket_metadata,
     validate_project_access,
     validate_protected_file_metadata,
     validate_service_identity,
@@ -268,6 +269,35 @@ class RuntimeBoundaryTests(unittest.TestCase):
             link.symlink_to(target, target_is_directory=True)
             with self.assertRaises(PermissionError):
                 load_grant_key(link / "grant.key", expected_gid=1200)
+
+    def test_executor_socket_metadata_requires_exact_owner_group_and_modes(self):
+        parent = SimpleNamespace(
+            st_mode=stat.S_IFDIR | 0o750,
+            st_uid=1103,
+            st_gid=1200,
+        )
+        sock = SimpleNamespace(
+            st_mode=stat.S_IFSOCK | 0o660,
+            st_uid=1103,
+            st_gid=1200,
+            st_nlink=1,
+        )
+        validate_executor_socket_metadata(parent, sock, expected_uid=1103, expected_gid=1200)
+        invalid_pairs = (
+            (SimpleNamespace(**{**parent.__dict__, "st_mode": stat.S_IFDIR | 0o770}), sock),
+            (SimpleNamespace(**{**parent.__dict__, "st_uid": 1102}), sock),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_mode": stat.S_IFSOCK | 0o666})),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_gid": 1201})),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_nlink": 2})),
+        )
+        for bad_parent, bad_socket in invalid_pairs:
+            with self.subTest(parent=bad_parent, socket=bad_socket), self.assertRaises(PermissionError):
+                validate_executor_socket_metadata(
+                    bad_parent,
+                    bad_socket,
+                    expected_uid=1103,
+                    expected_gid=1200,
+                )
 
     def test_protected_file_metadata_requires_root_shared_group_regular_single_link_0640(self):
         valid = SimpleNamespace(

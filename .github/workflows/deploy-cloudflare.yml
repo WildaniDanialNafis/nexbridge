@@ -84,14 +84,14 @@ jobs:
       - name: Require custom-domain Cloudflare Access readiness
         env:
           ACCESS_READY: ${{ vars.NEXBRIDGE_DASHBOARD_ACCESS_READY }}
-          DASHBOARD_DOMAIN: ${{ vars.NEXBRIDGE_DASHBOARD_DOMAIN }}
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_DASHBOARD_HOSTNAME }}
         run: |
           if [ "$ACCESS_READY" != "true" ]; then
-            echo "::error::Dashboard deployment is blocked. Configure Cloudflare Access on the dashboard custom domain, test it, then set NEXBRIDGE_DASHBOARD_ACCESS_READY=true in the production Environment."
+            echo "::error::Dashboard deployment is blocked. Configure a hostname-based Cloudflare Access application for the dashboard workers.dev hostname (or custom hostname), test it, then set NEXBRIDGE_DASHBOARD_ACCESS_READY=true in the production Environment."
             exit 1
           fi
-          if [ -z "$DASHBOARD_DOMAIN" ]; then
-            echo "::error::Set NEXBRIDGE_DASHBOARD_DOMAIN to the Access-protected custom hostname."
+          if [ -z "$DASHBOARD_HOSTNAME" ]; then
+            echo "::error::Set NEXBRIDGE_DASHBOARD_HOSTNAME to the Access-protected custom hostname."
             exit 1
           fi
 
@@ -133,7 +133,7 @@ jobs:
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
           NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-          DASHBOARD_DOMAIN: ${{ vars.NEXBRIDGE_DASHBOARD_DOMAIN }}
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_DASHBOARD_HOSTNAME }}
         run: |
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$NEXT_PUBLIC_BRIDGE_DEVICE_ID"
@@ -142,9 +142,8 @@ jobs:
             wss://*) ;;
             *) echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must use wss://"; exit 1 ;;
           esac
-          case "$DASHBOARD_DOMAIN" in
-            https://*|http://*) echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN must be a hostname, not a URL."; exit 1 ;;
-            "") echo "::error::NEXBRIDGE_DASHBOARD_DOMAIN is required."; exit 1 ;;
+          case "$DASHBOARD_HOSTNAME" in
+            https://*|http://*|*/*|"") echo "::error::NEXBRIDGE_DASHBOARD_HOSTNAME must be a hostname without scheme or path."; exit 1 ;;
           esac
 
       - name: Build and deploy OpenNext dashboard

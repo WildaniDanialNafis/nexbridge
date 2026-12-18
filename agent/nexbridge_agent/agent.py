@@ -428,6 +428,7 @@ class ProcessManager:
         execution_mode: str = "production",
         broker_socket_name: str | None = None,
         broker_uid: int | None = None,
+        broker_projects: set[str] | None = None,
     ):
         if execution_mode not in {"development", "production"}:
             raise ValueError("execution_mode must be 'development' or 'production'.")
@@ -440,6 +441,7 @@ class ProcessManager:
         self.execution_mode = execution_mode
         self.broker_socket_name = broker_socket_name
         self.broker_uid = broker_uid
+        self.broker_projects = frozenset(broker_projects or ())
         self.remote_processes: dict[str, RemoteManagedProcess] = {}
         self.approval_gate = LocalApprovalGate()
 
@@ -1000,10 +1002,11 @@ class ProcessManager:
             record = self.remote_processes.get(process_id)
             if record is None or not record.script:
                 raise ValueError("Restart hanya tersedia untuk script yang masih memiliki metadata Agent.")
+            base_request_id = (request_id or secrets.token_urlsafe(18))[:80]
             if record.status in {"running", "stopping"}:
-                await self.stop(process_id, request_id, operator_email=operator_email)
-            # Stop and start are two independent Broker approvals, never one bypass.
-            return await self.start(record.project, record.script, request_id=request_id,
+                await self.stop(process_id, f"{base_request_id}:stop", operator_email=operator_email)
+            # Stop and start are two independent Broker approvals with distinct replay IDs.
+            return await self.start(record.project, record.script, request_id=f"{base_request_id}:start",
                 require_local_approval=False, operator_email=operator_email)
         record = self.processes.get(process_id)
         if not record:
@@ -1064,7 +1067,7 @@ class ProcessManager:
                 await self.send({"type": "projects_list", "request_id": request_id, "projects": list_projects(self.root)})
             elif kind == "list_processes":
                 if self.execution_mode == "production":
-                    projects = [
+                    projects = sorted(self.broker_projects) if self.broker_projects else [
                         item.name for item in self.root.iterdir()
                         if item.is_dir() and not item.is_symlink()
                         and (item / "package.json").is_file()
@@ -1194,12 +1197,15 @@ async def run() -> None:
         if not broker_uid_raw.isdecimal():
             raise RuntimeError("NEXBRIDGE_BROKER_UID must be a non-negative integer.")
         broker_uid = int(broker_uid_raw)
-    if execution_mode == "production" and (not broker_socket_name or broker_uid is None):
-        raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET and NEXBRIDGE_BROKER_UID; direct execution fallback is disabled.")
+    broker_projects_raw = os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "").strip()
+    broker_projects = {item.strip() for item in broker_projects_raw.split(",") if item.strip()}
+    if execution_mode == "production" and (not broker_socket_name or broker_uid is None or not broker_projects):
+        raise RuntimeError("Production mode requires NEXBRIDGE_BROKER_SOCKET, NEXBRIDGE_BROKER_UID, and NEXBRIDGE_BROKER_PROJECTS; direct execution fallback is disabled.")
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,
         sandbox_required=True, execution_mode=execution_mode,
         broker_socket_name=broker_socket_name, broker_uid=broker_uid,
+        broker_projects=broker_projects,
     )
     print(f"NexBridge Agent starting. Project root: {root}")
     print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")

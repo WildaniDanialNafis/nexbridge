@@ -10,6 +10,7 @@ from .approval import LocalApprovalGate
 from .approval_protocol import HMACGrantAuthority
 from .broker_service import OwnerBrokerServer
 from .service_runtime import (
+    load_executor_instance_id,
     load_grant_key,
     load_runtime_config,
     require_controlling_tty,
@@ -35,7 +36,12 @@ def run(env_file: Path) -> None:
         role="broker",
     )
     secret = load_grant_key(config.grant_key_file, expected_gid=config.shared_gid)
-    authority = HMACGrantAuthority(secret, config.executor_instance_id)
+    instance_id = load_executor_instance_id(
+        config.executor_instance_file,
+        expected_gid=config.shared_gid,
+        expected_owner_uid=config.executor_uid,
+    )
+    authority = HMACGrantAuthority(secret, instance_id)
 
     # The Broker deliberately stays attached to the owner's terminal. A
     # detached service cannot safely satisfy the existing out-of-band prompt.

@@ -47,6 +47,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Go for workflow linting
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Lint GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
+
       - name: Install Node dependencies
         run: npm ci
 

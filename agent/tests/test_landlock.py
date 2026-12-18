@@ -168,7 +168,15 @@ for denied in (source_file, sibling_file):
         pass
     else:
         raise AssertionError(f"unexpected read access: {{denied}}")
+    try:
+        denied.open("wb").write(b"changed")
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError(f"unexpected write access: {{denied}}")
 
+# Landlock does not mediate chmod; content writes must remain denied anyway.
+os.chmod(snapshot / "read-only.txt", 0o600)
 try:
     (snapshot / "read-only.txt").write_text("changed", encoding="utf-8")
 except PermissionError:

@@ -7,7 +7,6 @@ import signal
 import socket
 import stat
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -184,8 +183,14 @@ class ExecutorRequestHandler:
         if not self.authority.consume(SignedApprovalGrant(token), request):
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
+        if self.process_controller is None:
+            raise PermissionError("One-shot execution requires the configured Landlock process controller.")
         project = Path(request.project_path)
         argv = request_payload["argv"]
+        snapshot_path, launcher_argv, launcher_cwd = self.process_controller.prepare_one_shot(
+            project_path=request.project_path,
+            argv=argv,
+        )
         environment = {
             "PATH": os.defpath,
             "HOME": str(project),
@@ -203,39 +208,74 @@ class ExecutorRequestHandler:
             "GIT_CONFIG_VALUE_3": "",
             "PYTHONNOUSERSITE": "1",
         }
-        with self._lock, tempfile.TemporaryFile() as output_file:
-            process = subprocess.Popen(
-                argv,
-                cwd=project,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=output_file,
-                stderr=subprocess.STDOUT,
-                close_fds=True,
-                start_new_session=True,
-            )
-            try:
-                exit_code = process.wait(timeout=self.timeout_seconds)
-                timed_out = False
-            except subprocess.TimeoutExpired:
-                timed_out = True
+        output = bytearray()
+        output_truncated = [False]
+        timed_out = False
+        exit_code = 126
+        try:
+            with self._lock:
+                process = subprocess.Popen(
+                    launcher_argv,
+                    cwd=launcher_cwd,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    start_new_session=True,
+                    bufsize=0,
+                )
+                stream = process.stdout
+                if stream is None:
+                    raise RuntimeError("Executor output pipe was not created.")
+
+                def drain_output() -> None:
+                    while True:
+                        chunk = stream.read(4096)
+                        if not chunk:
+                            break
+                        remaining = _MAX_OUTPUT_BYTES - len(output)
+                        if remaining > 0:
+                            output.extend(chunk[:remaining])
+                        if len(chunk) > remaining:
+                            output_truncated[0] = True
+                    stream.close()
+
+                reader = threading.Thread(
+                    target=drain_output,
+                    daemon=True,
+                    name=f"nexbridge-one-shot-output-{process.pid}",
+                )
+                reader.start()
+                try:
+                    exit_code = process.wait(timeout=self.timeout_seconds)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    exit_code = process.wait()
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                exit_code = process.wait()
-            output_file.seek(0, os.SEEK_END)
-            output_size = output_file.tell()
-            output_file.seek(max(0, output_size - _MAX_OUTPUT_BYTES))
-            output = output_file.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
-            encoded_output = output.encode("utf-8")
-            if len(encoded_output) > _MAX_OUTPUT_BYTES:
-                output = encoded_output[-_MAX_OUTPUT_BYTES:].decode("utf-8", errors="ignore")
+                reader.join(timeout=5)
+                if reader.is_alive():
+                    raise RuntimeError("Executor output stream did not close after process-group termination.")
+        finally:
+            try:
+                snapshot_path.rmdir()
+            except FileNotFoundError:
+                pass
+        output_text = bytes(output).decode("utf-8", errors="replace")
+        if output_truncated[0]:
+            output_text += "\\n… [output truncated at 48 KiB]"
         return {
             "ok": not timed_out and exit_code == 0,
             "exit_code": exit_code,
             "timed_out": timed_out,
-            "output": output,
+            "output": output_text,
             "request_id": request.request_id,
             "project": project.name,
         }

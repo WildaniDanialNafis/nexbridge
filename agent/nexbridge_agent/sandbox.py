@@ -56,6 +56,7 @@ def build_sandbox_command(
     writable_paths = f"ReadWritePaths={_systemd_quote(str(project))} {_systemd_quote(str(cache))}"
     properties = [
         "NoNewPrivileges=yes",
+        "PrivateUsers=yes",
         "ProtectSystem=strict",
         writable_paths,
         "PrivateTmp=yes",

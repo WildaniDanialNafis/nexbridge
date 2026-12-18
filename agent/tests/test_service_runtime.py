@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
     parse_env_file_text,
+    _write_executor_instance_file,
     load_executor_instance_id,
     load_grant_key,
     parse_runtime_values,
@@ -89,6 +90,25 @@ class RuntimeConfigParsingTests(unittest.TestCase):
 
 
 class RuntimeConfigFileTests(unittest.TestCase):
+    def test_executor_instance_file_is_atomically_replaced_with_group_read_only_mode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary) / "runtime"
+            runtime.mkdir()
+            os.chmod(runtime, 0o750)
+            target = runtime / "executor.instance"
+            gid = os.getegid()
+            first = "a" * 64
+            second = "b" * 64
+            _write_executor_instance_file(target, first, shared_gid=gid)
+            metadata = target.stat()
+            self.assertEqual(target.read_text(encoding="ascii"), first)
+            self.assertEqual(metadata.st_uid, os.geteuid())
+            self.assertEqual(metadata.st_gid, gid)
+            self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o640)
+            self.assertEqual(metadata.st_nlink, 1)
+            _write_executor_instance_file(target, second, shared_gid=gid)
+            self.assertEqual(target.read_text(encoding="ascii"), second)
+
     def test_broker_loads_executor_instance_id_from_executor_owned_group_file(self):
         instance_id = "a" * 64
         with patch(

@@ -221,7 +221,7 @@ export class DeviceRoom {
         }
       }
 
-      if (role === "agent" && REMOTE_AUDIT_RESPONSES.has(message.type)) {
+      if (role === "agent" && this.env?.REQUIRE_ACCESS_IDENTITY === "true" && REMOTE_AUDIT_RESPONSES.has(message.type)) {
         try {
           const event = message.type === "audit_event"
             ? String(message.event || "agent_audit_event").slice(0, 80)

@@ -46,10 +46,30 @@ class ApprovalRequestTest(unittest.TestCase):
         self.assertNotEqual(request.fingerprint(), changed_operation.fingerprint())
         self.assertNotEqual(request.fingerprint(), changed_id.fingerprint())
 
+    def test_package_script_fingerprint_binds_package_manifest_bytes(self):
+        first = self.make_request()
+        manifest = self.project / "package.json"
+        manifest.write_text('{"scripts":{"test":"vitest --run"}}')
+        changed = self.make_request()
+        self.assertNotEqual(first.fingerprint(), changed.fingerprint())
+
+    def test_rejects_symlinked_or_oversized_package_manifest(self):
+        manifest = self.project / "package.json"
+        manifest.unlink()
+        outside = self.root / "outside.json"
+        outside.write_text("{}")
+        manifest.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.make_request()
+        manifest.unlink()
+        manifest.write_text("x" * 1_048_577)
+        with self.assertRaisesRegex(ValueError, "batas ukuran"):
+            self.make_request()
+
     def test_digest_binds_working_directory(self):
         other = self.root / "other"
         other.mkdir()
-        first = command_digest(self.argv, self.project)
+        first = command_digest(self.argv, self.project, operation="command_console")
         second = command_digest(self.argv, other)
         self.assertNotEqual(first, second)
 

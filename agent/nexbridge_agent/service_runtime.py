@@ -220,6 +220,7 @@ def build_executor_sandbox_command(
         "RestrictRealtime=yes",
         "ProtectProc=invisible",
         "ProcSubset=pid",
+        "RestrictNamespaces=yes",
         "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS",
         "UMask=0077",
         "InaccessiblePaths=" + " ".join(str(path) for path in hidden),
@@ -250,6 +251,8 @@ class ExecutorCommandSandbox:
         cache_root: Path,
         inaccessible_paths: list[Path] | tuple[Path, ...],
         systemd_run: str | None = None,
+        granted_root: Path | None = None,
+        granted_projects: set[str] | frozenset[str] | None = None,
     ) -> None:
         cache_input = Path(cache_root)
         if not cache_input.is_absolute() or cache_input.is_symlink():
@@ -268,12 +271,32 @@ class ExecutorCommandSandbox:
         self.inaccessible_paths = tuple(
             _safe_absolute_path(path, "Inaccessible path") for path in inaccessible_paths
         )
+        self.granted_root = None
+        self.granted_projects = frozenset()
+        if granted_root is not None or granted_projects is not None:
+            if granted_root is None or not isinstance(granted_projects, (set, frozenset)) or not granted_projects:
+                raise ValueError("Executor sandbox project scope requires both root and a non-empty project allowlist.")
+            self.granted_root = Path(granted_root).resolve(strict=True)
+            if not self.granted_root.is_dir():
+                raise ValueError("Executor sandbox project root must be a directory.")
+            if any(
+                not isinstance(name, str)
+                or not _PROJECT_NAME.fullmatch(name)
+                or name in {".", ".."}
+                for name in granted_projects
+            ):
+                raise ValueError("Executor sandbox project allowlist is invalid.")
+            self.granted_projects = frozenset(granted_projects)
         self.systemd_run = systemd_run or shutil.which("systemd-run")
         if not isinstance(self.systemd_run, str) or not Path(self.systemd_run).is_absolute():
             raise RuntimeError("systemd-run is required for isolated Executor command execution.")
 
     def cache_for(self, project_path: Path) -> Path:
         project = Path(project_path).resolve(strict=True)
+        if self.granted_root is not None and (
+            project.parent != self.granted_root or project.name not in self.granted_projects
+        ):
+            raise PermissionError("Executor sandbox project is outside its explicit grant set.")
         identity = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:24]
         cache = self.cache_root / identity
         cache.mkdir(mode=0o700, exist_ok=True)
@@ -291,11 +314,20 @@ class ExecutorCommandSandbox:
         project_path: Path,
         environment: dict[str, str],
     ) -> list[str]:
+        project = Path(project_path).resolve(strict=True)
+        cache = self.cache_for(project)
+        hidden = list(self.inaccessible_paths)
+        if self.granted_root is not None:
+            for name in self.granted_projects:
+                other_project = self.granted_root / name
+                if other_project != project:
+                    hidden.append(other_project)
+                    hidden.append(self.cache_for(other_project))
         return build_executor_sandbox_command(
             argv,
-            project_path=Path(project_path),
-            cache_path=self.cache_for(project_path),
-            inaccessible_paths=self.inaccessible_paths,
+            project_path=project,
+            cache_path=cache,
+            inaccessible_paths=hidden,
             systemd_run=self.systemd_run,
         )
 

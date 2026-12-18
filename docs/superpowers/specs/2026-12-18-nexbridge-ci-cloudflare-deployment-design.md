@@ -14,7 +14,7 @@ The dashboard is a remote-control surface for an Ubuntu Agent. Successful deploy
 
 - Run existing project QA automatically for pull requests and pushes to `main`.
 - Validate the OpenNext Cloudflare build and Wrangler dry-run builds for both Workers without production credentials.
-- Provide a manually triggered production workflow with an explicit confirmation, GitHub Environment approval, and secrets stored outside the repository.
+- Provide a manually triggered production workflow with an explicit confirmation, GitHub Environment approval, secrets stored outside the repository, and a hard remote-access security readiness gate.
 - Deploy the relay and dashboard as independently selectable targets.
 - Publish the dashboard on its `workers.dev` hostname only behind a hostname-based Cloudflare Access application; a custom domain is optional. Block dashboard deployment until the Access policy is configured and verified.
 - Document Cloudflare setup, required secrets/variables, and post-deployment smoke checks.

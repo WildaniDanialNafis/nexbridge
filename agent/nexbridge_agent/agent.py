@@ -604,6 +604,8 @@ class ProcessManager:
 
     async def _start_remote_script(self, project: str, script: str, argv: list[str],
         manager: str, request_id: str | None, operator_email: str | None) -> RemoteManagedProcess:
+        self._audit("isolated_process_start_requested", request_id=request_id, project=project,
+            script=script, package_manager=manager, operator_email=operator_email)
         result = await self._request_remote_process(action="start", project=project,
             request_id=request_id, argv=argv, operator_email=operator_email)
         process_id = result.get("process_id")
@@ -622,6 +624,8 @@ class ProcessManager:
             operator_email=operator_email)
         self.remote_processes[process_id] = record
         self._trim_remote_history()
+        self._audit("isolated_process_started", request_id=request_id, process_id=process_id,
+            project=project, pid=record.pid, status=record.status, operator_email=operator_email)
         await self.send({"type": "process_started", "request_id": request_id, **record.public()})
         if record.status in {"running", "stopping"}:
             record.poller = asyncio.create_task(self._poll_remote_process(record))
@@ -1145,10 +1149,14 @@ class ProcessManager:
                 raise ValueError("Proses terisolasi tidak ditemukan atau belum dimuat.")
             if record.status not in {"running", "stopping"}:
                 raise ValueError("Proses tersebut sudah selesai.")
+            self._audit("isolated_process_stop_requested", request_id=request_id,
+                process_id=process_id, project=record.project, operator_email=operator_email)
             result = await self._request_remote_process(action="stop", project=record.project,
                 request_id=request_id, process_id=process_id, operator_email=operator_email)
             record.status = result.get("status", "stopped")
             record.exit_code = result.get("exit_code")
+            self._audit("isolated_process_stopped", request_id=request_id, process_id=process_id,
+                project=record.project, status=record.status, operator_email=operator_email)
             await self.send({"type": "process_stopped", "request_id": request_id, "process_id": process_id})
             if record.poller is None or record.poller.done():
                 record.poller = asyncio.create_task(self._poll_remote_process(record))

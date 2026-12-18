@@ -204,10 +204,11 @@ class ExecutorRequestHandler:
             "GIT_CONFIG_VALUE_3": "",
             "PYTHONNOUSERSITE": "1",
         }
-        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
-            value = os.environ.get(name)
-            if value:
-                environment[name] = value
+        if self.command_builder is not None:
+            for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+                value = os.environ.get(name)
+                if value:
+                    environment[name] = value
         execution_argv = (
             self.command_builder(argv, project, environment)
             if self.command_builder is not None else argv

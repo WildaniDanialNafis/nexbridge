@@ -210,7 +210,6 @@ else:
                 Path("/lib64"),
                 Path(sys.prefix),
                 Path(sys.base_prefix),
-                Path(sys.executable).resolve().parent,
                 Path("/etc/ssl/certs"),
             }
             runtime = {path for path in runtime if path.exists()}
@@ -230,7 +229,7 @@ apply_landlock(
     snapshot_path=snapshot,
     workspace_path=workspace,
     runtime_paths=runtime,
-    runtime_executables=[Path(python_executable := __import__('sys').executable).resolve()],
+    runtime_executables=[Path(sys.executable).resolve()],
 )
 
 assert (snapshot / "approved.txt").read_text(encoding="utf-8") == "approved snapshot"

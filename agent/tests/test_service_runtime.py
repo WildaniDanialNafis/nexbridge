@@ -9,14 +9,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
+    load_ed25519_private_key,
+    load_ed25519_public_key,
+    load_runtime_config,
     parse_env_file_text,
-    _write_executor_instance_file,
-    load_executor_instance_id,
-    load_grant_key,
     parse_runtime_values,
     require_controlling_tty,
     require_systemd_unit,
-    validate_executor_socket_metadata,
     validate_project_access,
     validate_protected_file_metadata,
     validate_service_identity,
@@ -56,8 +55,9 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             "NEXBRIDGE_SHARED_GID": "1200",
             "NEXBRIDGE_PROJECT_ROOT": "/srv/nexbridge/projects",
             "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
-            "NEXBRIDGE_GRANT_KEY_FILE": "/etc/nexbridge/grant.key",
-            "NEXBRIDGE_EXECUTOR_INSTANCE_FILE": "/run/nexbridge/executor.instance",
+            "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE": "/etc/nexbridge/grant-private.key",
+            "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE": "/etc/nexbridge/grant-public.key",
+            "NEXBRIDGE_EXECUTOR_SOCKET": "@nexbridge-executor-broker",
             "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
         }
         config = parse_runtime_values(values)
@@ -79,7 +79,8 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             ("NEXBRIDGE_EXECUTOR_UID", "not-a-number"),
             ("NEXBRIDGE_SHARED_GID", "0"),
             ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
-            ("NEXBRIDGE_EXECUTOR_INSTANCE_FILE", "/tmp/instance-id"),
+            ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
+            ("NEXBRIDGE_EXECUTOR_SOCKET", "@nexbridge-agent-broker"),
             ("NEXBRIDGE_BROKER_SOCKET", "/tmp/broker.sock"),
         ):
             changed = dict(values)
@@ -89,52 +90,6 @@ class RuntimeConfigParsingTests(unittest.TestCase):
 
 
 class RuntimeConfigFileTests(unittest.TestCase):
-    def test_executor_instance_file_is_atomically_replaced_with_group_read_only_mode(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            runtime = Path(temporary) / "runtime"
-            runtime.mkdir()
-            os.chmod(runtime, 0o750)
-            target = runtime / "executor.instance"
-            gid = os.getegid()
-            first = "a" * 64
-            second = "b" * 64
-            _write_executor_instance_file(target, first, shared_gid=gid)
-            metadata = target.stat()
-            self.assertEqual(target.read_text(encoding="ascii"), first)
-            self.assertEqual(metadata.st_uid, os.geteuid())
-            self.assertEqual(metadata.st_gid, gid)
-            self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o640)
-            self.assertEqual(metadata.st_nlink, 1)
-            _write_executor_instance_file(target, second, shared_gid=gid)
-            self.assertEqual(target.read_text(encoding="ascii"), second)
-
-    def test_broker_loads_executor_instance_id_from_executor_owned_group_file(self):
-        instance_id = "a" * 64
-        with patch(
-            "nexbridge_agent.service_runtime._read_open_file",
-            return_value=(instance_id.encode("ascii"), SimpleNamespace(st_gid=1200)),
-        ) as read:
-            loaded = load_executor_instance_id(
-                Path("/run/nexbridge/executor.instance"),
-                expected_gid=1200,
-                expected_owner_uid=1103,
-            )
-        self.assertEqual(loaded, instance_id)
-        self.assertEqual(read.call_args.kwargs["expected_owner_uid"], 1103)
-        self.assertEqual(read.call_args.kwargs["expected_gid"], 1200)
-
-        for invalid_id in (b"not-an-instance-id", (b"a" * 63) + b"-"):
-            with patch(
-                "nexbridge_agent.service_runtime._read_open_file",
-                return_value=(invalid_id, SimpleNamespace(st_gid=1200)),
-            ):
-                with self.subTest(invalid_id=invalid_id), self.assertRaises(PermissionError):
-                    load_executor_instance_id(
-                        Path("/run/nexbridge/executor.instance"),
-                        expected_gid=1200,
-                        expected_owner_uid=1103,
-                    )
-
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (
             "NEXBRIDGE_AGENT_UID=1101\n"
@@ -143,8 +98,9 @@ class RuntimeConfigFileTests(unittest.TestCase):
             "NEXBRIDGE_SHARED_GID=1200\n"
             "NEXBRIDGE_PROJECT_ROOT=/var/lib/nexbridge/projects\n"
             "NEXBRIDGE_ALLOWED_PROJECTS=alpha\n"
-            "NEXBRIDGE_GRANT_KEY_FILE=/etc/nexbridge/grant.key\n"
-            "NEXBRIDGE_EXECUTOR_INSTANCE_FILE=/run/nexbridge/executor.instance\n"
+            "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/grant-private.key\n"
+            "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE=/etc/nexbridge/grant-public.key\n"
+            "NEXBRIDGE_EXECUTOR_SOCKET=@nexbridge-executor-broker\n"
             "NEXBRIDGE_BROKER_SOCKET=@nexbridge-agent-broker\n"
         ).encode()
         with patch(
@@ -174,16 +130,14 @@ class RuntimeEntrypointTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         broker = (root / "agent/nexbridge_agent/broker_main.py").read_text(encoding="utf-8")
         executor = (root / "agent/nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
-        self.assertIn("load_executor_instance_id(", broker)
-        self.assertIn("validate_executor_socket_file(", broker)
+        self.assertIn("request_executor_instance_id(", broker)
+        self.assertIn("load_ed25519_private_key(", broker)
         self.assertIn("require_controlling_tty()", broker)
         self.assertIn("secrets.token_hex(32)", executor)
-        self.assertIn("write_executor_instance_id(", executor)
+        self.assertIn("load_ed25519_public_key(", executor)
         self.assertIn('require_systemd_unit("nexbridge-executor.service")', executor)
-        self.assertIn('Path(f"/run/nexbridge/executor-{instance_id}.sock")', executor)
-        self.assertIn('f"/run/nexbridge/executor-{instance_id}.sock"', broker)
-        self.assertIn("socket_mode=0o660", executor)
-        self.assertIn("socket_gid=config.shared_gid", executor)
+        self.assertIn("socket_path=Path(config.executor_socket)", executor)
+        self.assertIn("socket_mode=0o600", executor)
 
 
 class SystemdTemplateTests(unittest.TestCase):
@@ -262,44 +216,6 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 executor_uid=1103,
                 shared_gid=1200,
             )
-
-    def test_grant_key_loader_rejects_symlinked_path_components(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            target = Path(temporary) / "real"
-            target.mkdir()
-            link = Path(temporary) / "alias"
-            link.symlink_to(target, target_is_directory=True)
-            with self.assertRaises(PermissionError):
-                load_grant_key(link / "grant.key", expected_gid=1200)
-
-    def test_executor_socket_metadata_requires_exact_owner_group_and_modes(self):
-        parent = SimpleNamespace(
-            st_mode=stat.S_IFDIR | 0o750,
-            st_uid=1103,
-            st_gid=1200,
-        )
-        sock = SimpleNamespace(
-            st_mode=stat.S_IFSOCK | 0o660,
-            st_uid=1103,
-            st_gid=1200,
-            st_nlink=1,
-        )
-        validate_executor_socket_metadata(parent, sock, expected_uid=1103, expected_gid=1200)
-        invalid_pairs = (
-            (SimpleNamespace(**{**parent.__dict__, "st_mode": stat.S_IFDIR | 0o770}), sock),
-            (SimpleNamespace(**{**parent.__dict__, "st_uid": 1102}), sock),
-            (parent, SimpleNamespace(**{**sock.__dict__, "st_mode": stat.S_IFSOCK | 0o666})),
-            (parent, SimpleNamespace(**{**sock.__dict__, "st_gid": 1201})),
-            (parent, SimpleNamespace(**{**sock.__dict__, "st_nlink": 2})),
-        )
-        for bad_parent, bad_socket in invalid_pairs:
-            with self.subTest(parent=bad_parent, socket=bad_socket), self.assertRaises(PermissionError):
-                validate_executor_socket_metadata(
-                    bad_parent,
-                    bad_socket,
-                    expected_uid=1103,
-                    expected_gid=1200,
-                )
 
     def test_protected_file_metadata_requires_root_shared_group_regular_single_link_0640(self):
         valid = SimpleNamespace(

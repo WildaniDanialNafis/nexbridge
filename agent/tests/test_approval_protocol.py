@@ -176,6 +176,37 @@ class ApprovalProtocolTest(unittest.TestCase):
         self.now += 2
         self.assertFalse(self.verifier.consume(grant, self.request))
 
+    def test_rejects_noncanonical_base64url_aliases(self):
+        import base64
+        import string
+
+        grant = self.signer.issue(self.request)
+        payload_segment, signature_segment = grant.token.split(".")
+        alphabet = string.ascii_letters + string.digits + "-_"
+
+        def alias(segment):
+            decoded = base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+            for char in alphabet:
+                candidate = segment[:-1] + char
+                if candidate == segment:
+                    continue
+                candidate_decoded = base64.urlsafe_b64decode(
+                    candidate + "=" * (-len(candidate) % 4)
+                )
+                if candidate_decoded == decoded:
+                    return candidate
+            self.fail("Expected a non-canonical base64url alias.")
+
+        payload_alias = alias(payload_segment)
+        signature_alias = alias(signature_segment)
+        grant_type = type(grant)
+        self.assertFalse(self.verifier.consume(
+            grant_type(payload_alias + "." + signature_segment), self.request
+        ))
+        self.assertFalse(self.verifier.consume(
+            grant_type(payload_segment + "." + signature_alias), self.request
+        ))
+
     def test_rejects_malformed_token_segments(self):
         for token in ("!", "a.b.c", "%%%." + "A" * 43, "A." + "!" * 43):
             with self.subTest(token=token):

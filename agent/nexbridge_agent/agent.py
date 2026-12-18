@@ -788,14 +788,20 @@ async def run() -> None:
     root = allowed_directory()
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
-    url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent&token={quote(token, safe='')}"
+    url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(root, audit_log=AuditLog.default())
     print(f"NexBridge Agent starting. Project root: {root}")
     print("Project access is restricted to immediate child folders containing package.json.")
     try:
         while True:
             try:
-                async with connect(url, ping_interval=20, ping_timeout=20, max_size=64 * 1024) as ws:
+                async with connect(
+                    url,
+                    additional_headers={"Authorization": f"Bearer {token}"},
+                    ping_interval=20,
+                    ping_timeout=20,
+                    max_size=64 * 1024,
+                ) as ws:
                     manager.set_websocket(ws)
                     print("Connected to NexBridge relay. Waiting for project and process actions…")
                     async for raw in ws:

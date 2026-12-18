@@ -11,8 +11,10 @@ from .approval_protocol import Ed25519GrantAuthority
 from .broker_service import OwnerBrokerServer, request_executor_instance_id
 from .service_runtime import (
     load_ed25519_private_key,
+    load_ed25519_public_key,
     load_runtime_config,
     require_controlling_tty,
+    validate_ed25519_key_pair,
     validate_project_access,
     validate_service_identity,
 )
@@ -38,6 +40,8 @@ def run(env_file: Path) -> None:
         config.grant_private_key_file,
         expected_owner_uid=config.broker_uid,
     )
+    public_key = load_ed25519_public_key(config.grant_public_key_file)
+    validate_ed25519_key_pair(private_key, public_key)
     instance_id = request_executor_instance_id(
         config.executor_socket,
         executor_uid=config.executor_uid,
@@ -45,7 +49,7 @@ def run(env_file: Path) -> None:
     authority = Ed25519GrantAuthority(
         executor_instance_id=instance_id,
         private_key=private_key,
-        public_key=private_key.public_key(),
+        public_key=public_key,
     )
 
     # The Broker deliberately stays attached to the owner's terminal. A

@@ -1427,7 +1427,6 @@ async def run() -> None:
         raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
     execution_mode = os.environ.get("NEXBRIDGE_EXECUTION_MODE", "production").strip().lower()
-    validate_execution_target(base_url, execution_mode)
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()
@@ -1446,6 +1445,11 @@ async def run() -> None:
         broker_uid = int(broker_uid_raw)
     broker_projects_raw = os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "").strip()
     broker_projects = {item.strip() for item in broker_projects_raw.split(",") if item.strip()}
+    validate_execution_target(
+        base_url,
+        execution_mode,
+        broker_configured=bool(broker_socket_name and broker_uid is not None and broker_projects),
+    )
     if execution_mode == "production":
         from .service_runtime import (
             require_systemd_unit,

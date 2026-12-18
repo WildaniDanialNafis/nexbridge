@@ -5,6 +5,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import stat
 import threading
 import time
 from collections import deque
@@ -175,6 +176,19 @@ class ExecutorProcessTable:
         try:
             if path.is_symlink() or not path.is_dir():
                 return
+            os.chmod(path, 0o700)
+            for directory, child_directories, files in os.walk(path, topdown=True, followlinks=False):
+                current = Path(directory)
+                for name in child_directories:
+                    child = current / name
+                    info = child.lstat()
+                    if os.path.isdir(child) and not child.is_symlink():
+                        os.chmod(child, 0o700)
+                for name in files:
+                    child = current / name
+                    info = child.lstat()
+                    if stat.S_ISREG(info.st_mode):
+                        os.chmod(child, 0o600)
             shutil.rmtree(path)
         except FileNotFoundError:
             return
@@ -216,10 +230,13 @@ class ExecutorProcessTable:
         except subprocess.TimeoutExpired:
             self._terminate_group(record, signal.SIGKILL)
             record.process.wait()
+        if record.reader is not None:
+            record.reader.join(timeout=5)
         with record.lock:
             record.exit_code = record.process.returncode
             record.status = "stopped"
-            return self._public(record)
+        self._cleanup_workspace(record)
+        return self._public(record)
 
     def list(self, *, project: Path | None = None) -> list[dict[str, Any]]:
         with self._lock:
@@ -274,3 +291,6 @@ class ExecutorProcessTable:
             except subprocess.TimeoutExpired:
                 self._terminate_group(record, signal.SIGKILL)
                 record.process.wait()
+            if record.reader is not None:
+                record.reader.join(timeout=5)
+            self._cleanup_workspace(record)

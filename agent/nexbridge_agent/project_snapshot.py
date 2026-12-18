@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
-import shutil
 import stat
 import struct
 from dataclasses import dataclass
@@ -174,11 +173,7 @@ def _walk_directory(
                     state=state,
                 )
                 after = os.fstat(child_source_fd)
-                after_names = sorted(os.listdir(child_source_fd), key=os.fsencode)
-                if (
-                    _metadata_signature(after) != _metadata_signature(opened)
-                    or after_names != before_names_for_child(child_source_fd, before_names=None)
-                ):
+                if _metadata_signature(after) != _metadata_signature(opened):
                     raise PermissionError("Project directory changed while its snapshot was being created.")
                 if destination_fd is not None:
                     os.fchmod(child_destination_fd, child_mode)
@@ -247,12 +242,6 @@ def _walk_directory(
         raise PermissionError("Project directory entries changed during snapshot traversal.")
 
 
-def before_names_for_child(_descriptor: int, *, before_names: list[str] | None) -> list[str]:
-    # The caller's parent listing is unrelated to this child's entries. This
-    # helper intentionally returns a fresh child listing for the stable check.
-    return sorted(os.listdir(_descriptor), key=os.fsencode)
-
-
 def _walk_project(
     source_fd: int,
     destination_fd: int | None,
@@ -261,7 +250,10 @@ def _walk_project(
     digest = hashlib.sha256()
     digest.update(_SNAPSHOT_DOMAIN)
     state = _WalkState(digest=digest, limits=limits)
+    root_info = os.fstat(source_fd)
     _walk_directory(source_fd, destination_fd, relative=b"", depth=0, state=state)
+    if destination_fd is not None:
+        os.fchmod(destination_fd, stat.S_IMODE(root_info.st_mode) & 0o777)
     return SnapshotResult(
         path=None,
         sha256=digest.hexdigest(),
@@ -329,7 +321,7 @@ def copy_project_snapshot(
             verified = compute_project_digest(existing_path, limits=limits)
             if verified.sha256 != result.sha256:
                 raise PermissionError("Existing content-addressed snapshot failed digest verification.")
-            shutil.rmtree(Path(snapshot_store) / temporary_name)
+            _remove_tree_at(store_fd, temporary_name)
             return SnapshotResult(
                 path=existing_path,
                 sha256=result.sha256,
@@ -352,7 +344,7 @@ def copy_project_snapshot(
         )
     except Exception:
         try:
-            shutil.rmtree(Path(snapshot_store) / temporary_name)
+            _remove_tree_at(store_fd, temporary_name)
         except FileNotFoundError:
             pass
         raise

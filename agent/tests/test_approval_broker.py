@@ -17,7 +17,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.verifier = HMACGrantAuthority(b"s" * 32, "executor-boot-1", clock=lambda: self.now)
         self.prompt = AsyncMock()
         self.prompt.approve.return_value = True
-        self.broker = OwnerApprovalBroker(granted_root=self.root, prompt=self.prompt, authority=self.signer)
+        self.broker = OwnerApprovalBroker(granted_root=self.root, granted_projects={"sample-app"}, prompt=self.prompt, authority=self.signer)
 
     async def asyncTearDown(self):
         self.temp.cleanup()
@@ -27,7 +27,7 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         grant = await self.broker.approve(request_id="broker-1", project_name="sample-app",
             operation="package_script", argv=argv, operator_email="owner@example.com")
         self.prompt.approve.assert_awaited_once_with(project="sample-app", operation="package_script",
-            command="/usr/bin/npm run build", operator="owner@example.com")
+            command="/usr/bin/npm run build", operator="owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
             granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project)
         self.assertTrue(self.verifier.consume(grant, request))
@@ -38,6 +38,12 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             await self.broker.approve(request_id="broker-2", project_name="sample-app",
                 operation="bash_script", argv=["/bin/bash", "-c", "id"])
         self.assertEqual(self.signer._consumed, set())
+
+    async def test_broker_rejects_project_without_explicit_grant(self):
+        with self.assertRaisesRegex(PermissionError, "belum diberikan izin eksplisit"):
+            await self.broker.approve(request_id="broker-4", project_name="other-app",
+                operation="bash_script", argv=["/bin/bash", "-c", "id"])
+        self.prompt.approve.assert_not_awaited()
 
     async def test_broker_rejects_invalid_project_before_prompt(self):
         with self.assertRaises(ValueError):

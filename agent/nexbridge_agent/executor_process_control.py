@@ -31,7 +31,7 @@ class ExecutorProcessController:
         *,
         granted_root: Path,
         granted_projects: set[str],
-        authority: HMACGrantAuthority,
+        authority: HMACGrantAuthority | Ed25519GrantAuthority,
         process_table: ExecutorProcessTable | None = None,
     ) -> None:
         root_input = Path(granted_root)

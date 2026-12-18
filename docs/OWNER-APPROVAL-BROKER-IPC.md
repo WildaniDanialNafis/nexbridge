@@ -1,45 +1,33 @@
-# Owner Approval Broker and Unix IPC — Stage 2
+# Owner Approval Broker and Executor IPC
 
-Status: broker decision core, signed-grant primitives, Linux IPC primitives, an owner-broker listener/client, and an initial broker-only executor request handler are implemented. The broker listener verifies the Agent UID, prompts the owner, and forwards signed grants directly to the executor over an abstract AF_UNIX socket. The executor verifies the broker UID and grant before launching. Neither service is yet wired into the Agent process launcher or provisioned as separate Linux service accounts.
+Status: foundational broker/executor IPC and an executor-local process controller exist, but the Agent is not yet migrated to them. This is not an enabled isolation mode and must not be deployed as one.
 
-## Owner broker core
+## Implemented components
 
-`OwnerApprovalBroker` is independent of the relay Agent. It:
+- `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, executor instance, nonce, and expiry. Grants are one-use and stay broker-to-executor.
+- `unix_ipc.py`: bounded length-prefixed JSON, duplicate-key/non-finite rejection, and Linux `SO_PEERCRED`.
+- `broker_service.py`: owner broker listener checks Agent UID, validates a fixed request schema, prompts the owner, and forwards a signed grant directly to the executor. The Agent receives only a result.
+- `executor_service.py`: broker-UID-only execution endpoint, validates and consumes the grant, launches argv without a shell, uses a minimal environment, bounds captured output/runtime, and kills the process group on timeout.
+- `executor_processes.py`: executor-local long-running process table with bounded active/history counts, bounded sequence-numbered output, runtime ceiling, opaque IDs, project-bound read/stop, and process-group cleanup.
+- `executor_process_control.py`: broker-side authorization facade for process start/read/stop. Start and stop require a matching ApprovalRequest; read is non-mutating and remains project-bound. The mutating facade methods must only be called after the executor transport has consumed the corresponding signed grant.
 
-1. Requires the project name in an explicit in-memory owner-managed allowlist, validates it as a direct child of the configured grant root, and rejects symlinks. It does not implicitly grant every folder under Downloads.
-2. Builds an immutable approval request from request ID, project, allowlisted operation, exact argv digest, and working directory.
-3. Displays the exact argument vector through the injected owner-session approval prompt.
-4. Issues a short-lived signed grant only after explicit approval.
+## Important limitations
 
-The current prompt adapter can use the existing TTY approval gate. Remote operator email is displayed only as unverified metadata and is not an authorization input. The broker itself is not started by the Agent and is not yet a systemd service.
+1. **Not connected to Agent yet.** `ProcessManager` still starts and supervises processes directly. Git status/action capture also still launches subprocesses directly. No isolated-mode switch currently routes these operations through the broker, and no fail-closed isolated-mode startup exists yet.
+2. **Process controller is not a transport.** `ExecutorProcessController` is a tested service-layer boundary only. It is not wired into `ExecutorRequestHandler`, broker RPC schemas, or Agent process log/read/stop/restart messages.
+3. **Package script integrity is incomplete.** The current approval request digest covers argv and cwd, not the contents of `package.json` or the resolved script body. A changed script body could therefore differ from what the owner reviewed. Do not claim package-script execution is safe until script content is included in the signed approval fingerprint and revalidated immediately before launch.
+4. **No real UID separation.** Tests use the current test UID. The Agent still runs under the interactive Ubuntu account; there are no dedicated non-login Agent/executor accounts, systemd units, credential provisioning, or project ACL/grant/revoke workflow.
+5. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.
+6. **No host integration proof.** No multi-UID Ubuntu tests have established that a compromised Agent cannot read owner files, access grant keys, or reach executor resources outside explicit project grants.
 
-## Signed grant
+## Required next integration
 
-The HMAC envelope binds the request fingerprint, executor instance identity, nonce, issue time, and expiry. The verifier rejects tampering, wrong executor instance, expired/future grants, request mismatch, and replay. The in-memory replay cache expires entries with the grants.
+- Add a bounded broker/executor RPC protocol for process start, read/status, and stop. Start and stop must require owner approval and a one-time grant; read/status must authenticate the broker and bind process ID to the granted project.
+- Extend the protocol for restart as two explicit approved operations (stop then start), never as an Agent-side bypass.
+- Migrate every Agent execution path, including package scripts, terminal/Bash, Git actions, and process lifecycle, behind the broker client. In isolated mode, missing broker/executor connectivity must fail closed; never fall back to Agent-side subprocess execution.
+- Bind package-script approval to the exact script body/hash and verify it again in the executor immediately before launch.
+- Add service entry points, interactive owner TTY prompt, hardened systemd units, fresh executor instance identity, and root-managed broker/executor-only grant-key credentials.
+- Provision separate non-login Agent and executor identities with narrowly scoped project access. Do not recursively chown/chmod `~/Downloads`; use explicit grants and a reversible revoke workflow.
+- Run real multi-UID Ubuntu integration tests for peer UID rejection, project confinement, symlink/path swaps, grant replay/mismatch/expiry, broker/executor outage, audit failure, process cleanup, and Agent inability to read owner credentials.
 
-The HMAC secret must be provisioned only to the owner broker and executor (for example via separate systemd credentials). It must never be readable by the relay Agent or dashboard. A fresh executor instance identifier invalidates grants issued for a previous executor process.
-
-## Unix IPC primitives
-
-`unix_ipc.py` provides Linux `SO_PEERCRED` extraction, exact UID checks, and bounded length-prefixed JSON frames. The parser rejects duplicate object keys and non-finite JSON numbers to avoid ambiguous security decisions. This is not yet a listening socket or complete broker/executor transport. Socket ownership, parent-directory permissions, group policy, request routing, timeouts, and service lifecycle still need implementation and host validation.
-
-## Explicit non-goals / remaining work
-
-- No signed grant is returned to the Agent; the future broker adapter must send it directly to the executor.
-- No executor launch API or process lifecycle proxy is implemented yet.
-- The current Agent still owns its existing process launch path and still runs under the interactive Ubuntu UID.
-- No dedicated service account, explicit mount namespace/project grant store, or rootless executor container is installed.
-- Unit tests prove protocol and socket primitives only, not OS-level isolation or a functioning owner-session service.
-
-The new `broker_service.py` and `executor_service.py` provide the first end-to-end IPC request path, not a complete deployment. The broker accepts only the configured Agent UID, requires an exact fixed request schema, uses the owner prompt, and returns execution results without exposing the signed grant. Linux abstract socket names avoid filesystem socket-path races; SO_PEERCRED remains the authorization boundary. It accepts a single bounded request per connection, checks the broker UID, rebuilds the canonical ApprovalRequest, consumes the signed grant before process launch, strips inherited environment variables, kills the process group on timeout, and returns only bounded output. Its AF_UNIX server refuses to overwrite an existing socket path. It supports either a private 0600 socket or a 0660 socket whose group is explicitly configured for the broker; in both cases SO_PEERCRED remains the authorization check, and the parent directory must be executor-owned with restrictive permissions. Tests exercise the handler with the current test UID; this does not prove separation between real Linux service accounts. The async broker transport keeps the signed grant inside the broker-to-executor call.
-
-Remaining work before enabling isolated mode: add safe CLI/service entry points and systemd lifecycle units; provision separate non-login Agent and executor UIDs with narrow project grants and broker-only grant-key access; connect all Agent execution and process-lifecycle paths to the broker (including long-running process start/log/read/stop/restart); add a reversible setup/revoke workflow; and run real multi-UID Ubuntu integration tests. The current end-to-end test uses one UID for all roles and proves protocol wiring only, not OS isolation. Do not enable this service or remove the existing local mode yet.
-
-Next: add service entry points and lifecycle management, then migrate Agent execution and process supervision to the broker protocol without a direct-subprocess fallback in isolated mode.
-
-
-## Executor process lifecycle core
-
-`executor_processes.py` adds an executor-local process table for the next integration stage. It starts argv-only processes with closed stdin, bounded active/history counts, a bounded sequence-numbered output ring buffer, a hard runtime ceiling, process-group termination, and project-bound opaque process IDs. Output is drained independently so a noisy child cannot block its process supervisor. Read and stop operations require the exact project that owns the process ID.
-
-This module is currently a tested core, not yet connected to `ExecutorRequestHandler`, the broker IPC protocol, or `ProcessManager`. The existing Agent still launches managed processes directly. Do not enable isolated execution or interpret these unit tests as proof of a brokered process lifecycle. Next integration work must make start/stop owner-approved, make read/status broker-proxied and non-mutating, keep grants broker-to-executor only, and route every Agent execution path through that boundary with no direct-subprocess fallback in isolated mode.
+Keep the existing local development workflow available. Do not enable isolated mode, install services, change host permissions, merge, or deploy until the above integration and host tests pass.

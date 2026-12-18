@@ -66,7 +66,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     broker_uid=os.getuid(),
                     request_id="broker-flow-1",
                     project="sample",
-                    operation="package_script",
+                    operation="command_console",
                     argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
                     operator_email="untrusted@example.test",
                 ))
@@ -79,7 +79,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     broker_uid=os.getuid(),
                     request_id="broker-flow-1",
                     project="sample",
-                    operation="package_script",
+                    operation="command_console",
                     argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
                 ))
                 self.assertFalse(replay["ok"])

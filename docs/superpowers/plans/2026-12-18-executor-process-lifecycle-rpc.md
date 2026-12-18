@@ -30,7 +30,7 @@ Design: `docs/superpowers/specs/2026-12-18-executor-process-lifecycle-rpc-design
 ## Task 3 — Implement Broker RPC and Agent-facing client primitives
 
 - Extend the broker listener with strict lifecycle action schemas.
-- Enforce explicit project allowlist and request-ID replay guard for every lifecycle request.
+- Enforce the explicit project allowlist for every lifecycle request and request-ID replay protection for start/stop mutations. Read/list remain idempotent and must not exhaust the bounded mutation replay cache.
 - Prompt the owner for start/stop only; bind stop approval to the exact process ID.
 - Forward signed grants only broker-to-executor.
 - Add bounded client helpers for process start/read/list/stop with no grant parameter or return value.

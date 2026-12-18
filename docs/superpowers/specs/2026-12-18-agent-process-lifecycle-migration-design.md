@@ -16,6 +16,9 @@ Migrate package-script lifecycle messages to the existing Agent → Broker → E
 - A bounded Agent polling task calls Broker `read` using monotonically advancing output sequence cursors and emits existing `process_log` / `process_exit` WebSocket events.
 - `stop_process` calls Broker `stop`; owner approval is required at the Broker.
 - `restart_process` is two independent Broker operations, stop then start, with distinct replay-protected request IDs.
+- Plain terminal commands use bounded one-shot `command_console`; exact package-manager `run <script>` commands use managed process RPC.
+- Pasted Bash uses bounded one-shot `bash_script`; output is delivered after completion.
+- Git status and read-only views use owner-approved `command_console`; Git mutations use matching `git_*` operations whose argv shape is validated in both Broker and Executor.
 - Production startup requires explicit `NEXBRIDGE_BROKER_SOCKET`, `NEXBRIDGE_BROKER_UID`, and comma-separated `NEXBRIDGE_BROKER_PROJECTS`. The project list is only a client-side discovery filter; Broker and Executor allowlists are authoritative.
 
 ## Security invariants
@@ -26,12 +29,13 @@ Migrate package-script lifecycle messages to the existing Agent → Broker → E
 4. Process IDs and output cursors are opaque/validated by the Executor boundary; read is project-bound.
 5. Restart cannot reuse one request ID for both mutations and cannot bypass either approval.
 6. Missing Broker configuration, Broker outage, invalid response, or rejected RPC fails closed.
-7. Terminal, Bash, and Git operations remain blocked in production until their own explicit migration is implemented. No direct Agent subprocess fallback is permitted.
-8. Development mode retains its existing local subprocess behavior.
+7. Every production Agent execution path uses Broker/Executor; no direct Agent subprocess fallback is permitted.
+8. One-shot terminal/Bash operations are bounded by the Executor's 120-second runtime and 48 KiB output cap.
+9. Development mode retains its existing local subprocess behavior.
 
 ## Deliberate non-goals
 
-- Migrating terminal, Bash, and Git execution paths in this milestone.
+- Restoring production Git remote/recent-commit enrichment through a narrowly scoped read-only Executor API.
 - Broker/Executor systemd service entrypoints or credential provisioning.
 - Separate Linux service UIDs and filesystem ACL provisioning.
 - Immutable project snapshots or closing package-manager filesystem TOCTOU.
@@ -39,9 +43,9 @@ Migrate package-script lifecycle messages to the existing Agent → Broker → E
 
 ## Remaining acceptance criteria
 
-- Complete the terminal/Bash/Git Broker→Executor migration without changing the existing dashboard message contract.
 - Add hardened runtime service entrypoints and separate non-login service identities.
 - Use immutable Executor-owned snapshots and race-safe project handoff.
+- Restore read-only Git remote/recent-commit metadata without broadening command execution.
 - Run adversarial multi-UID Ubuntu integration tests, independent review, and host deployment validation.
 
 Until all criteria are implemented and evidenced, production remains **NO-GO**.

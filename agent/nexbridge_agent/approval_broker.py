@@ -105,7 +105,7 @@ class OwnerApprovalBroker:
         granted_root: Path,
         granted_projects: set[str],
         prompt: ApprovalPrompt,
-        authority: HMACGrantAuthority,
+        authority: HMACGrantAuthority | Ed25519GrantAuthority,
     ) -> None:
         if not isinstance(granted_projects, set) or not granted_projects:
             raise ValueError("Daftar proyek yang diberikan harus eksplisit dan tidak kosong.")

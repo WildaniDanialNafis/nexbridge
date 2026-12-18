@@ -11,6 +11,8 @@ Group=nexbridge-executor
 SupplementaryGroups=nexbridge-shared
 WorkingDirectory=/opt/nexbridge/agent
 Environment=PYTHONUNBUFFERED=1
+StateDirectory=nexbridge-snapshots nexbridge-workspaces
+StateDirectoryMode=0700
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env
 Restart=on-failure
 RestartSec=3
@@ -32,10 +34,11 @@ AmbientCapabilities=
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RestrictRealtime=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX
+PrivateNetwork=yes
 SystemCallArchitectures=native
-ReadWritePaths=/var/lib/nexbridge/projects /var/lib/nexbridge/cache
-ReadOnlyPaths=/opt/nexbridge /etc/nexbridge
+ReadWritePaths=/var/lib/nexbridge-snapshots /var/lib/nexbridge-workspaces
+ReadOnlyPaths=/opt/nexbridge /etc/nexbridge /var/lib/nexbridge/projects
 KillMode=mixed
 TimeoutStopSec=20
 

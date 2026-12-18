@@ -62,7 +62,7 @@ class Ed25519GrantAuthorityTest(unittest.TestCase):
             root = Path(temporary)
             project = root / "sample-app"
             project.mkdir()
-            (project / "package.json").write_text("{}", encoding="utf-8")
+            (project / "package.json").write_text('{"scripts":{"build":"next build"}}', encoding="utf-8")
             request = ApprovalRequest.create(
                 request_id="ed25519-request-2",
                 project_path=project,

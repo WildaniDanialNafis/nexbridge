@@ -7,13 +7,12 @@ import signal
 import sys
 from pathlib import Path
 
-from .approval_protocol import HMACGrantAuthority
+from .approval_protocol import Ed25519GrantAuthority
 from .executor_process_control import ExecutorProcessController
 from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from .service_runtime import (
-    load_grant_key,
+    load_ed25519_public_key,
     load_runtime_config,
-    write_executor_instance_id,
     require_systemd_unit,
     validate_project_access,
     validate_service_identity,
@@ -37,14 +36,12 @@ def run(env_file: Path) -> None:
         config.allowed_projects,
         role="executor",
     )
-    secret = load_grant_key(config.grant_key_file, expected_gid=config.shared_gid)
+    public_key = load_ed25519_public_key(config.grant_public_key_file)
     instance_id = secrets.token_hex(32)
-    write_executor_instance_id(
-        config.executor_instance_file,
-        instance_id,
-        shared_gid=config.shared_gid,
+    authority = Ed25519GrantAuthority(
+        executor_instance_id=instance_id,
+        public_key=public_key,
     )
-    authority = HMACGrantAuthority(secret, instance_id)
     process_controller = ExecutorProcessController(
         granted_root=project_root,
         granted_projects=set(config.allowed_projects),
@@ -57,10 +54,9 @@ def run(env_file: Path) -> None:
         process_controller=process_controller,
     )
     server = ExecutorUnixServer(
-        socket_path=Path(f"/run/nexbridge/executor-{instance_id}.sock"),
+        socket_path=Path(config.executor_socket),
         handler=handler,
-        socket_mode=0o660,
-        socket_gid=config.shared_gid,
+        socket_mode=0o600,
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     print("NexBridge Executor ready; only the configured Broker UID is accepted.", flush=True)

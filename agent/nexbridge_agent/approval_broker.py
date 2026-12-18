@@ -141,6 +141,10 @@ class OwnerApprovalBroker:
         argv: list[str],
         operator_email: str | None = None,
     ) -> SignedApprovalGrant:
+        if operation in {"git_fetch", "git_pull", "git_push"}:
+            raise PermissionError(
+                "Remote Git is disabled in the isolated Executor until destination-bound egress and credentials are implemented."
+            )
         if (
             not isinstance(project_name, str)
             or not _PROJECT_NAME.fullmatch(project_name)

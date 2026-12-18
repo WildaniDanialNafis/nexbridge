@@ -11,6 +11,7 @@ Group=nexbridge-executor
 SupplementaryGroups=nexbridge-shared
 WorkingDirectory=/opt/nexbridge/agent
 Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
 StateDirectory=nexbridge-snapshots nexbridge-workspaces
 StateDirectoryMode=0700
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.executor_main --env-file /etc/nexbridge/runtime.env

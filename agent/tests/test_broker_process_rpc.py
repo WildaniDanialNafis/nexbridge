@@ -48,7 +48,7 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             controller = ExecutorProcessController(
                 granted_root=root,
                 granted_projects={"sample"},
-            authority=authority,
+                authority=authority,
                 process_table=table,
             )
             handler = ExecutorRequestHandler(

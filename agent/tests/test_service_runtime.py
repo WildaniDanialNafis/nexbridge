@@ -174,8 +174,8 @@ class RuntimeEntrypointTests(unittest.TestCase):
 
     def test_entrypoints_bind_owner_and_executor_identity_boundaries(self):
         root = Path(__file__).resolve().parents[2]
-        broker = (root / "nexbridge_agent/broker_main.py").read_text(encoding="utf-8")
-        executor = (root / "nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
+        broker = (root / "agent/nexbridge_agent/broker_main.py").read_text(encoding="utf-8")
+        executor = (root / "agent/nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
         self.assertIn("load_executor_instance_id(", broker)
         self.assertIn("require_controlling_tty()", broker)
         self.assertIn("secrets.token_hex(32)", executor)

@@ -1,7 +1,134 @@
 import tempfile
 import unittest
 from pathlib import Path
-from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority, OneTimeGrantRegistry, command_digest
+
+from nexbridge_agent.approval_protocol import (
+    ApprovalRequest,
+    HMACGrantAuthority,
+    OneTimeGrantRegistry,
+    canonical_project_path,
+    command_digest,
+)
+
+
+class ApprovalRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "grants"
+        self.root.mkdir()
+        self.project = self.root / "sample-app"
+        self.project.mkdir()
+        (self.project / "package.json").write_text('{"scripts":{"test":"vitest"}}')
+        self.argv = ["/usr/bin/npm", "run", "test"]
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def make_request(self, **overrides):
+        values = {
+            "request_id": "request-123",
+            "project_path": self.project,
+            "granted_root": self.root,
+            "operation": "package_script",
+            "argv": self.argv,
+            "working_directory": self.project,
+        }
+        values.update(overrides)
+        return ApprovalRequest.create(**values)
+
+    def test_binds_request_to_project_operation_and_exact_argv(self):
+        request = self.make_request()
+        changed_argv = self.make_request(argv=["/usr/bin/npm", "run", "build"])
+        changed_operation = self.make_request(operation="command_console")
+        changed_id = self.make_request(request_id="request-456")
+        self.assertEqual(len(request.command_sha256), 64)
+        self.assertNotEqual(request.fingerprint(), changed_argv.fingerprint())
+        self.assertNotEqual(request.fingerprint(), changed_operation.fingerprint())
+        self.assertNotEqual(request.fingerprint(), changed_id.fingerprint())
+
+    def test_digest_binds_working_directory(self):
+        other = self.root / "other"
+        other.mkdir()
+        first = command_digest(self.argv, self.project)
+        second = command_digest(self.argv, other)
+        self.assertNotEqual(first, second)
+
+    def test_rejects_unknown_operation_and_invalid_request_id(self):
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            self.make_request(operation="arbitrary_command")
+        with self.assertRaisesRegex(ValueError, "Request ID"):
+            self.make_request(request_id="../replay")
+
+    def test_rejects_project_outside_grant_root(self):
+        outside = Path(self.temp.name) / "outside"
+        outside.mkdir()
+        (outside / "package.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "langsung di bawah"):
+            self.make_request(project_path=outside)
+
+    def test_rejects_symlink_project(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.project, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.make_request(project_path=alias)
+
+    def test_rejects_working_directory_other_than_project_root(self):
+        with self.assertRaisesRegex(ValueError, "tepat di root proyek"):
+            self.make_request(working_directory=self.root)
+
+    def test_rejects_shell_nul_and_oversized_argv(self):
+        for argv in ([], ["echo", "bad\x00arg"], ["x" * 16001], ["echo"] * 257):
+            with self.subTest(argv_length=len(argv)), self.assertRaises(ValueError):
+                command_digest(argv, self.project)
+
+
+class OneTimeGrantRegistryTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.project = self.root / "project"
+        self.project.mkdir()
+        (self.project / "package.json").write_text("{}")
+        self.now = 100.0
+        self.registry = OneTimeGrantRegistry(clock=lambda: self.now)
+        self.request = ApprovalRequest.create(
+            request_id="grant-1",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="bash_script",
+            argv=["/bin/bash", "-c", "printf safe"],
+            working_directory=self.project,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_grant_is_bound_to_exact_request_and_consumed_once(self):
+        handle = self.registry.issue(self.request)
+        self.assertFalse(self.registry.consume(handle, ApprovalRequest(
+            request_id="grant-1",
+            project_path=str(self.project),
+            operation="bash_script",
+            command_sha256="0" * 64,
+        )))
+        self.assertFalse(self.registry.consume(handle, self.request))
+
+    def test_grant_can_be_consumed_once_for_matching_request(self):
+        handle = self.registry.issue(self.request)
+        self.assertTrue(self.registry.consume(handle, self.request))
+        self.assertFalse(self.registry.consume(handle, self.request))
+
+    def test_expired_grant_is_rejected_and_removed(self):
+        handle = self.registry.issue(self.request, ttl_seconds=2)
+        self.now += 2
+        self.assertFalse(self.registry.consume(handle, self.request))
+        self.assertFalse(self.registry.consume(handle, self.request))
+
+    def test_ttl_is_bounded(self):
+        for ttl in (0, -1, 30.01):
+            with self.subTest(ttl=ttl), self.assertRaises(ValueError):
+                self.registry.issue(self.request, ttl_seconds=ttl)
+
 
 class ApprovalProtocolTest(unittest.TestCase):
     def setUp(self):
@@ -56,6 +183,9 @@ class ApprovalProtocolTest(unittest.TestCase):
             self.signer.issue(self.request, ttl_seconds=31)
         with self.assertRaises(ValueError):
             command_digest(["x" * 16000] * 4, self.project)
+        with self.assertRaises(ValueError):
+            command_digest(["x" * 16000] * 4, self.project)
+
 
 if __name__ == "__main__":
     unittest.main()

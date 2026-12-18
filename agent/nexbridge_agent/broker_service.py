@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .approval_broker import ApprovalPrompt, OwnerApprovalBroker
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority
+from .approval_protocol import ApprovalRequest, HMACGrantAuthority, canonical_project_path
 from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -74,15 +74,7 @@ class OwnerBrokerServer:
             raise ValueError("Nama proyek broker tidak valid.")
         if project_name not in self.broker.granted_projects:
             raise PermissionError("Proyek belum diberikan izin eksplisit kepada NexBridge.")
-        project = self.granted_root / project_name
-        return ApprovalRequest.create(
-            request_id="broker-project-check",
-            project_path=project,
-            granted_root=self.granted_root,
-            operation="command_console",
-            argv=["nexbridge-project-check"],
-            working_directory=project,
-        ) and project.resolve(strict=True)
+        return canonical_project_path(self.granted_root / project_name, self.granted_root)
 
     def _claim_request_id(self, request_id: str) -> None:
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):

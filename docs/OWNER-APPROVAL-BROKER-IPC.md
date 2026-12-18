@@ -1,34 +1,29 @@
 # Owner Approval Broker and Executor IPC
 
-Status: bounded executor process-lifecycle RPC primitives now exist, but the relay-facing Agent is not migrated to them. This is not an enabled isolation mode and must not be deployed as one.
+Status: the Agent now routes package-script lifecycle operations through the owner Broker and Executor when running in production mode. This is a partial migration, not an enabled or production-ready isolation deployment.
 
 ## Implemented components
 
 - `approval_protocol.py`: canonical project/request validation and short-lived HMAC grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Grants are one-use.
 - `unix_ipc.py`: bounded length-prefixed JSON, duplicate-key/non-finite rejection, and Linux `SO_PEERCRED`.
-- `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner for mutating operations, and forwards signed grants directly to the Executor. The Agent receives results only. The lifecycle RPC actions are `start`, `read`, `list`, and `stop`.
-- `approval_broker.py`: package-script approval displays JSON-escaped argv and script body, package manifest SHA-256, and approval fingerprint to the owner prompt; terminal control sequences cannot be injected through command text. It rejects malformed package-manager invocations and changed manifest content while preparing approval.
-- `executor_service.py`: broker-UID-only execution endpoint. The legacy one-shot route is restricted to terminal/Bash/Git operations; package-script start and process stop/restart cannot use it. Process lifecycle RPC dispatch is strict and fails closed unless an executor-local process controller is explicitly configured. Start/stop grants are consumed by the executor-local process controller before process-table mutation; read/list reject grants and extra fields.
-- `executor_processes.py`: executor-local long-running process table with bounded active/history counts, bounded sequence-numbered output, runtime ceiling, opaque IDs, project-bound read/stop, and process-group cleanup.
-- `executor_process_control.py`: executor-local controller enforces an explicit project allowlist, validates that start requests name a real package-manager script, and binds start/stop to the exact approval request. Read/list remain project-bound and non-mutating.
+- `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner for mutating operations, and forwards signed grants directly to the Executor. The Agent receives results only. Lifecycle RPC actions are `start`, `read`, `list`, and `stop`.
+- `approval_broker.py`: package-script approval displays JSON-escaped argv and script body, package manifest SHA-256, and approval fingerprint to the owner prompt; terminal control sequences cannot be injected through command text.
+- `executor_service.py`: broker-UID-only execution endpoint. Legacy one-shot execution remains restricted to explicitly enumerated terminal/Bash/Git operations. Process lifecycle RPC dispatch fails closed unless an executor-local process controller is explicitly configured.
+- `executor_process_control.py` and `executor_processes.py`: Executor-local process lifecycle, project-bound read/list/stop, bounded output/history/runtime, one-use grant consumption, and process-group cleanup.
+- `agent.py`: production package-script start uses Broker `start`; process listing uses Broker `list`; output/status polling uses Broker `read`; stop uses separately approved Broker `stop`; restart is two distinct owner-approved operations (stop then start). The Agent-facing client has no grant-token parameter or return value. The Agent requires `NEXBRIDGE_BROKER_SOCKET`, `NEXBRIDGE_BROKER_UID`, and `NEXBRIDGE_BROKER_PROJECTS` in production mode.
 
-## Important limitations
+## Scope of this migration
 
-1. **Agent is not migrated.** Production mode fails closed before direct Agent subprocess execution. The Agent does not yet call `request_process_rpc`, and dashboard process start/read/log/stop/restart messages are not routed through the broker. This RPC layer alone does not make the product usable in isolated production mode.
-2. **Runtime service wiring is incomplete.** The repository still needs hardened Broker and Executor service entry points that load explicit UIDs, socket paths, project allowlists, and credentials. An executor handler without an explicitly configured `ExecutorProcessController` rejects lifecycle RPCs.
-3. **Restart is not an RPC action.** It must be implemented as two separately approved operations: stop the exact process ID, then start the exact approved package script. There must be no Agent-side bypass.
-4. **Filesystem TOCTOU remains.** Package manifest bytes are bound into approval and revalidated by the Executor/controller, but the package manager later reopens project files. An immutable executor-owned snapshot is still required to guarantee the executed bytes are the approved bytes.
-5. **No real UID separation.** Current tests use the same test UID for Agent, Broker, and Executor. There are no dedicated non-login service identities, systemd units, root-managed credential provisioning, or reversible project grant/revoke workflow.
-6. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs race-safe snapshot handoff and explicit parent ownership/permissions.
-7. **No host integration proof.** Multi-UID Ubuntu tests have not established that a compromised Agent cannot read owner files, access grant keys, or reach executor resources outside explicit project grants.
+Only package-script process lifecycle is migrated in this milestone. Production execution of terminal commands, pasted Bash scripts, and Git status/actions remains fail-closed and is not silently redirected to the old Agent subprocess path. Folder/project discovery remains local filesystem metadata access. The configured Agent project list is a client-side discovery filter; the Broker and Executor allowlists remain authoritative.
 
-## Required next integration
+## Remaining blockers — production NO-GO
 
-- Add Broker and Executor service entry points, hardened systemd units, fresh executor instance identity, and Broker/Executor-only grant-key credentials.
-- Migrate Agent package scripts to Broker `start`; migrate process listing/log replay to Broker `list/read`; migrate stop to the separately approved Broker `stop`; implement restart as separately approved stop then start.
-- Migrate terminal/Bash and all Git status/actions through the same Broker→Executor boundary. No production path may fall back to direct Agent subprocess execution.
-- Build immutable executor-owned snapshots that include package.json, lockfiles, package manager inputs, and all executed project bytes; close symlink/path-swap and TOCTOU races.
-- Provision separate non-login Agent/Broker/Executor identities with narrowly scoped project access. Do not recursively chown/chmod `~/Downloads`; use explicit grants and a reversible revoke workflow.
-- Run real multi-UID Ubuntu integration tests for peer UID rejection, project confinement, symlink/path swaps, grant replay/mismatch/expiry, Broker/Executor outage, audit failure, process cleanup, and Agent inability to read owner credentials.
+1. **Other Agent execution paths are not migrated.** Terminal, Bash, and Git operations still need strict Broker/Executor routing with suitable one-shot or managed-process semantics. No production path may fall back to Agent-side subprocess execution.
+2. **Runtime service wiring is incomplete.** Hardened Broker and Executor service entry points still need explicit UIDs, socket paths, project allowlists, and credentials. The current RPC classes are not a deployed service installation.
+3. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager later reopens project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
+4. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
+5. **Filesystem race hardening remains.** A race-safe snapshot handoff and explicit parent ownership/permissions still need implementation.
+6. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
+7. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.
 
-Keep the existing local development workflow available. Do not enable isolated mode, install services, change host permissions, merge, or deploy until the above integration and host tests pass. Production remains **NO-GO**.
+Do not enable isolated mode, install services, change host permissions, merge, or deploy until the remaining integration and host acceptance criteria pass. CI success is not production security proof. Production remains **NO-GO**.

@@ -530,7 +530,9 @@ class ProcessManager:
         record = RemoteManagedProcess(
             process_id=process_id, project=project, script=script,
             package_manager=package_manager, command=command, kind=kind,
-            argv=argv, cwd=str(path), pid=None,
+            argv=argv,
+            cwd=f"isolated workspace:{result.get('workspace_id', 'unavailable')}",
+            pid=None,
             started_at=datetime.now(timezone.utc).isoformat(),
             raw_command=raw_command, status="running", operator_email=operator_email,
             workspace_id=result.get("workspace_id") if isinstance(result.get("workspace_id"), str) else None,
@@ -632,7 +634,8 @@ class ProcessManager:
         path = project_directory(self.root, project)
         record = RemoteManagedProcess(process_id=process_id, project=project, script=script,
             package_manager=manager, command=f"{manager} run {script}", kind="script",
-            argv=argv, cwd=str(path), pid=result.get("pid") if type(result.get("pid")) is int else None,
+            argv=argv, cwd=f"isolated workspace:{result.get('workspace_id', 'unavailable')}",
+            pid=result.get("pid") if type(result.get("pid")) is int else None,
             started_at=datetime.now(timezone.utc).isoformat(),
             status=status, exit_code=exit_code if type(exit_code) is int else None,
             operator_email=operator_email,

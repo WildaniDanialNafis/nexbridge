@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +159,56 @@ class ExecutorProcessController:
         scripts = package.get("scripts") if isinstance(package, dict) else None
         if not isinstance(scripts, dict) or not isinstance(scripts.get(argv[2]), str):
             raise PermissionError("Requested package script is not present in the granted manifest.")
+
+    def prepare_one_shot(
+        self,
+        *,
+        project_path: str,
+        argv: list[str],
+    ) -> tuple[Path, list[str], Path]:
+        project = self._project(project_path)
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or any(not isinstance(item, str) or not item or "\\x00" in item for item in argv)
+            or not Path(argv[0]).is_absolute()
+        ):
+            raise ValueError("One-shot execution argv must contain an absolute executable path.")
+        executable = Path(argv[0]).resolve(strict=True)
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise PermissionError("One-shot executable is not a regular executable file.")
+        runtime_candidates = {
+            Path("/usr"),
+            Path("/lib"),
+            Path("/lib64"),
+            Path("/etc/ssl/certs"),
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path(sys.executable).resolve(strict=True).parent,
+            executable.parent,
+        }
+        runtime_paths = sorted(
+            {
+                path.resolve(strict=True)
+                for path in runtime_candidates
+                if path.exists()
+            },
+            key=lambda item: (len(item.parts), str(item)),
+        )
+        snapshot = Path(tempfile.mkdtemp(prefix=".one-shot-", dir=self.snapshot_store))
+        launcher_argv = [
+            sys.executable,
+            "-m",
+            "nexbridge_agent.landlock_launcher",
+            "--snapshot",
+            str(snapshot),
+            "--workspace",
+            str(project),
+        ]
+        for runtime_path in runtime_paths:
+            launcher_argv.extend(["--runtime", str(runtime_path)])
+        launcher_argv.extend(["--workspace-owner-any", "--", *argv])
+        return snapshot, launcher_argv, Path(__file__).resolve().parent.parent
 
     def start(
         self,

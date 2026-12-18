@@ -116,6 +116,7 @@ class OwnerBrokerServer:
                 except socket.timeout:
                     continue
                 with connection:
+                    connection.settimeout(5)
                     try:
                         self._handle(connection)
                     except Exception as exc:

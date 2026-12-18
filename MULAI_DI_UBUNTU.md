@@ -98,7 +98,7 @@ Jika launcher normal berhenti karena preflight systemd sandbox gagal, dashboard 
 npm run start:lan:dashboard
 ```
 
-Mode ini hanya menyalakan Worker (8787) dan Next.js (3001). Python Agent sengaja tidak dijalankan sehingga status Agent harus tetap **Offline**. Operasi proyek, Git, dan eksekusi command tidak tersedia karena tidak ada Agent yang tersambung. Ini bukan perbaikan sandbox, bukan mode eksekusi, dan bukan bukti keamanan produksi. Hentikan dengan Ctrl+C. Jangan mengubah konfigurasi agar Agent dipaksa berjalan di luar sandbox. Setelah integrasi Broker–Executor dan isolasi dedicated UID selesai serta diuji, gunakan kembali `npm run start:lan`.
+Mode ini hanya menyalakan Worker (8787) dan Next.js (3001). Python Agent sengaja tidak dijalankan sehingga status Agent harus tetap **Offline**. Relay menolak operasi dashboard dengan pesan Agent Offline yang eksplisit selama tidak ada Agent tersambung; request tidak diantrekan atau diteruskan. Ini bukan perbaikan sandbox, bukan mode eksekusi, dan bukan bukti keamanan produksi. Hentikan dengan Ctrl+C. Jangan mengubah konfigurasi agar Agent dipaksa berjalan di luar sandbox. Setelah integrasi Broker–Executor dan isolasi dedicated UID selesai serta diuji, gunakan kembali `npm run start:lan`.
 
 ## 6. Project Manager dan Git Manager
 

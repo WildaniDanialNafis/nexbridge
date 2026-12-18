@@ -226,7 +226,12 @@ workspace = Path({str(workspace)!r})
 source_file = Path({str(source / "source-secret.txt")!r})
 sibling_file = Path({str(sibling / "sibling-secret.txt")!r})
 runtime = [Path(value) for value in {sorted(str(path) for path in runtime)!r}]
-apply_landlock(snapshot_path=snapshot, workspace_path=workspace, runtime_paths=runtime)
+apply_landlock(
+    snapshot_path=snapshot,
+    workspace_path=workspace,
+    runtime_paths=runtime,
+    runtime_executables=[Path(python_executable := __import__('sys').executable).resolve()],
+)
 
 assert (snapshot / "approved.txt").read_text(encoding="utf-8") == "approved snapshot"
 (workspace / "created.txt").write_text("workspace output", encoding="utf-8")

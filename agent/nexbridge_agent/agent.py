@@ -934,10 +934,10 @@ class ProcessManager:
         branch = header[3:].split("...", 1)[0].split(" [", 1)[0] if header.startswith("## ") else "(unknown)"
         upstream = header.split("...", 1)[1].split(" [", 1)[0] if "..." in header else None
         ahead = behind = 0
-        match = re.search(r"\\[([^]]+)\\]", header)
+        match = re.search(r"\[([^]]+)\]", header)
         if match:
-            ahead_match = re.search(r"ahead (\\d+)", match.group(1))
-            behind_match = re.search(r"behind (\\d+)", match.group(1))
+            ahead_match = re.search(r"ahead (\d+)", match.group(1))
+            behind_match = re.search(r"behind (\d+)", match.group(1))
             ahead = int(ahead_match.group(1)) if ahead_match else 0
             behind = int(behind_match.group(1)) if behind_match else 0
         staged, modified, untracked = [], [], []

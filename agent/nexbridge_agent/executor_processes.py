@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -16,6 +17,8 @@ _MAX_HISTORY = 40
 _MAX_LINES = 100
 _MAX_LINE_CHARS = 3000
 _MAX_RUNTIME_SECONDS = 24 * 60 * 60
+_WORKSPACE_ID = re.compile(r"^ws_[a-f0-9]{32}$")
+_SNAPSHOT_SHA256 = re.compile(r"^[a-f0-9]{64}$")
 
 
 @dataclass
@@ -83,12 +86,18 @@ class ExecutorProcessTable:
             not project.is_dir()
             or not workspace.is_dir()
             or not isinstance(workspace_id, str)
-            or not workspace_id.startswith("ws_")
+            or not _WORKSPACE_ID.fullmatch(workspace_id)
             or not isinstance(snapshot_sha256, str)
-            or len(snapshot_sha256) != 64
+            or not _SNAPSHOT_SHA256.fullmatch(snapshot_sha256)
             or not isinstance(argv, list)
-            or len(argv) < 4
+            or len(argv) < 9
+            or not Path(argv[0]).is_absolute()
             or argv[1:3] != ["-m", "nexbridge_agent.sandbox_launcher"]
+            or argv[3] != "--snapshot"
+            or Path(argv[4]).resolve(strict=True) != Path(argv[4]).resolve()
+            or argv[5] != "--workspace"
+            or Path(argv[6]).resolve(strict=True) != workspace
+            or argv[7] != "--"
         ):
             raise ValueError("Executor process must start through the isolated Landlock launcher.")
         if any(not isinstance(part, str) or not part or "\x00" in part for part in argv):

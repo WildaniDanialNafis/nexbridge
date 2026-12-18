@@ -171,7 +171,11 @@ class OwnerApprovalBroker:
             if operation == "package_script"
             else (
                 f"argv: {_safe_argv_display(argv)}\\n"
-                f"project snapshot SHA-256: {request.project_snapshot_sha256}"
+                + (
+                    f"project snapshot SHA-256: {request.project_snapshot_sha256}"
+                    if request.project_snapshot_sha256 is not None
+                    else "project snapshot SHA-256: not applicable (approved process ID is the target)"
+                )
             )
         )
         approved = await self.prompt.approve(

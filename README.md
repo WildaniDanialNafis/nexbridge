@@ -51,7 +51,7 @@ Seluruh blok dikirim sebagai satu Bash script. Bash menjalankan perintah secara 
 
 ## Batasan eksekusi
 
-Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin tertutup. Ini cocok untuk command block development yang dipaste, tetapi belum merupakan terminal PTY interaktif. Prompt password, `sudo` interaktif, editor terminal seperti `vim`, dan TUI yang menunggu input belum didukung.
+Development mode menjalankan Bash non-interaktif (`bash -c`) di systemd user-scope sandbox; production mode menjalankan Bash melalui Broker/Executor one-shot dengan batas 120 detik dan output 48 KiB. Keduanya menutup stdin dan bukan terminal PTY interaktif. Prompt password, `sudo` interaktif, editor terminal seperti `vim`, dan TUI yang menunggu input belum didukung.
 
 ## Keamanan — baca sebelum menggunakan
 

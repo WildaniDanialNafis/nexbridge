@@ -125,16 +125,17 @@ class RuntimeConfigFileTests(unittest.TestCase):
         self.assertEqual(read.call_args.kwargs["expected_owner_uid"], 1103)
         self.assertEqual(read.call_args.kwargs["expected_gid"], 1200)
 
-        with patch(
-            "nexbridge_agent.service_runtime._read_open_file",
-            return_value=(b"not-an-instance-id", SimpleNamespace(st_gid=1200)),
-        ):
-            with self.assertRaises(PermissionError):
-                load_executor_instance_id(
-                    Path("/run/nexbridge/executor.instance"),
-                    expected_gid=1200,
-                    expected_owner_uid=1103,
-                )
+        for invalid_id in (b"not-an-instance-id", (b"a" * 63) + b"-"):
+            with patch(
+                "nexbridge_agent.service_runtime._read_open_file",
+                return_value=(invalid_id, SimpleNamespace(st_gid=1200)),
+            ):
+                with self.subTest(invalid_id=invalid_id), self.assertRaises(PermissionError):
+                    load_executor_instance_id(
+                        Path("/run/nexbridge/executor.instance"),
+                        expected_gid=1200,
+                        expected_owner_uid=1103,
+                    )
 
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (

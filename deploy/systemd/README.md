@@ -17,7 +17,7 @@ The Agent must never be a member of nexbridge-approval or nexbridge-project-writ
 ## Paths and permissions
 
 - Project root: /srv/nexbridge/projects, outside all home directories.
-- Agent: read-only view of the project root. Give it directory traversal and read access to package.json only; it does not need source, .env, .git, or node_modules contents to build the dashboard project metadata.
+- Agent: systemd bind-mounts a separate root-owned metadata mirror over /srv/nexbridge/projects inside the Agent namespace. The real project tree is not exposed through that path. The mirror contains only project names, package.json, lockfile presence markers, and an optional node_modules presence marker; source, .env, .git, and dependency contents are absent.
 - Executor: read/write ACLs only on each explicitly granted project and /var/cache/nexbridge-executor.
 - Owner Broker: runs under the owner login and reads the project manifest to show the exact script body.
 - Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
@@ -29,9 +29,11 @@ The service templates assume NexBridge code and its virtual environment are inst
 
 ## Per-project grant model
 
-The Agent only needs to list the granted project names, stat project directories/lockfiles, and read package.json. It does not need read access to the rest of the project. A project grant should therefore expose only:
-- Agent: execute/traverse on the project directory and read on package.json; no read permission on source files, .env files, Git metadata, or dependency contents.
-- Executor: read/write/execute as needed within that one project.
+The Agent must not receive a filesystem view of the real project tree. Populate a separate metadata mirror at /var/lib/nexbridge-project-metadata and let the Agent systemd unit bind that mirror read-only over /srv/nexbridge/projects. Each mirror project directory is non-listable (execute-only to the Agent); package.json is readable; lockfiles and node_modules are represented by empty presence markers only. The Broker and Executor continue to see the real project root at /srv/nexbridge/projects.
+
+The real project grant remains separate:
+- Agent: sees only the metadata mirror; no source, .env, Git metadata, dependency contents, or real project files.
+- Executor: read/write/execute as needed within each explicitly granted real project.
 - Owner: existing owner access.
 
 Use a dedicated bind-mounted grant directory under /srv/nexbridge/projects and apply ACLs only to the one project the owner explicitly grants. Never recursively change ownership or permissions of the user's entire Downloads directory. This repository does not yet include a grant/revoke command or automated ACL provisioning. Review each ACL and mount manually before testing.
@@ -43,6 +45,19 @@ Project names in NEXBRIDGE_PROJECTS must be unique, comma-separated, and match [
 The Broker and Executor must use the same random 32–128-byte key and the same random URL-safe executor instance identifier. The key must never be placed in an Agent environment file or exposed to command processes. The Executor service reads the key from /etc/nexbridge/grant.key and stores consumed nonces in its private replay database. Command sandboxes explicitly hide /etc/nexbridge, /var/lib/nexbridge-executor, and /run/nexbridge-executor.
 
 The Agent receives only the Broker socket name and Broker UID. It never receives the Executor socket path, key path, instance identifier, or signed grants.
+
+## Agent metadata mirror
+
+The Agent unit contains:
+
+```ini
+ReadOnlyPaths=/var/lib/nexbridge-project-metadata /srv/nexbridge/projects
+BindReadOnlyPaths=/var/lib/nexbridge-project-metadata:/srv/nexbridge/projects
+```
+
+The metadata mirror must be created before starting the unit and must be root-owned and read-only to nexbridge-agent. Its root is mode 0550 and group-readable/traversable by nexbridge-agent; each project directory is mode 0510 (non-listable to the Agent); package.json is mode 0440; lockfile markers may be mode 000; an empty node_modules directory may be included to report dependency presence. The directory names must exactly match NEXBRIDGE_PROJECTS. The real project root remains visible to Broker/Executor outside the Agent mount namespace.
+
+The metadata mirror may become stale after package.json or lockfile changes. That can make the Agent UI metadata stale, but it cannot authorize execution: Broker and Executor validate the real manifest, and the owner approval prompt displays the actual script body. No metadata synchronization command is included yet.
 
 ## Runtime model
 

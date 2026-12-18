@@ -41,7 +41,7 @@ class MockResponse {
 }
 globalThis.Response = MockResponse;
 globalThis.WebSocketPair = MockWebSocketPair;
-const { DeviceRoom } = await import("../worker/src/index.js?worker-room-tests=1");
+const { default: worker, DeviceRoom } = await import("../worker/src/index.js?worker-room-tests=1");
 
 function upgrade(role) {
   return new Request(`http://nexbridge.local/ws/ubuntu-main?role=${role}`, {

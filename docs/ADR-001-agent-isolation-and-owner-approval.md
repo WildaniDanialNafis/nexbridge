@@ -7,7 +7,7 @@
 
 ## Context
 
-The current Python Agent runs as the interactive Ubuntu account. It reads projects from `~/Downloads`, stores its relay credentials and local audit log under that account, opens `/dev/tty` for per-operation approval, and starts commands through a systemd **user** scope.
+The current Python Agent runs as the interactive Ubuntu account. It reads projects from `~/Downloads`, stores its relay credentials and local audit log under that account, opens `/dev/tty` for per-operation approval, and starts commands through a transient systemd **user service**.
 
 The current sandbox is useful defense in depth (`NoNewPrivileges`, `PrivateUsers`, `ProtectSystem=strict`, and project/cache write paths), but it does not create a separate host identity. A compromised Agent still has the same UID as the desktop user and can read other files available to that account. Moving the existing process directly to a system service account is not a safe one-line change: that account will not inherit the owner's controlling terminal, and broadening permissions on all of `~/Downloads` would expose unrelated projects and files.
 
@@ -43,7 +43,7 @@ The implementation may use a rootless container runtime or a narrowly scoped sys
 - Keep the current LAN workflow available only as a clearly labelled development mode until the isolated executor passes its acceptance tests.
 - Provide an explicit owner command to grant/revoke a project; never silently migrate every directory under `~/Downloads`.
 - Existing `agent/.env` credentials must be migrated to an owner-controlled provisioning flow and then made readable only by the dedicated service identity.
-- Keep the current systemd user-scope sandbox as a temporary fallback for local development only. Production readiness must remain blocked while fallback mode is active.
+- Keep the current transient systemd user-service sandbox as a temporary fallback for local development only. Production readiness must remain blocked while fallback mode is active.
 - Preserve the current dashboard protocol where possible; add request/grant identifiers rather than weakening authorization checks.
 
 ## Acceptance criteria

@@ -133,6 +133,9 @@ class ExecutorUnixServer:
     ) -> None:
         self.socket_path = Path(socket_path)
         self.handler = handler
+        self._abstract = str(self.socket_path).startswith("@")
+        if self._abstract and (socket_mode != 0o600 or socket_gid is not None):
+            raise ValueError("Abstract socket tidak menerima mode file atau group.")
         if socket_mode not in {0o600, 0o660}:
             raise ValueError("Socket executor hanya boleh bermode 0600 atau 0660.")
         if socket_mode == 0o660 and (type(socket_gid) is not int or socket_gid < 0):
@@ -145,40 +148,49 @@ class ExecutorUnixServer:
         self._stop = threading.Event()
 
     def bind(self) -> socket.socket:
-        parent = self.socket_path.parent
-        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        parent_stat = parent.lstat()
-        if not stat.S_ISDIR(parent_stat.st_mode) or parent.is_symlink():
-            raise RuntimeError("Direktori socket harus direktori reguler, bukan symlink.")
-        parent_mode = stat.S_IMODE(parent_stat.st_mode)
-        if parent_stat.st_uid != os.geteuid() or parent_mode & 0o007:
-            raise PermissionError("Direktori socket harus dimiliki executor dan tidak boleh world-accessible.")
-        if self.socket_mode == 0o600 and parent_mode & 0o070:
-            raise PermissionError("Direktori socket 0600 harus privat untuk executor.")
-        if self.socket_mode == 0o660 and (
-            parent_stat.st_gid != self.socket_gid
-            or parent_mode & 0o050 != 0o050
-            or parent_mode & 0o020
-        ):
-            raise PermissionError("Direktori socket 0660 harus dapat ditelusuri group broker tanpa group-write.")
-        if self.socket_path.exists() or self.socket_path.is_symlink():
-            raise FileExistsError("Path socket sudah ada; tidak akan menghapus file/socket secara otomatis.")
+        if self._abstract:
+            address = str(self.socket_path)[1:]
+            if not address.startswith("nexbridge-") or len(address) > 100 or not address.replace("-", "").replace("_", "").replace(".", "").isalnum():
+                raise ValueError("Nama abstract socket tidak valid.")
+            bind_address = "\\0" + address
+        else:
+            parent = self.socket_path.parent
+            parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            parent_stat = parent.lstat()
+            if not stat.S_ISDIR(parent_stat.st_mode) or parent.is_symlink():
+                raise RuntimeError("Direktori socket harus direktori reguler, bukan symlink.")
+            parent_mode = stat.S_IMODE(parent_stat.st_mode)
+            if parent_stat.st_uid != os.geteuid() or parent_mode & 0o007:
+                raise PermissionError("Direktori socket harus dimiliki executor dan tidak boleh world-accessible.")
+            if self.socket_mode == 0o600 and parent_mode & 0o070:
+                raise PermissionError("Direktori socket 0600 harus privat untuk executor.")
+            if self.socket_mode == 0o660 and (
+                parent_stat.st_gid != self.socket_gid
+                or parent_mode & 0o050 != 0o050
+                or parent_mode & 0o020
+            ):
+                raise PermissionError("Direktori socket 0660 harus dapat ditelusuri group broker tanpa group-write.")
+            if self.socket_path.exists() or self.socket_path.is_symlink():
+                raise FileExistsError("Path socket sudah ada; tidak akan menghapus file/socket secara otomatis.")
+            bind_address = str(self.socket_path)
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            server.bind(str(self.socket_path))
-            if self.socket_gid is not None:
+            server.bind(bind_address)
+            if not self._abstract and self.socket_gid is not None:
                 os.chown(self.socket_path, -1, self.socket_gid, follow_symlinks=False)
-            os.chmod(self.socket_path, self.socket_mode, follow_symlinks=False)
+            if not self._abstract:
+                os.chmod(self.socket_path, self.socket_mode, follow_symlinks=False)
             server.listen(16)
             server.settimeout(0.5)
         except Exception:
             server.close()
-            try:
-                info = self.socket_path.lstat()
-                if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
-                    self.socket_path.unlink()
-            except FileNotFoundError:
-                pass
+            if not self._abstract:
+                try:
+                    info = self.socket_path.lstat()
+                    if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
+                        self.socket_path.unlink()
+                except FileNotFoundError:
+                    pass
             raise
         self._server = server
         return server
@@ -204,12 +216,13 @@ class ExecutorUnixServer:
         finally:
             server.close()
             self._server = None
-            try:
-                info = self.socket_path.lstat()
-                if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
-                    self.socket_path.unlink()
-            except FileNotFoundError:
-                pass
+            if not self._abstract:
+                try:
+                    info = self.socket_path.lstat()
+                    if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
+                        self.socket_path.unlink()
+                except FileNotFoundError:
+                    pass
 
     def stop(self) -> None:
         self._stop.set()
@@ -255,7 +268,8 @@ def _execute_approved_sync(
     }
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(130)
-        connection.connect(str(socket_path))
+        address = str(socket_path)
+        connection.connect("\\0" + address[1:] if address.startswith("@") else address)
         peer = peer_credentials(connection)
         if peer.uid != executor_uid:
             raise PermissionError("Socket tujuan bukan executor dengan UID yang diharapkan.")

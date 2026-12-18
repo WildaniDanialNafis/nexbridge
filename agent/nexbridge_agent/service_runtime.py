@@ -263,6 +263,18 @@ def load_ed25519_public_key(path: Path):
     return Ed25519PublicKey.from_public_bytes(content)
 
 
+def validate_ed25519_key_pair(private_key, public_key) -> None:
+    try:
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+        expected = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        actual = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+    except Exception as exc:
+        raise ValueError("Ed25519 key pair could not be inspected.") from exc
+    if expected != actual:
+        raise PermissionError("Broker private key and configured Executor public key do not match.")
+
+
 def validate_service_identity(
     *,
     role: str,

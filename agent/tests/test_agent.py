@@ -35,7 +35,9 @@ class FolderOperationsTest(unittest.TestCase):
             target.mkdir()
             link = Path(temporary) / "link"
             link.symlink_to(target, target_is_directory=True)
-            for value in ("relative/projects", str(link)):
+            nested_link = Path(temporary) / "nested-link"
+            nested_link.symlink_to(target, target_is_directory=True)
+            for value in ("relative/projects", str(link), str(nested_link / "projects")):
                 with self.subTest(value=value), self.assertRaises(RuntimeError):
                     allowed_directory(value)
 

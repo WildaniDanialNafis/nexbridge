@@ -109,6 +109,68 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "grant": grant.token,
             })
 
+    def test_replayed_start_grant_is_rejected(self):
+        request_id = "rpc-replay-start"
+        approval = self._approval("package_script", self.argv, request_id)
+        grant = self.authority.issue(approval)
+        envelope = {
+            "rpc": {
+                "action": "start",
+                "request_id": request_id,
+                "project_path": str(self.project),
+                "operation": "package_script",
+                "argv": self.argv,
+                "cwd": str(self.project),
+            },
+            "grant": grant.token,
+        }
+        self.assertTrue(self._invoke(envelope)["ok"])
+        with self.assertRaises(PermissionError):
+            self._invoke(envelope)
+
+    def test_process_rpc_authenticates_broker_uid_before_dispatch(self):
+        wrong_handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid() + 1,
+            authority=self.authority,
+            process_controller=self.controller,
+        )
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {
+                "rpc": {
+                    "action": "list",
+                    "request_id": "rpc-wrong-peer",
+                    "project_path": str(self.project),
+                }
+            })
+            with self.assertRaises(PermissionError):
+                wrong_handler.handle(server)
+        finally:
+            client.close()
+            server.close()
+
+    def test_lifecycle_rpc_fails_closed_without_configured_controller(self):
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid(),
+            authority=self.authority,
+        )
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {
+                "rpc": {
+                    "action": "list",
+                    "request_id": "rpc-no-controller",
+                    "project_path": str(self.project),
+                }
+            })
+            with self.assertRaises(PermissionError):
+                handler.handle(server)
+        finally:
+            client.close()
+            server.close()
+
     def test_start_rejects_missing_grant_and_unapproved_argv(self):
         with self.assertRaises((ValueError, PermissionError)):
             self._invoke({

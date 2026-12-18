@@ -27,6 +27,30 @@ def _abstract_address(name: str) -> str:
     return "\0" + name[1:]
 
 
+def request_executor_instance_id(socket_name: str, *, executor_uid: int) -> str:
+    """Authenticate the Executor peer and retrieve its fresh per-start instance ID."""
+    address = _abstract_address(socket_name)
+    if type(executor_uid) is not int or executor_uid <= 0:
+        raise ValueError("Executor UID is invalid.")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(5.0)
+        connection.connect(address)
+        peer = peer_credentials(connection)
+        if peer.uid != executor_uid:
+            raise PermissionError("Executor handshake peer UID does not match the configured Executor.")
+        send_json(connection, {"hello": True})
+        response = receive_json(connection)
+    if (
+        not isinstance(response, dict)
+        or set(response) != {"ok", "executor_instance_id"}
+        or response["ok"] is not True
+        or not isinstance(response["executor_instance_id"], str)
+        or not re.fullmatch(r"[A-Fa-f0-9]{64}", response["executor_instance_id"])
+    ):
+        raise PermissionError("Executor returned an invalid instance identity handshake.")
+    return response["executor_instance_id"]
+
+
 def _executor_socket_name(name: str) -> str:
     if isinstance(name, str) and name.startswith("@"):
         _abstract_address(name)

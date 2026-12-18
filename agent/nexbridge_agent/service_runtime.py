@@ -84,6 +84,17 @@ def validate_protected_file_metadata(
         raise PermissionError("Protected runtime file ownership, mode, type, link count, or size is unsafe.")
 
 
+def _reject_symlink_components(path: Path) -> None:
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        raise ValueError("Protected path must be absolute.")
+    for component in reversed(candidate.parents):
+        if component.is_symlink():
+            raise PermissionError("Protected path contains a symlinked parent directory.")
+    if candidate.is_symlink():
+        raise PermissionError("Protected path must not be a symlink.")
+
+
 def _read_open_file(
     path: Path,
     *,
@@ -92,8 +103,7 @@ def _read_open_file(
     max_size: int,
 ) -> tuple[bytes, object]:
     path = Path(path)
-    if not path.is_absolute():
-        raise ValueError("Protected runtime file path must be absolute.")
+    _reject_symlink_components(path)
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     try:
@@ -250,8 +260,7 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
     if role not in {"agent", "broker", "executor"}:
         raise ValueError("Unknown NexBridge project access role.")
     root_input = Path(root)
-    if not root_input.is_absolute() or root_input.is_symlink():
-        raise PermissionError("Project root must be an absolute real directory, not a symlink.")
+    _reject_symlink_components(root_input)
     resolved_root = root_input.resolve(strict=True)
     if not resolved_root.is_dir():
         raise PermissionError("Project root must be a directory.")

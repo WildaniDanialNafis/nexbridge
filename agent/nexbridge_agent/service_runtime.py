@@ -148,6 +148,38 @@ def validate_agent_project_root(
     return root
 
 
+def validate_agent_metadata_mount(
+    project_root: Path,
+    metadata_root: Path,
+    *,
+    mountinfo_path: Path = Path("/proc/self/mountinfo"),
+) -> None:
+    target = Path(project_root).resolve(strict=True)
+    source = Path(metadata_root).resolve(strict=True)
+    try:
+        lines = Path(mountinfo_path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PermissionError("Cannot verify Agent metadata-only bind mount.") from exc
+    matching: list[tuple[str, str, set[str]]] = []
+    for line in lines:
+        try:
+            left, _right = line.split(" - ", 1)
+            fields = left.split()
+            if len(fields) < 6:
+                continue
+            mount_root = fields[3].replace("\\040", " ").replace("\\134", "\\\\")
+            mount_point = fields[4].replace("\\040", " ").replace("\\134", "\\\\")
+            if mount_point == str(target):
+                matching.append((mount_root, mount_point, set(fields[5].split(","))))
+        except ValueError:
+            continue
+    if not matching:
+        raise PermissionError("Agent project path is not a dedicated metadata-only bind mount.")
+    mount_root, _mount_point, options = matching[-1]
+    if mount_root != str(source) or "ro" not in options:
+        raise PermissionError("Agent project path must be a read-only bind mount of the root-owned metadata mirror.")
+
+
 def load_grant_key(
     path: Path,
     *,

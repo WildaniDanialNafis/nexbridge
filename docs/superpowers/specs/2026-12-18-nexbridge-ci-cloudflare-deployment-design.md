@@ -63,7 +63,7 @@ On pull requests to `main` and pushes to `main`:
 - Relay deployment sets `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets.
 - Dashboard deployment requires `DASHBOARD_TOKEN`, `NEXT_PUBLIC_BRIDGE_WS_URL`, and `NEXT_PUBLIC_BRIDGE_DEVICE_ID`.
 - Dashboard deployment is blocked unless the `NEXBRIDGE_DASHBOARD_ACCESS_READY=true` environment variable is configured.
-- The dashboard Worker has `workers_dev=false`, preventing a public `workers.dev` bypass. A custom domain must be attached and protected by Cloudflare Access before the dashboard readiness variable is enabled.
+- The dashboard Worker uses a `workers.dev` hostname protected by a hostname-based Cloudflare Access application. A custom domain is optional. The dashboard readiness variable must only be enabled after the Access policy is tested.
 - The relay may use a `workers.dev` hostname because its WebSocket endpoint independently validates distinct Agent and Dashboard bearer tokens. It must not log those tokens.
 
 ### Release verification

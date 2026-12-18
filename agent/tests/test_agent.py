@@ -213,6 +213,65 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             await manager.git_action("sample-app", "branch_list", approved=False)
         await manager.shutdown()
 
+    async def test_production_package_script_uses_broker_rpc_and_streams_executor_output(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(),
+        )
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+
+        async def broker_rpc(**kwargs):
+            if kwargs["action"] == "start":
+                return {"ok": True, "process_id": "executor-process-identifier-1234",
+                    "status": "running", "pid": 4321}
+            if kwargs["action"] == "read":
+                return {"ok": True, "status": "completed", "exit_code": 0,
+                    "lines": [{"sequence": 1, "line": "isolated output"}]}
+            raise AssertionError(kwargs["action"])
+
+        with patch("nexbridge_agent.agent.request_process_rpc", side_effect=broker_rpc) as request:
+            record = await manager.start("sample-app", "build", request_id="isolated-start-1")
+            await asyncio.wait_for(record.poller, timeout=2)
+            self.assertEqual(record.status, "completed")
+            self.assertEqual(record.exit_code, 0)
+            self.assertEqual(list(record.output), ["isolated output"])
+            self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["start", "read"])
+            self.assertTrue(any(item["type"] == "process_started" for item in websocket.messages))
+            self.assertTrue(any(item.get("line") == "isolated output" for item in websocket.messages))
+            self.assertFalse(any("grant" in item for item in websocket.messages))
+        await manager.shutdown()
+
+    async def test_production_restart_uses_separate_broker_stop_and_start_approvals(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(),
+        )
+        calls = []
+
+        async def broker_rpc(**kwargs):
+            calls.append(kwargs["action"])
+            if kwargs["action"] == "start":
+                return {"ok": True, "process_id": f"executor-process-identifier-{len(calls)}",
+                    "status": "running", "pid": 4321}
+            if kwargs["action"] == "stop":
+                return {"ok": True, "status": "stopped", "exit_code": -15}
+            if kwargs["action"] == "read":
+                return {"ok": True, "status": "running", "exit_code": None, "lines": []}
+            raise AssertionError(kwargs["action"])
+
+        with patch("nexbridge_agent.agent.request_process_rpc", side_effect=broker_rpc):
+            record = await manager.start("sample-app", "dev", request_id="isolated-restart-start")
+            if record.poller:
+                record.poller.cancel()
+                await asyncio.gather(record.poller, return_exceptions=True)
+            restarted = await manager.restart(record.process_id, request_id="isolated-restart")
+            self.assertEqual(calls, ["start", "stop", "start"])
+            self.assertNotEqual(record.process_id, restarted.process_id)
+        await manager.shutdown()
+
     async def test_runs_package_script_and_captures_output(self):
         record = await self.manager.start("sample-app", "build")
         await asyncio.wait_for(record.watcher, timeout=5)

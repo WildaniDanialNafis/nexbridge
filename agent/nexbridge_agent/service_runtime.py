@@ -448,6 +448,8 @@ class ExecutorCommandSandbox:
             probe = (
                 "import os, pathlib, sys\n"
                 "project, cache, hidden = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]\n"
+                "if 'XDG_RUNTIME_DIR' in os.environ or 'DBUS_SESSION_BUS_ADDRESS' in os.environ: raise SystemExit('Executor user-manager bus leaked into command environment')\n"
+                "if os.environ.get('HOME') != str(project): raise SystemExit('Executor command HOME is not project-scoped')\n"
                 "for base in (project, cache):\n"
                 " p = base / '.nexbridge-executor-sandbox-probe'\n"
                 " p.write_text('ok', encoding='utf-8'); p.unlink()\n"

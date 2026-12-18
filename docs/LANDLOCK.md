@@ -20,7 +20,8 @@ The policy does not grant device ioctl or external Unix-socket resolution. It do
 
 - Snapshot: read files, list directories, and execute files. No write, truncate, remove, create, or reparent rights.
 - Writable workspace: read/write/execute; create regular files, directories, sockets, FIFOs, and symlinks; remove entries; truncate; and reparent entries within the allowed workspace hierarchy. Character/block device creation is not granted.
-- Explicit runtime directories: read/execute only. The current launcher includes system runtime roots such as `/usr`, library paths, and `/etc` so dynamic loaders and standard runtime configuration work. This exposes world-readable host configuration under `/etc`; root-only files remain subject to DAC.
+- Explicit runtime directories: read/execute only, limited to system runtime roots such as `/usr`, library paths, and `/etc/ssl/certs`.
+- Exact runtime configuration files: read-only rules for the dynamic-loader cache and selected standard files (`nsswitch.conf`, `passwd`, `group`, `hosts`, `resolv.conf`, `gai.conf`, `hostname`, and `localtime`) when present. Other `/etc` files—including `/etc/nexbridge` service credentials—are not allowlisted.
 - Ancestor directories required to reach the exact snapshot, workspace, and runtime directories receive only `READ_DIR` traversal permission. This allows directory names to be listed in those ancestor hierarchies, but does not grant file-content reads. Consequently, **directory metadata can be visible outside the selected project**. This is not per-project metadata confidentiality.
 - All other handled filesystem rights are denied.
 

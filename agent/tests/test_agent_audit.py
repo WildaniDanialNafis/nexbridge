@@ -45,7 +45,7 @@ class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
             project.mkdir(parents=True)
             (project / "package.json").write_text('{"name":"sample-app","scripts":{}}', encoding="utf-8")
             audit_path = Path(temp) / "state" / "audit.jsonl"
-            manager = ProcessManager(root, audit_log=AuditLog(audit_path), require_local_approval=True, sandbox_required=False)
+            manager = ProcessManager(root, audit_log=AuditLog(audit_path), require_local_approval=True, sandbox_required=False, execution_mode="development")
             manager.approval_gate = AcceptingApprovalGate()
             try:
                 await manager.handle(json.dumps({

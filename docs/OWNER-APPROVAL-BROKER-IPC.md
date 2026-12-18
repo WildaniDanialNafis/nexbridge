@@ -1,52 +1,68 @@
 # Owner Approval Broker and Executor IPC
 
-Status: the Agent now routes its production execution paths through the owner Broker and Executor. Package-script processes use lifecycle RPC; bounded terminal/Bash/Git commands use one-shot RPC. This is a partial migration, not an enabled or production-ready isolation deployment.
+**Status: implementation is present on draft PR #26; not installed, not host-validated, and not production-ready. Production remains NO-GO.**
 
-## Runtime entrypoints (not yet installed)
+The production execution architecture routes Agent requests through the owner Broker and the dedicated Executor. Both one-shot commands and managed package-script processes are intended to use the same immutable-snapshot and Landlock launcher. PR #26 implements the code path and CI tests; it does not provision or modify a real Ubuntu host.
 
-- `service_runtime.py` parses a strict non-shell runtime config and loads protected files with `O_NOFOLLOW` and `fstat`. Runtime config is root-owned, shared-group-readable mode 0640; the Ed25519 private key is owned by the Broker UID and mode 0400; the public key is root-owned mode 0644.
-- `executor_main.py` wires the Executor process controller and Ed25519 public-key verifier. It generates a fresh 256-bit instance ID in memory and exposes it only to the authenticated Broker through a startup handshake. The Executor holds no signing secret, so child package scripts cannot forge owner grants.
-- `broker_main.py` loads the Broker-only Ed25519 private key, authenticates the Executor UID, retrieves the current instance ID, and wires the owner approval prompt. It requires a controlling TTY and must run in the foreground as the dedicated Broker UID; there is deliberately no headless Broker systemd unit.
-- Both Broker and Executor IPC use abstract Unix sockets with SO_PEERCRED checks. The fixed names prevent neither pre-binding nor local denial of service: an unprivileged local user can occupy a name before its service starts. Replace fixed names with protected filesystem sockets or randomized discovery before production.
-- `packaging/systemd/nexbridge-executor.service` and `nexbridge-agent.service` provide hardened unit templates. The Agent service runs without the shared credential group and sees the project tree read-only; the Executor service gets write access to the configured project tree/cache.
-- `scripts/run-broker-console.sh` starts the foreground Broker as `nexbridge-broker` while retaining the owner's terminal.
-- Runtime config and Agent environment examples are in `agent/runtime.env.example` and `agent/agent-service.env.example`.
-- Executor generates a new 256-bit instance ID on every start. Restart the foreground Broker after every Executor restart so it retrieves the new ID; stale Broker grants fail closed.
-- Agent and Broker require only project-directory traversal and `package.json` read access; the Agent unit also mounts the project tree read-only. The Executor runs all granted projects under one UID and currently receives write access to the whole configured project tree. A script in one project can therefore access other granted projects; there is no per-project OS sandbox yet.
+## Runtime entrypoints and identities
 
-These are templates and entrypoints only. No root installer, user/group creation, ACL grant/revoke workflow, application copy to `/opt/nexbridge`, secret generation/rotation, environment-file installation, or systemd enablement is implemented. Do not install or enable these templates yet. A real Ubuntu host must prove the configured UID, group, file, project, TTY, and socket permissions before the runtime can be considered operational.
+- `service_runtime.py` parses strict non-shell runtime configuration and loads protected key files using no-follow file access and metadata checks.
+- `executor_main.py` runs as the dedicated Executor UID, loads only the Ed25519 public key, generates a fresh in-memory 256-bit instance ID on every start, creates private snapshot/workspace stores, removes orphaned workspaces and partial snapshots, and serves only the authenticated Broker UID.
+- `broker_main.py` runs in the foreground as the dedicated Broker UID, loads the Broker-only Ed25519 private key, authenticates the Executor UID, obtains the current Executor instance ID, and retains the owner's controlling TTY. Restart the foreground Broker after every Executor restart.
+- The Agent is a separate UID and must not belong to the Broker/Executor shared group. Agent may traverse project directories and read package manifests; Broker and Executor need read access to every granted project entry to compute and verify the full-tree snapshot digest.
+- Source project directories and every regular project file must be read-only to Agent, Broker, and Executor service identities. The Executor does not write to source projects.
+- Executor snapshot and workspace stores are private state directories owned by the Executor UID, mode 0700: `/var/lib/nexbridge-snapshots` and `/var/lib/nexbridge-workspaces`.
 
-## Implemented components
+These are templates and entrypoints only. There is no root installer, user/group creation, project ACL grant/revoke workflow, key generation/rotation workflow, environment-file installation, or systemd enablement. Do not install or enable these templates yet.
 
-- `approval_protocol.py`: canonical project/request validation and short-lived Ed25519-signed grants bound to request ID, project, operation, exact argv/cwd digest, package manifest bytes for `package_script`, executor instance, nonce, and expiry. Git operation labels are additionally bound to strict Git argv shapes. Grants are one-use.
-- `unix_ipc.py`: bounded length-prefixed JSON, duplicate-key/non-finite rejection, and Linux `SO_PEERCRED`.
-- `broker_service.py`: owner broker listener authenticates the Agent UID, enforces an explicit project allowlist and a bounded request-ID replay guard for mutations, prompts the owner, and forwards signed grants directly to the Executor. The Agent receives results only. One-shot operations and lifecycle RPC actions are separate APIs.
-- `approval_broker.py`: package-script approval displays JSON-escaped argv and script body, package manifest SHA-256, and approval fingerprint to the owner prompt; terminal control sequences cannot be injected through command text.
-- `executor_service.py`: broker-UID-only execution endpoint. One-shot operations have a bounded runtime and output. Process lifecycle RPC dispatch fails closed unless an executor-local process controller is explicitly configured.
-- `executor_process_control.py` and `executor_processes.py`: Executor-local package-script process lifecycle, project-bound read/list/stop, bounded output/history/runtime, one-use grant consumption, and process-group cleanup. The Executor retains package-script identity so an Agent reconnect can still offer restart.
-- `agent.py`: production package-script start/list/read/stop/restart uses lifecycle RPC. Plain terminal commands use one-shot `command_console`; pasted Bash uses one-shot `bash_script`; Git status and read-only Git views use owner-approved `command_console`; Git mutations use their matching strictly validated `git_*` operation. The Agent-facing client has no grant-token parameter or return value. The Agent requires `NEXBRIDGE_BROKER_SOCKET`, `NEXBRIDGE_BROKER_UID`, and `NEXBRIDGE_BROKER_PROJECTS` in production mode.
+## Approval protocol and snapshot integrity
 
-## Execution semantics and limitations
+- `approval_protocol.py` uses version-2 signed grants. A grant binds request ID, canonical project path, operation, argv/cwd digest, full project snapshot SHA-256, Executor instance ID, nonce, and expiry.
+- The snapshot digest uses a versioned domain separator and deterministic directory ordering. It binds paths, file types, normalized permissions, sizes, symlink targets, and file bytes.
+- Broker computes the digest before presenting the owner prompt. The full digest is shown to the owner and signed into the grant. Agent cannot choose or override it.
+- Executor independently recomputes the project digest, consumes the one-time grant, copies the project using descriptor-relative no-follow operations, hashes the bytes actually copied, and requires an exact digest match before launch.
+- The scanner rejects escaping/dangling/absolute symlinks, special files, path races, changing file/directory metadata, invalid paths, excessive depth/count/path/file/tree size, and partial publication. Hardlinks are copied as independent files.
+- Snapshots are content-addressed. Each execution gets a separate writable workspace. Workspace changes are never copied back automatically to the source project.
+- One-shot workspaces are removed after completion. Managed workspaces are removed after process exit/stop. Snapshot retention is bounded; stale staging directories and orphaned workspaces are cleaned at Executor startup.
 
-- Package scripts launched through the Script Manager, and simple `<manager> run <script>` terminal commands, use managed Executor processes with output polling, stop, and separately approved restart.
-- Other terminal commands and pasted Bash blocks are one-shot Executor operations. They have a maximum 120-second execution window and 48 KiB retained output; output is delivered after the operation completes, not streamed live. Restart re-executes the saved command/script with a fresh owner approval. A completed one-shot cannot be stopped.
-- Git status in production is an owner-approved one-shot `git status --porcelain=v1 -b`. The current production response reports branch/upstream/ahead/behind and changed-file categories; remote URL and recent-commit enrichment is not yet included. Git mutations use strict operation-to-argv validation. Git action results do not silently trigger a second owner prompt for an automatic status refresh.
-- Executor one-shot commands disable Git hooks, fsmonitor, credential helpers, and system Git config. Secure remote credential provisioning is not yet available, so authenticated fetch/push may fail closed until that path exists.
-- The Agent's configured project list is only a client-side discovery filter; Broker and Executor allowlists remain authoritative.
-- Missing Broker configuration, Broker outage, invalid response, or rejected RPC fails closed. There is no Agent-side subprocess fallback in production mode.
+## Execution sandbox
 
-## Remaining blockers — production NO-GO
+- Both one-shot `command_console`/`bash_script` and managed package-script processes use `sandbox_launcher.py`. The Executor process table rejects direct user-command argv that does not use this launcher.
+- The launcher requires Landlock ABI 6 or newer. It grants read/execute access to the approved immutable snapshot, read/write access only to that execution's workspace, and narrowly selected runtime paths. It fails closed if Landlock setup or enforcement fails.
+- The launcher sets `PR_SET_NO_NEW_PRIVS`, scopes signals and abstract Unix sockets to the execution domain, and installs an inherited seccomp filter that denies socket and process-introspection syscalls. The Executor systemd template also uses `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`, and `RestrictNamespaces=yes`.
+- The Executor unit mounts the source project tree read-only and may write only to the dedicated snapshot/workspace state directories. It retains strict systemd filesystem, device, process, capability, and cgroup restrictions.
+- Landlock does not fully hide filesystem metadata such as every possible stat/permission query. The current guarantee is file-content and write isolation for sandboxed children, not complete metadata confidentiality.
+- The current sandbox denies socket creation/connectivity. Commands that require network access, local IPC sockets, or a listening development server are not supported in this hardened Executor mode.
 
-1. **Host provisioning is not implemented or tested.** Runtime entrypoints and Agent/Executor unit templates exist, but no installer creates the non-login users/groups, copies the code into a root-owned installation path, provisions project ACLs, generates/rotates the Broker-only Ed25519 private key and public key, installs protected environment files, or installs/enables units. The foreground Broker's controlling-TTY workflow, asymmetric key permissions, and fixed abstract socket pre-bind behavior still require adversarial validation on Ubuntu.
-2. **Immutable snapshots and TOCTOU remain.** The package manifest is bound to owner approval and revalidated, but the package manager and one-shot commands later reopen project files. An immutable Executor-owned snapshot of all executed project bytes and package-manager inputs is required.
-3. **No real UID separation.** Tests use the current test UID. Dedicated non-login Agent/Broker/Executor identities, systemd units, root-managed credential provisioning, and reversible project grant/revoke workflows are not yet implemented.
-4. **Filesystem race hardening remains.** Canonical path and symlink checks exist, but a real host deployment still needs a race-safe project-directory handoff and explicit parent ownership/permissions.
-5. **No adversarial Ubuntu host proof.** Multi-UID tests have not established peer-UID rejection, project confinement, symlink/path-swap resistance, grant replay/mismatch/expiry behavior, outage behavior, audit-failure behavior, cleanup, or Agent inability to access owner credentials.
-6. **Audit and key lifecycle remain.** Tamper-evident persistence, key rotation/provisioning, and independent security review remain required.
-7. **Read-only Git metadata is reduced in production.** Remote URL and recent-commit enrichment needs a narrowly scoped read-only Executor API before it can be restored without prompting for each additional query.
-8. **Git destination/config binding remains incomplete.** The owner approval binds the exact Git argv, but it does not yet bind a snapshot of `.git/config` or display and sign the resolved remote URL. Do not approve Git network mutations for untrusted repositories until remote destination and config are bound to approval.
-9. **Bash is intentionally general-purpose.** A user-approved Bash block can itself invoke Git or other tools; those nested commands are visible in the full script preview but do not receive the dedicated `git_*` argv validator. Do not approve untrusted Bash scripts, and do not treat this path as production-safe until the project snapshot and Git configuration are bound to approval.
+## Git and workspace semantics
 
-10. **Per-project OS isolation is missing.** The Executor service UID can read/write every project in the configured root. A script approved in one project can access other granted projects. Do not run mutually untrusted projects under this shared Executor identity; add per-project worker isolation or a per-invocation sandbox before production.
+- Read-only Git inspection may run against the approved snapshot workspace.
+- Fetch/Pull/Push are disabled: the Executor has no network access and no destination-bound remote credential broker.
+- Stage/Commit/Checkout are disabled: those changes would otherwise disappear with the ephemeral workspace. They must remain disabled until a separate owner-approved workspace export/apply flow with conflict detection is implemented.
+- One-shot commands return bounded output (120-second maximum and 48 KiB retained output). Managed processes expose bounded, sequence-numbered output and owner-approved stop.
+- Responses and Agent process/audit metadata include the snapshot digest and workspace ID. They do not claim that workspace changes were written to the source project.
 
-Do not enable isolated mode, install services, change host permissions, merge, or deploy until the remaining integration and host acceptance criteria pass. CI success is not production security proof. Production remains **NO-GO**.
+## IPC and service templates
+
+- Broker and Executor IPC currently use fixed abstract Unix socket names with Linux `SO_PEERCRED` UID checks. Peer checks prevent spoofing, but do not prevent an unprivileged local user from pre-binding a fixed abstract name and causing denial of service. This remains a production blocker.
+- `packaging/systemd/nexbridge-agent.service` and `nexbridge-executor.service` are hardened templates. The Executor template includes private snapshot/workspace state directories, read-only source paths, private networking, AF_UNIX-only service sockets, and namespace restrictions.
+- `scripts/run-broker-console.sh` starts the foreground Broker while retaining the owner's terminal.
+- Runtime config examples are in `agent/runtime.env.example` and `agent/agent-service.env.example`.
+
+## Validation and remaining production blockers
+
+PR #26 adds unit and Linux integration tests for snapshot determinism, source races, symlink escape, special files, workspace isolation, snapshot read-only behavior, socket denial, signed snapshot binding, and managed/one-shot execution routing. GitHub CI is necessary but cannot prove real host UID, ACL, mount namespace, cgroup, TTY, kernel, or systemd behavior.
+
+Production remains **NO-GO** until all of the following are evidenced:
+
+1. Root-owned provisioning creates the non-login Agent/Broker/Executor identities, groups, exact ACLs, protected config, Ed25519 keypair, and systemd units with rollback and key rotation.
+2. Fixed abstract IPC socket pre-bind denial-of-service is removed, preferably with protected filesystem sockets or authenticated socket activation.
+3. Adversarial multi-UID Ubuntu tests prove the actual service identities, source read-only mounts, snapshot/workspace ownership, peer-UID rejection, Landlock ABI enforcement, signal/process isolation, and cgroup cleanup.
+4. Metadata confidentiality requirements are decided. If metadata leakage is unacceptable, add per-project UIDs or mount namespaces and test them.
+5. Audit persistence becomes tamper-evident and key lifecycle/rotation is operational.
+6. Remote Git is redesigned around destination-bound remote configuration, controlled credentials, and constrained egress. It remains disabled meanwhile.
+7. An explicit owner-approved workspace export/apply workflow is designed before re-enabling Git mutations or promising generated files persist.
+8. Independent security review and production deployment validation pass.
+9. The four moderate npm dependency advisories reported by CI are assessed and remediated or explicitly accepted with evidence.
+
+Do not install services, change host permissions, merge, deploy, or declare production GO based only on CI.

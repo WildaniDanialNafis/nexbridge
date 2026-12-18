@@ -121,7 +121,7 @@ Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prom
 NexBridge now has an optional Cloudflare Access identity mode in the relay Worker. It is not enabled by the LAN launcher and does not make the prototype production-ready by itself.
 
 1. Create a hostname-based Cloudflare Access application for the dashboard hostname. Add an Allow policy restricted to your exact identity and require MFA.
-2. Create a separate hostname-based Access application for the relay hostname. Add an Allow policy for your browser identity and a Service Auth policy for a dedicated Agent Service Token. Do not use Worker-level Access policies for WebSocket endpoints.
+2. Create a separate hostname-based Access application for the relay hostname. Add an Allow policy for your browser identity and a Service Auth policy for a dedicated Agent Service Token. Set GitHub Environment variable `NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID` to that token's exact Client ID. The relay Worker accepts the Agent role only from that exact service token, not from a human Access session or another service token. Do not use Worker-level Access policies for WebSocket endpoints.
 3. Set the GitHub `production` Environment variables `NEXBRIDGE_DASHBOARD_HOSTNAME`, `NEXBRIDGE_DASHBOARD_ACCESS_READY`, `NEXBRIDGE_RELAY_HOSTNAME`, `NEXBRIDGE_RELAY_ACCESS_READY`, and `NEXBRIDGE_ACCESS_ALLOWED_EMAILS` only after the hostname applications and policies have been tested. Keep `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY` unset until every item in `docs/CLOUDFLARE_DEPLOYMENT.md` is complete.
 4. Create a Cloudflare Access Service Token for the relay's Service Auth policy. On the Ubuntu laptop, edit the owner-only `agent/.env` and set:
 

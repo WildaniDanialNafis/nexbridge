@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import signal
 import socket
 import stat
@@ -17,7 +18,7 @@ from .unix_ipc import peer_credentials, receive_json, send_json
 
 _MAX_OUTPUT_BYTES = 48 * 1024
 _MAX_TIMEOUT_SECONDS = 120
-_REQUEST_ID = __import__("re").compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> ApprovalRequest:

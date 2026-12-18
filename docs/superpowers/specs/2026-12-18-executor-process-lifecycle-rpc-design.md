@@ -27,7 +27,7 @@ The Agent-to-Broker envelope is a strict JSON object with an action discriminato
 - Read: `{action, request_id, project, process_id, after_sequence}`
 - List: `{action, request_id, project}`
 
-The Broker validates exact keys and field types, validates that the project is explicitly granted, and applies replay protection to request IDs. For start/stop it obtains owner approval, creates the immutable `ApprovalRequest`, and forwards a signed grant directly to the Executor. For read/list it forwards a grant-free request to the Executor.
+The Broker validates exact keys and field types and validates that the project is explicitly granted. It applies replay protection to mutating start/stop requests; read/list are idempotent, format-check their request IDs, and do not consume the bounded mutation replay cache. For start/stop it obtains owner approval, creates the immutable `ApprovalRequest`, and forwards a signed grant directly to the Executor. For read/list it forwards a grant-free request to the Executor.
 
 The Executor accepts a strict envelope containing the RPC payload and an optional grant. The grant is mandatory only for start/stop. The Executor independently reconstructs the `ApprovalRequest`, consumes the signed grant exactly once, and only then invokes the process controller. Read/list never mutate process state and still require the authenticated Broker UID and canonical project confinement.
 

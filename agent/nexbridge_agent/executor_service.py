@@ -14,7 +14,7 @@ from typing import Any
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, SignedApprovalGrant
 from .unix_ipc import peer_credentials, receive_json, send_json
 
-_MAX_OUTPUT_BYTES = 64 * 1024
+_MAX_OUTPUT_BYTES = 48 * 1024
 _MAX_TIMEOUT_SECONDS = 120
 
 
@@ -105,6 +105,11 @@ class ExecutorRequestHandler:
             output_size = output_file.tell()
             output_file.seek(max(0, output_size - _MAX_OUTPUT_BYTES))
             output = output_file.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
+            # Replacement characters can expand malformed byte streams. Keep the
+            # UTF-8 response comfortably below the IPC frame limit.
+            encoded_output = output.encode("utf-8")
+            if len(encoded_output) > _MAX_OUTPUT_BYTES:
+                output = encoded_output[-_MAX_OUTPUT_BYTES:].decode("utf-8", errors="ignore")
         return {
             "ok": not timed_out and exit_code == 0,
             "exit_code": exit_code,

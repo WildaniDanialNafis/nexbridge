@@ -59,10 +59,8 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             executor_instance_id="executor-production-test",
             public_key=private_key.public_key(),
         )
-        snapshot_store = self.root / "snapshots"
-        workspace_store = self.root / "workspaces"
-        snapshot_store.mkdir(mode=0o700)
-        workspace_store.mkdir(mode=0o700)
+        snapshot_store = self.snapshot_store
+        workspace_store = self.workspace_store
         controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
@@ -110,16 +108,18 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             client.close()
             server.close()
 
-    def invoke(self, grant):
+    def invoke(self, grant, *, request=None, argv=None):
+        request = request or self.request
+        argv = argv or self.argv
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             send_json(client, {
                 "request": {
-                    "request_id": self.request.request_id,
-                    "project_path": self.request.project_path,
-                    "operation": self.request.operation,
-                    "argv": self.argv,
-                    "cwd": self.request.project_path,
+                    "request_id": request.request_id,
+                    "project_path": request.project_path,
+                    "operation": request.operation,
+                    "argv": argv,
+                    "cwd": request.project_path,
                 },
                 "grant": grant,
             })
@@ -163,7 +163,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             working_directory=self.project,
         )
         grant = self.authority.issue(request)
-        result = self.invoke(grant.token)
+        result = self.invoke(grant.token, request=request, argv=argv)
         self.assertTrue(result["ok"], msg=result["output"])
         self.assertIn("sibling-denied", result["output"])
         self.assertNotIn("sibling-readable", result["output"])

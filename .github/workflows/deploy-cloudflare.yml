@@ -84,7 +84,7 @@ jobs:
           python3 - "$ALLOWED_EMAILS" <<'PY'
           import re, sys
           values = [item.strip().lower() for item in sys.argv[1].split(",") if item.strip()]
-          if not values or any(not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,255}", value) for value in values):
+          if not values or any(not re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,255}", value) for value in values):
               raise SystemExit("::error::NEXBRIDGE_ACCESS_ALLOWED_EMAILS must contain one or more comma-separated email addresses.")
           PY
 
@@ -119,12 +119,11 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.176.0"
           workingDirectory: worker
-          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:$ACCESS_ALLOWED_EMAILS
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
           secrets: |
             AGENT_TOKEN
         env:
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
-          ACCESS_ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
 
   dashboard-access-gate:
     name: Verify dashboard access protection is ready

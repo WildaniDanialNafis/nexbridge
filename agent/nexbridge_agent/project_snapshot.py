@@ -361,6 +361,7 @@ class ProjectSnapshotStore:
         with self._lock:
             temporary_snapshot = Path(tempfile.mkdtemp(prefix=".snapshot-", dir=self.snapshot_root))
             shutil.rmtree(temporary_snapshot)
+            workspace_temporary: Path | None = None
             try:
                 actual = _copy_tree(Path(project), temporary_snapshot, workspace=False)
                 if actual != expected_sha256:
@@ -384,6 +385,9 @@ class ProjectSnapshotStore:
                     shutil.rmtree(workspace_temporary, ignore_errors=True)
                     raise SnapshotError("Workspace bytes do not match the owner-approved snapshot.")
                 os.rename(workspace_temporary, workspace_path)
+                workspace_temporary = None
+                for child in (workspace_path / ".tmp", workspace_path / ".cache", workspace_path / ".npm"):
+                    child.mkdir(mode=0o700, exist_ok=True)
                 self._prune_snapshots(keep=expected_sha256)
                 return PreparedExecution(
                     snapshot_sha256=expected_sha256,
@@ -393,6 +397,8 @@ class ProjectSnapshotStore:
                 )
             except Exception:
                 shutil.rmtree(temporary_snapshot, ignore_errors=True)
+                if workspace_temporary is not None:
+                    shutil.rmtree(workspace_temporary, ignore_errors=True)
                 raise
 
     def _prune_snapshots(self, *, keep: str) -> None:

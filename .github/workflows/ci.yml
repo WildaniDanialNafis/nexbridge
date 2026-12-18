@@ -1,5 +1,7 @@
 name: NexBridge CI
 
+# Security hardening branches use the same complete QA and Cloudflare validation.
+
 on:
   pull_request:
     branches:

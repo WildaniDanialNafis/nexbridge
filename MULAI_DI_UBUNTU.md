@@ -118,6 +118,8 @@ Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prom
 
 ## Remote Access mode (advanced; production deployment remains blocked)
 
+Repository templates for the isolated Agent and Executor services now exist under [`deploy/systemd/`](deploy/systemd/README.md). They are review-only: no accounts, groups, ACLs, mounts, keys, or services have been installed. Do not follow them as a production installation until immutable snapshots, project grant/revoke provisioning, and adversarial multi-UID Ubuntu tests are complete. Production remains NO-GO.
+
 NexBridge now has an optional Cloudflare Access identity mode in the relay Worker. It is not enabled by the LAN launcher and does not make the prototype production-ready by itself.
 
 1. Create a hostname-based Cloudflare Access application for the dashboard hostname. Add an Allow policy restricted to your exact identity and require MFA.

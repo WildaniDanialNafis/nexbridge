@@ -191,12 +191,27 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         fake_npm.chmod(0o755)
         self.old_path = os.environ.get("PATH", "")
         os.environ["PATH"] = f"{self.bin}:{self.old_path}"
-        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False)
+        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False, execution_mode="development")
 
     async def asyncTearDown(self):
         await self.manager.shutdown()
         os.environ["PATH"] = self.old_path
         self.temp.cleanup()
+
+    async def test_production_mode_blocks_every_direct_subprocess_entrypoint(self):
+        manager = ProcessManager(
+            self.root,
+            require_local_approval=False,
+            sandbox_required=False,
+            execution_mode="production",
+        )
+        with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
+            await manager.start("sample-app", "build", require_local_approval=False)
+        with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
+            await manager.git_status("sample-app")
+        with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
+            await manager.git_action("sample-app", "branch_list", approved=False)
+        await manager.shutdown()
 
     async def test_runs_package_script_and_captures_output(self):
         record = await self.manager.start("sample-app", "build")
@@ -214,7 +229,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record.status, "stopped")
 
     async def test_host_approval_result_is_forwarded_to_remote_audit(self):
-        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)
+        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False, execution_mode="development")
         websocket = RecordingWebSocket()
         manager.set_websocket(websocket)
         manager.approval_gate.approve = AsyncMock(return_value=True)
@@ -234,7 +249,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(event["command_sha256"]), 64)
 
     async def test_host_approval_denial_is_forwarded_to_remote_audit(self):
-        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)
+        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False, execution_mode="development")
         websocket = RecordingWebSocket()
         manager.set_websocket(websocket)
         manager.approval_gate.approve = AsyncMock(return_value=False)
@@ -314,7 +329,7 @@ class GitManagerTest(unittest.IsolatedAsyncioTestCase):
         (self.project / "README.md").write_text("baseline\n")
         subprocess.run(["git", "add", "README.md"], cwd=self.project, check=True)
         subprocess.run(["git", "commit", "-qm", "initial"], cwd=self.project, check=True)
-        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False)
+        self.manager = ProcessManager(self.root, require_local_approval=False, sandbox_required=False, execution_mode="development")
         self.ws = RecordingWebSocket()
         self.manager.set_websocket(self.ws)
 

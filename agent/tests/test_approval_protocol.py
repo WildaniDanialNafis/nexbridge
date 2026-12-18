@@ -53,6 +53,24 @@ class ApprovalRequestTest(unittest.TestCase):
         changed = self.make_request()
         self.assertNotEqual(first.fingerprint(), changed.fingerprint())
 
+    def test_digest_can_bind_the_exact_manifest_bytes_displayed_to_owner(self):
+        manifest_bytes = (self.project / "package.json").read_bytes()
+        file_digest = command_digest(self.argv, self.project, operation="package_script")
+        displayed_bytes_digest = command_digest(
+            self.argv,
+            self.project,
+            operation="package_script",
+            _package_manifest_bytes=manifest_bytes,
+        )
+        changed_bytes_digest = command_digest(
+            self.argv,
+            self.project,
+            operation="package_script",
+            _package_manifest_bytes=b'{"scripts":{"test":"different"}}',
+        )
+        self.assertEqual(file_digest, displayed_bytes_digest)
+        self.assertNotEqual(file_digest, changed_bytes_digest)
+
     def test_rejects_symlinked_or_oversized_package_manifest(self):
         manifest = self.project / "package.json"
         manifest.unlink()

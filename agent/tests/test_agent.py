@@ -213,6 +213,33 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(record.watcher, timeout=5)
         self.assertEqual(record.status, "stopped")
 
+    async def test_sandboxed_process_stop_targets_its_systemd_service(self):
+        from nexbridge_agent.agent import ManagedProcess
+
+        process = AsyncMock()
+        process.pid = 12345
+        process.returncode = None
+        process.wait = AsyncMock(return_value=0)
+        record = ManagedProcess(
+            process_id="sandbox-test",
+            project="sample-app",
+            script="dev",
+            package_manager="npm",
+            command="npm run dev",
+            kind="script",
+            argv=["/usr/bin/npm", "run", "dev"],
+            raw_command=None,
+            cwd=str(self.project),
+            process=process,
+            started_at="2026-12-18T00:00:00+00:00",
+            systemd_unit="nexbridge-0123456789abcdef01234567.service",
+        )
+        self.manager.processes[record.process_id] = record
+        with patch("nexbridge_agent.agent.stop_sandbox_unit", new=AsyncMock()) as stop_unit:
+            await self.manager.stop(record.process_id, require_local_approval=False)
+        stop_unit.assert_awaited_once_with(record.systemd_unit)
+        self.assertEqual(record.status, "stopped")
+
     async def test_host_approval_result_is_forwarded_to_remote_audit(self):
         manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)
         websocket = RecordingWebSocket()

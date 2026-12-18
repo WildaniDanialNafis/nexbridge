@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -28,8 +29,41 @@ def cache_directory(project_path: Path) -> Path:
     return path.resolve(strict=True)
 
 
+def new_systemd_unit_name() -> str:
+    return f"nexbridge-{secrets.token_hex(12)}.service"
+
+
+async def stop_sandbox_unit(unit_name: str, timeout: float = 10) -> None:
+    if not isinstance(unit_name, str) or not re.fullmatch(r"nexbridge-[a-f0-9]{24}\.service", unit_name):
+        raise ValueError("Nama unit sandbox systemd tidak valid.")
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        raise RuntimeError("systemctl tidak tersedia; sandbox service tidak dapat dihentikan dengan aman.")
+    process = await asyncio.create_subprocess_exec(
+        systemctl, "--user", "stop", unit_name,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+    except asyncio.TimeoutError as exc:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await process.wait()
+        raise RuntimeError("systemctl stop sandbox melewati batas waktu.") from exc
+    # Exit status 5 means the transient unit is already unloaded. With
+    # systemd-run --wait the client will observe its completed exit shortly.
+    if process.returncode not in (0, 5):
+        detail = stderr.decode("utf-8", errors="replace")[-1000:].strip()
+        raise RuntimeError("Gagal menghentikan sandbox service systemd. " + (detail or f"exit code {process.returncode}"))
+
+
 async def verify_sandbox(project_path: Path) -> None:
-    """Verify that the active user manager enforces the filesystem allow-list."""
+    """Verify that the user manager enforces the filesystem allow-list."""
     project = project_path.resolve(strict=True)
     cache = cache_directory(project)
     python = sys.executable
@@ -53,10 +87,12 @@ async def verify_sandbox(project_path: Path) -> None:
         "    a.unlink(missing_ok=True)\n"
         "    b.unlink(missing_ok=True)\n"
     )
+    unit_name = new_systemd_unit_name()
     argv = build_sandbox_command(
         [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],
         project,
         cache,
+        unit_name=unit_name,
     )
     process = await asyncio.create_subprocess_exec(
         *argv,
@@ -70,10 +106,13 @@ async def verify_sandbox(project_path: Path) -> None:
         _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
     except asyncio.TimeoutError as exc:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        await process.wait()
+            await stop_sandbox_unit(unit_name)
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
         raise RuntimeError("Preflight sandbox systemd melewati batas waktu.") from exc
     finally:
         (project / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
@@ -98,12 +137,14 @@ def build_sandbox_command(
     project_path: Path,
     cache_path: Path,
     systemd_run: str | None = None,
+    unit_name: str | None = None,
 ) -> list[str]:
-    """Build a fail-closed systemd user-scope command for project execution.
+    """Build a fail-closed transient systemd service for project execution.
 
     The selected project and a dedicated NexBridge cache are the only writable
-    host paths. Network access is intentionally retained for package managers,
-    Git, and development servers.
+    host paths. The service runs in its own control group so it can be stopped
+    independently from the systemd-run client. Network access is retained for
+    package managers, Git, and development servers.
     """
     if not argv or any(not isinstance(part, str) or "\x00" in part for part in argv):
         raise ValueError("Command sandbox menerima argumen proses yang tidak valid.")
@@ -117,9 +158,17 @@ def build_sandbox_command(
     cache = cache_path.resolve(strict=True)
     if not project.is_dir() or not cache.is_dir():
         raise RuntimeError("Path proyek atau cache sandbox tidak valid.")
+    selected_unit = unit_name or new_systemd_unit_name()
+    if not isinstance(selected_unit, str) or not re.fullmatch(r"nexbridge-[a-f0-9]{24}\.service", selected_unit):
+        raise ValueError("Nama unit sandbox systemd tidak valid.")
 
     writable_paths = f"ReadWritePaths={_systemd_quote(str(project))} {_systemd_quote(str(cache))}"
     properties = [
+        "Type=exec",
+        "KillMode=control-group",
+        "TimeoutStopSec=5s",
+        "SendSIGKILL=yes",
+        "Restart=no",
         "NoNewPrivileges=yes",
         "PrivateUsers=yes",
         "ProtectSystem=strict",
@@ -134,7 +183,10 @@ def build_sandbox_command(
         "RestrictRealtime=yes",
         "UMask=0077",
     ]
-    command = [executable, "--user", "--scope", "--quiet", "--collect"]
+    command = [
+        executable, "--user", "--quiet", "--wait", "--pipe", "--collect",
+        f"--unit={selected_unit}",
+    ]
     command.extend(f"--property={value}" for value in properties)
     command.append(f"--working-directory={project}")
     command.extend([

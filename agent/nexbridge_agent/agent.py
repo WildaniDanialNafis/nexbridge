@@ -17,7 +17,13 @@ from urllib.parse import quote
 
 from .approval import LocalApprovalGate
 from .audit import AuditLog
-from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
+from .sandbox import (
+    build_sandbox_command,
+    cache_directory,
+    new_systemd_unit_name,
+    stop_sandbox_unit,
+    verify_sandbox,
+)
 
 try:
     from websockets.asyncio.client import connect
@@ -363,6 +369,7 @@ class ManagedProcess:
     cwd: str
     process: asyncio.subprocess.Process
     started_at: str
+    systemd_unit: str | None = None
     status: str = "running"
     exit_code: int | None = None
     output: deque[str] = field(default_factory=lambda: deque(maxlen=100))
@@ -463,11 +470,16 @@ class ProcessManager:
         if not approved:
             raise ValueError("Persetujuan lokal ditolak. Operasi dibatalkan.")
 
-    def _sandbox_argv(self, project_path: Path, argv: list[str]) -> list[str]:
+    def _sandbox_argv(
+        self,
+        project_path: Path,
+        argv: list[str],
+        unit_name: str | None = None,
+    ) -> list[str]:
         if not self.sandbox_required:
             return argv
         cache = cache_directory(project_path)
-        return build_sandbox_command(argv, project_path, cache)
+        return build_sandbox_command(argv, project_path, cache, unit_name=unit_name)
 
     def set_websocket(self, websocket) -> None:
         self.websocket = websocket
@@ -506,10 +518,11 @@ class ProcessManager:
             raise ValueError(f"Maksimal {MAX_ACTIVE_PROCESSES} proses dikelola berjalan bersamaan.")
         path = project_directory(self.root, project)
         process_id = secrets.token_hex(6)
+        systemd_unit = new_systemd_unit_name() if self.sandbox_required else None
         command_digest = hashlib.sha256((raw_command or command).encode("utf-8")).hexdigest()
         self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest, operator_email=operator_email)
         try:
-            launch_argv = self._sandbox_argv(path, argv)
+            launch_argv = self._sandbox_argv(path, argv, unit_name=systemd_unit)
         except Exception as exc:
             self._audit(
                 "execution_blocked",
@@ -533,10 +546,19 @@ class ProcessManager:
         try:
             self._audit("execution_started", request_id=request_id, process_id=process_id, project=project, kind=kind, pid=process.pid, operator_email=operator_email)
         except Exception:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            if systemd_unit is not None:
+                try:
+                    await stop_sandbox_unit(systemd_unit)
+                finally:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             await process.wait()
             raise
         record = ManagedProcess(
@@ -551,6 +573,7 @@ class ProcessManager:
             cwd=str(path),
             process=process,
             started_at=datetime.now(timezone.utc).isoformat(),
+            systemd_unit=systemd_unit,
             operator_email=operator_email,
         )
         self.processes[process_id] = record
@@ -664,9 +687,20 @@ class ProcessManager:
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         async def capture(*args: str) -> tuple[int, str]:
-            launch_argv = self._sandbox_argv(path, [git, *args])
+            unit_name = new_systemd_unit_name() if self.sandbox_required else None
+            launch_argv = self._sandbox_argv(path, [git, *args], unit_name=unit_name)
             proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
-            raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+            try:
+                raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+            except asyncio.TimeoutError:
+                if unit_name is not None:
+                    await stop_sandbox_unit(unit_name)
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+                raise
             return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
 
         code, top = await capture("rev-parse", "--show-toplevel")
@@ -767,7 +801,8 @@ class ProcessManager:
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         try:
-            launch_argv = self._sandbox_argv(path, [git, *args])
+            unit_name = new_systemd_unit_name() if self.sandbox_required else None
+            launch_argv = self._sandbox_argv(path, [git, *args], unit_name=unit_name)
             proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=90)
             output = raw.decode("utf-8", errors="replace")[-10000:]
@@ -775,6 +810,8 @@ class ProcessManager:
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)
         except asyncio.TimeoutError:
+            if unit_name is not None:
+                await stop_sandbox_unit(unit_name)
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -835,13 +872,18 @@ class ProcessManager:
             await self._approve_local(record.project, "stop process", f"Stop {record.kind}: {record.command}", request_id, operator_email)
         record.stop_requested = True
         record.status = "stopping"
+        if record.systemd_unit is not None:
+            await stop_sandbox_unit(record.systemd_unit)
+        else:
+            try:
+                os.killpg(record.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
         try:
-            os.killpg(record.process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            await asyncio.wait_for(record.process.wait(), timeout=5)
+            await asyncio.wait_for(record.process.wait(), timeout=8)
         except asyncio.TimeoutError:
+            if record.systemd_unit is not None:
+                await stop_sandbox_unit(record.systemd_unit)
             try:
                 os.killpg(record.process.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -959,14 +1001,19 @@ class ProcessManager:
         running = [p for p in self.processes.values() if p.status in {"running", "stopping"} and p.process.returncode is None]
         for record in running:
             record.stop_requested = True
-            try:
-                os.killpg(record.process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            if record.systemd_unit is not None:
+                await stop_sandbox_unit(record.systemd_unit)
+            else:
+                try:
+                    os.killpg(record.process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
         for record in running:
             try:
-                await asyncio.wait_for(record.process.wait(), timeout=3)
+                await asyncio.wait_for(record.process.wait(), timeout=8)
             except asyncio.TimeoutError:
+                if record.systemd_unit is not None:
+                    await stop_sandbox_unit(record.systemd_unit)
                 try:
                     os.killpg(record.process.pid, signal.SIGKILL)
                 except ProcessLookupError:

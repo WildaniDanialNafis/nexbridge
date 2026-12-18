@@ -47,13 +47,18 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             executor_instance_id="executor-production-test",
             public_key=private_key.public_key(),
         )
-        handler = ExecutorRequestHandler(
+        controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
-            broker_uid=os.getuid(),
             authority=authority,
         )
-        self.assertIsNotNone(handler.process_controller)
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid(),
+            authority=authority,
+            process_controller=controller,
+        )
+        self.assertIs(handler.process_controller, controller)
         self.assertIs(handler.process_controller.authority, authority)
 
     def test_executor_instance_handshake_requires_broker_peer_and_returns_fresh_id(self):

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from nexbridge_agent.agent import (
     build_script_command,
@@ -212,6 +212,44 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         if record.watcher:
             await asyncio.wait_for(record.watcher, timeout=5)
         self.assertEqual(record.status, "stopped")
+
+    async def test_host_approval_result_is_forwarded_to_remote_audit(self):
+        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+        manager.approval_gate.approve = AsyncMock(return_value=True)
+        await manager._approve_local(
+            "sample-app",
+            "Bash script",
+            "printf safe",
+            request_id="approval-remote-1",
+            operator_email="owner@example.com",
+        )
+        event = websocket.messages[-1]
+        self.assertEqual(event["type"], "audit_event")
+        self.assertEqual(event["event"], "local_approval_result")
+        self.assertTrue(event["approved"])
+        self.assertEqual(event["request_id"], "approval-remote-1")
+        self.assertEqual(event["operator_email"], "owner@example.com")
+        self.assertEqual(len(event["command_sha256"]), 64)
+
+    async def test_host_approval_denial_is_forwarded_to_remote_audit(self):
+        manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+        manager.approval_gate.approve = AsyncMock(return_value=False)
+        with self.assertRaisesRegex(ValueError, "Persetujuan lokal ditolak"):
+            await manager._approve_local(
+                "sample-app",
+                "Bash script",
+                "printf blocked",
+                request_id="approval-denied-1",
+                operator_email="owner@example.com",
+            )
+        event = websocket.messages[-1]
+        self.assertEqual(event["type"], "audit_event")
+        self.assertFalse(event["approved"])
+        self.assertEqual(event["request_id"], "approval-denied-1")
 
     async def test_command_console_requires_approval_for_package_scripts(self):
         with self.assertRaises(ValueError):

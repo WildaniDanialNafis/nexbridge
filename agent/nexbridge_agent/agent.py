@@ -441,6 +441,11 @@ class ProcessManager:
         self.execution_mode = execution_mode
         self.broker_socket_name = broker_socket_name
         self.broker_uid = broker_uid
+        if broker_projects is not None and any(
+            not isinstance(name, str) or not NAME_PATTERN.fullmatch(name) or name in {".", ".."}
+            for name in broker_projects
+        ):
+            raise ValueError("Broker project allowlist contains an invalid project name.")
         self.broker_projects = frozenset(broker_projects or ())
         self.remote_processes: dict[str, RemoteManagedProcess] = {}
         self.approval_gate = LocalApprovalGate()
@@ -724,6 +729,7 @@ class ProcessManager:
         require_local_approval: bool = True,
         operator_email: str | None = None,
     ) -> ManagedProcess:
+        self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         argv, display_command, mutating = parse_terminal_command(command)
         if mutating and not approved:
@@ -761,6 +767,7 @@ class ProcessManager:
         local TTY approval are required. stdin is closed, so interactive
         prompts/PTY apps are not supported in this release.
         """
+        self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         clean_script = normalize_pasted_shell_script(script)
         if not approved:

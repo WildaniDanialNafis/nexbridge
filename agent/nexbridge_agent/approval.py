@@ -9,16 +9,30 @@ from pathlib import Path
 class LocalApprovalGate:
     """Require a fresh, out-of-band confirmation at the Agent host's TTY."""
 
-    async def approve(self, *, project: str, operation: str, command: str) -> bool:
+    async def approve(
+        self,
+        *,
+        project: str,
+        operation: str,
+        command: str,
+        operator: str | None = None,
+    ) -> bool:
         return await asyncio.to_thread(
             self._approve_sync,
             project=project,
             operation=operation,
             command=command,
+            operator=operator,
         )
 
     @staticmethod
-    def _approve_sync(*, project: str, operation: str, command: str) -> bool:
+    def _approve_sync(
+        *,
+        project: str,
+        operation: str,
+        command: str,
+        operator: str | None = None,
+    ) -> bool:
         tty_path = Path("/dev/tty")
         try:
             with tty_path.open("r+", encoding="utf-8", buffering=1) as tty:
@@ -26,6 +40,7 @@ class LocalApprovalGate:
                 tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
                 tty.write(f"Proyek   : {project}\n")
                 tty.write(f"Operasi  : {operation}\n")
+                tty.write(f"Peminta  : {operator or 'identitas remote tidak terverifikasi'}\n")
                 tty.write("Perintah yang akan dijalankan (control characters escaped):\n")
                 for line in command.splitlines() or [""]:
                     safe_line = "".join(

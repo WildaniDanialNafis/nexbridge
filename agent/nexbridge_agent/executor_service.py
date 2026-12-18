@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
 from .executor_process_control import ExecutorProcessController
 from .unix_ipc import peer_credentials, receive_json, send_json
+from .service_runtime import reject_extended_acl
 
 _MAX_OUTPUT_BYTES = 48 * 1024
 _MAX_TIMEOUT_SECONDS = 120
@@ -291,6 +292,7 @@ class ExecutorUnixServer:
         else:
             parent = self.socket_path.parent
             parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            reject_extended_acl(parent, "Executor socket directory")
             parent_stat = parent.lstat()
             if not stat.S_ISDIR(parent_stat.st_mode) or parent.is_symlink():
                 raise RuntimeError("Direktori socket harus direktori reguler, bukan symlink.")

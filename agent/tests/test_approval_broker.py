@@ -1,0 +1,49 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock
+from nexbridge_agent.approval_broker import OwnerApprovalBroker
+from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
+
+class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.project = self.root / "sample-app"
+        self.project.mkdir()
+        (self.project / "package.json").write_text('{"scripts":{"build":"next build"}}')
+        self.now = 1000.0
+        self.signer = HMACGrantAuthority(b"s" * 32, "executor-boot-1", clock=lambda: self.now)
+        self.verifier = HMACGrantAuthority(b"s" * 32, "executor-boot-1", clock=lambda: self.now)
+        self.prompt = AsyncMock()
+        self.prompt.approve.return_value = True
+        self.broker = OwnerApprovalBroker(granted_root=self.root, prompt=self.prompt, authority=self.signer)
+
+    async def asyncTearDown(self):
+        self.temp.cleanup()
+
+    async def test_broker_displays_exact_argv_and_issues_internal_grant(self):
+        argv = ["/usr/bin/npm", "run", "build"]
+        grant = await self.broker.approve(request_id="broker-1", project_name="sample-app",
+            operation="package_script", argv=argv, operator_email="owner@example.com")
+        self.prompt.approve.assert_awaited_once_with(project="sample-app", operation="package_script",
+            command="/usr/bin/npm run build", operator="owner@example.com")
+        request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
+            granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project)
+        self.assertTrue(self.verifier.consume(grant, request))
+
+    async def test_denial_does_not_issue_a_grant(self):
+        self.prompt.approve.return_value = False
+        with self.assertRaisesRegex(PermissionError, "ditolak"):
+            await self.broker.approve(request_id="broker-2", project_name="sample-app",
+                operation="bash_script", argv=["/bin/bash", "-c", "id"])
+        self.assertEqual(self.signer._consumed, set())
+
+    async def test_broker_rejects_invalid_project_before_prompt(self):
+        with self.assertRaises(ValueError):
+            await self.broker.approve(request_id="broker-3", project_name="../outside",
+                operation="bash_script", argv=["/bin/bash", "-c", "id"])
+        self.prompt.approve.assert_not_awaited()
+
+if __name__ == "__main__":
+    unittest.main()

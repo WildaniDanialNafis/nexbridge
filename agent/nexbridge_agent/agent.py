@@ -1477,6 +1477,7 @@ async def run() -> None:
         agent_uid = required_uid("NEXBRIDGE_AGENT_UID")
         executor_uid = required_uid("NEXBRIDGE_EXECUTOR_UID")
         shared_gid = required_uid("NEXBRIDGE_SHARED_GID")
+        agent_gid = required_uid("NEXBRIDGE_AGENT_GID")
         validate_service_identity(
             role="agent",
             current_uid=os.geteuid(),
@@ -1485,6 +1486,7 @@ async def run() -> None:
             broker_uid=broker_uid,
             executor_uid=executor_uid,
             shared_gid=shared_gid,
+            agent_gid=agent_gid,
         )
         require_systemd_unit("nexbridge-agent.service")
         root = allowed_directory(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip())

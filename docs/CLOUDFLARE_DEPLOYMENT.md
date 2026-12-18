@@ -38,8 +38,9 @@ Add these Environment **variables**:
 |---|---|
 | `NEXBRIDGE_DASHBOARD_HOSTNAME` | Hostname attached to the dashboard Worker and protected by Access, without scheme or path |
 | `NEXBRIDGE_DASHBOARD_ACCESS_READY` | Set to the literal `true` only after the dashboard hostname and Access policy have been configured and independently tested |
+| `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY` | Set to the literal `true` only after every item in the security checklist below is implemented and verified |
 
-The dashboard workflow intentionally fails if the Access readiness variable or dashboard hostname is missing.
+The deployment workflow blocks both relay and dashboard deployment unless `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true`. The dashboard workflow additionally fails if the Access readiness variable or dashboard hostname is missing.
 
 ## 2. Deploy the relay
 
@@ -63,17 +64,31 @@ The simplest setup is to use the Worker's built-in `workers.dev` hostname. The e
 
 A custom domain can be used instead if you already have one, but it is not a prerequisite.
 
+## 4. Complete the remote-access security checklist
+
+The existing `docs/SECURITY.md` explicitly limits NexBridge to trusted LAN use until additional controls exist. Cloudflare Access is necessary but is **not sufficient** by itself. Do not set `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true` until all of these are complete:
+
+- [ ] Cloudflare Access protects the dashboard hostname, with MFA and an allow policy restricted to your own identity.
+- [ ] Dashboard traffic uses HTTPS and the Agent-to-relay connection uses WSS. No HTTP/WS fallback or public tunnel bypass is enabled.
+- [ ] The dashboard approval flow and Agent-side approval flag are verified; only an authenticated dashboard session can submit an approved command.
+- [ ] Rate limiting is configured for dashboard traffic and relay connection attempts. Review limits to avoid blocking the single Agent and dashboard sessions.
+- [ ] Persistent audit logging records command requests, explicit approvals, execution start/result, timestamps, and the authenticated operator. The current in-memory process output history is not a persistent audit log.
+- [ ] The Agent runs under a dedicated unprivileged Linux account or a container with filesystem and network restrictions. It must not have sudo/root access or access to unrelated personal files and credentials.
+- [ ] Preview/deployment URLs and alternate routes cannot bypass the Access-protected dashboard hostname.
+
+Several of these controls are not implemented by the current prototype and require separate hardening work. The GitHub deployment workflow deliberately requires an explicit security-readiness attestation before it will deploy either Worker.
+
 Cloudflare Access is a perimeter control; it does not replace the dashboard's own authorization model or isolate Bash execution. Use a dedicated unprivileged OS account and OS/container restrictions for the Agent before treating this as a high-assurance remote administration system.
 
-## 4. Deploy the dashboard
+## 5. Deploy the dashboard
 
 Run the workflow and select `dashboard` or `both`. Confirm the production deployment checkbox.
 
 The workflow requires the Access readiness variable and hostname, validates the WebSocket origin uses `wss://`, and supplies the dashboard build-time configuration from Environment secrets. The dashboard deployment is blocked until the hostname-based Access readiness gate passes.
 
-If the hostname or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again.
+If the hostname or Access configuration changes, set `NEXBRIDGE_DASHBOARD_ACCESS_READY` to anything other than `true` until the new configuration has been tested again. If any security control in the checklist changes or is disabled, also clear `NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY`.
 
-## 5. Smoke tests after deployment
+## 6. Smoke tests after deployment
 
 Perform these checks manually after the workflow reports a successful deployment:
 
@@ -88,7 +103,7 @@ Perform these checks manually after the workflow reports a successful deployment
 
 Do not use destructive Bash commands as a deployment smoke test.
 
-## 6. CI behavior
+## 7. CI behavior
 
 The repository uses Git's SHA-256 object format. The standard `actions/checkout` implementation initializes a SHA-1 object database and fails with `mismatched algorithms: client sha1; server sha256`. Both workflows therefore download the selected GitHub source tarball through the read-only GitHub API token instead of using `git checkout`. This does not change repository history or write to Git.
 

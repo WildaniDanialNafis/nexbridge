@@ -257,7 +257,7 @@ def load_executor_instance_id(
         instance_id = content.decode("ascii")
     except UnicodeDecodeError as exc:
         raise PermissionError("Executor instance identifier must be ASCII hexadecimal.") from exc
-    if not _INSTANCE_ID.fullmatch(instance_id) or len(instance_id) != 64:
+    if not re.fullmatch(r"[A-Fa-f0-9]{64}", instance_id):
         raise PermissionError("Executor instance identifier must be exactly 64 hexadecimal characters.")
     return instance_id
 

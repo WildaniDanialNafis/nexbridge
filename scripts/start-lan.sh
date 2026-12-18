@@ -27,7 +27,7 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-if [[ "\${EUID}" -eq 0 ]]; then fail "Jangan jalankan NexBridge sebagai root. Gunakan akun Ubuntu biasa."; fi
+if [[ "${EUID}" -eq 0 ]]; then fail "Jangan jalankan NexBridge sebagai root. Gunakan akun Ubuntu biasa."; fi
 
 for cmd in node npm python3 git curl ss ip openssl bash systemd-run; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Perintah '$cmd' belum terpasang."

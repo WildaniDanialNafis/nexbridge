@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .service_runtime import reject_extended_acl
+
 _ALLOWED_OPERATIONS = frozenset({
     "package_script",
     "command_console",
@@ -282,6 +284,7 @@ class HMACGrantAuthority:
         if not target.is_absolute() or target.is_symlink():
             raise ValueError("Replay database path must be absolute and must not be a symlink.")
         parent = target.parent
+        reject_extended_acl(parent, "Executor replay directory")
         parent_info = parent.lstat()
         if (
             not stat.S_ISDIR(parent_info.st_mode)
@@ -296,6 +299,7 @@ class HMACGrantAuthority:
             descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
         try:
             info = os.fstat(descriptor)
+            reject_extended_acl(target, "Executor replay database")
             if (
                 not stat.S_ISREG(info.st_mode)
                 or info.st_uid != os.geteuid()

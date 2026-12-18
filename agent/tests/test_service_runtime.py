@@ -200,6 +200,7 @@ class SystemdTemplateTests(unittest.TestCase):
         self.assertIn("ReadWritePaths=/var/lib/nexbridge-snapshots /var/lib/nexbridge-workspaces", executor)
         self.assertIn("PrivateNetwork=yes", executor)
         self.assertIn("RestrictAddressFamilies=AF_UNIX", executor)
+        self.assertIn("RestrictNamespaces=yes", executor)
         self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
         self.assertNotIn("SupplementaryGroups=nexbridge-shared", agent)
         self.assertNotIn("RuntimeDirectory=", executor)

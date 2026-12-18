@@ -1,5 +1,6 @@
 import asyncio
 import os
+import stat
 import tempfile
 import threading
 import time
@@ -9,7 +10,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
-from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution, request_executor_instance_id
+from nexbridge_agent.broker_service import (
+    OwnerBrokerServer,
+    request_execution,
+    request_executor_instance_id,
+    validate_executor_socket_metadata,
+)
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
 
@@ -23,6 +29,23 @@ class AutoApprovePrompt:
 
 
 class BrokerExecutorFlowTest(unittest.TestCase):
+    def test_executor_socket_metadata_requires_private_directory_and_shared_group_socket(self):
+        parent = SimpleNamespace(st_mode=stat.S_IFDIR | 0o750, st_uid=1103, st_gid=1200)
+        sock = SimpleNamespace(st_mode=stat.S_IFSOCK | 0o660, st_uid=1103, st_gid=1200, st_nlink=1)
+        validate_executor_socket_metadata(parent, sock, expected_uid=1103, expected_gid=1200)
+        invalid = (
+            (SimpleNamespace(**{**parent.__dict__, "st_mode": stat.S_IFDIR | 0o770}), sock),
+            (SimpleNamespace(**{**parent.__dict__, "st_uid": 1102}), sock),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_mode": stat.S_IFSOCK | 0o666})),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_gid": 1201})),
+            (parent, SimpleNamespace(**{**sock.__dict__, "st_nlink": 2})),
+        )
+        for bad_parent, bad_socket in invalid:
+            with self.subTest(parent=bad_parent, socket=bad_socket), self.assertRaises(PermissionError):
+                validate_executor_socket_metadata(
+                    bad_parent, bad_socket, expected_uid=1103, expected_gid=1200
+                )
+
     def test_executor_instance_handshake_checks_peer_uid_and_response_shape(self):
         instance_id = "a" * 64
         with patch("nexbridge_agent.broker_service.socket.socket") as socket_factory, patch(

@@ -22,10 +22,10 @@ GitHub authentication is not stored by NexBridge. Git inherits the local credent
 
 - Dashboard bearer token is delivered to browser JavaScript.
 - LAN dashboard uses HTTP and `ws://` without TLS.
-- No account login, MFA, server-side approval identity, rate limiting, persistent audit database or multi-user isolation.
+- No account login, MFA, server-side approval identity, rate limiting, tamper-resistant audit service or multi-user isolation. The Agent now writes a local owner-only JSONL audit trail under `~/.local/state/nexbridge/audit.jsonl` (configurable with `NEXBRIDGE_AUDIT_LOG`) for command requests, the dashboard approval flag, and managed execution outcomes. This log is not tamper-proof against the Ubuntu account running the Agent and does not establish a verified operator identity.
 - Process metadata/output history is stored in Agent memory and disappears when Agent restarts.
 
-Do not use router port forwarding, public tunnels, public Wi-Fi or internet exposure. Before remote access, add strong user authentication, TLS-only transport, server-side authorization/approval, rate limiting, persistent audit, and OS-level isolation (for example, a dedicated unprivileged user or container with filesystem and network controls).
+Do not use router port forwarding, public tunnels, public Wi-Fi or internet exposure. Before remote access, add strong user authentication, TLS-only transport, server-side authorization/approval, rate limiting, a remotely retained/tamper-resistant audit trail tied to a verified operator identity, and OS-level isolation (for example, a dedicated unprivileged user or container with filesystem and network controls). The local audit JSONL file is a useful forensic aid, not a substitute for those controls.
 
 
 ## LAN address selection

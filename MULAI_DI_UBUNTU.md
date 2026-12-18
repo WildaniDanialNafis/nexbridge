@@ -112,7 +112,7 @@ Tekan **Run Bash script** atau Ctrl+Enter/Cmd+Enter. NexBridge menampilkan isi s
 
 Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, serta heredoc. Markdown fences dan prompt terminal umum seperti `nafis@laptop:~/Downloads$` akan dibersihkan jika ditempel bersama code block.
 
-**Sandbox dan batasannya:** managed command dijalankan dengan `systemd-run --user --scope`, `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, serta akses tulis hanya ke proyek terpilih dan cache NexBridge. Saat Agent mulai, preflight mencoba menulis ke folder proyek dan cache (harus berhasil), lalu mencoba menulis ke lokasi lain di home (harus ditolak). Pastikan kernel/user systemd manager mendukung user namespace. Jika sandbox tidak dapat diaktifkan atau preflight tidak membuktikan pembatasan filesystem, Agent tidak akan tersambung dan eksekusi gagal tertutup. Network tetap tersedia agar Git/package manager/dev server berfungsi; proses masih dapat membaca file yang bisa dibaca akun Ubuntu. Ini belum setara dengan dedicated unprivileged Agent account atau container/VM terisolasi.
+**Sandbox development mode dan batasannya:** managed command dijalankan dengan `systemd-run --user --scope`, `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, serta akses tulis hanya ke proyek terpilih dan cache NexBridge. Saat Agent mulai, preflight mencoba menulis ke folder proyek dan cache (harus berhasil), lalu mencoba menulis ke lokasi lain di home (harus ditolak). Pastikan kernel/user systemd manager mendukung user namespace. Jika sandbox tidak dapat diaktifkan atau preflight tidak membuktikan pembatasan filesystem, Agent tidak akan tersambung dan eksekusi gagal tertutup. Network tetap tersedia agar Git/package manager/dev server berfungsi; proses masih dapat membaca file yang bisa dibaca akun Ubuntu. Ini belum setara dengan dedicated unprivileged Agent account atau container/VM terisolasi.
 
 Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jangan jalankan script yang tidak kamu pahami.
 
@@ -135,9 +135,9 @@ NEXBRIDGE_ACCESS_CLIENT_SECRET=your-service-token-client-secret
 
 Keep the existing `NEXBRIDGE_AGENT_TOKEN` and `NEXBRIDGE_WS_URL=wss://...` values. Never commit or paste the Service Token into chat.
 5. In the same browser you use for the dashboard, open the relay hostname once and complete its Access login. Then open the dashboard hostname and complete its Access login. The browser's relay-host cookie is used for its WebSocket connection.
-6. The relay validates the Access email against the configured allowlist and stamps that identity onto each command. The Ubuntu Agent records the email and shows it in the local approval prompt. You must still inspect the command and type its one-time approval challenge on the laptop.
+6. The relay validates the Access email against the configured allowlist and stamps that identity onto each command. The Ubuntu Agent records the email and shows it in the local approval prompt. You must still inspect the command and type its one-time approval challenge in the owner Broker's controlling terminal.
 
-**Important:** do not enable public deployment yet. Dedicated Agent isolation, dashboard HTTP rate limiting, remote tamper-resistant audit, and independent end-to-end security verification remain outstanding. The GitHub production workflow intentionally blocks deployment until the full checklist is satisfied.
+**Important:** do not enable public deployment yet. Agent/Executor service entrypoints and systemd isolation templates now exist, but no host identities, ACLs, mounts, keys, or units have been provisioned or tested. Immutable project snapshots, project grant/revoke workflow, secure Git credential/remote binding, tamper-evident audit, adversarial multi-UID Ubuntu tests, and independent end-to-end review remain outstanding. Dashboard/relay rate limiting and remote audit retention exist, but rate limits are approximate and audit is not cryptographically immutable. The GitHub production workflow intentionally blocks deployment until the full checklist is satisfied.
 
 ## 8. Troubleshooting
 
@@ -150,4 +150,4 @@ Keep the existing `NEXBRIDGE_AGENT_TOKEN` and `NEXBRIDGE_WS_URL=wss://...` value
 
 ## 9. Batas keamanan
 
-Rilis ini hanya untuk LAN pribadi tepercaya. Jangan gunakan port forwarding atau public tunnel. Persetujuan lokal dan systemd sandbox mengurangi risiko, tetapi belum menyediakan verified remote identity, dedicated Agent UID, pembatasan jaringan, atau audit jarak jauh yang tahan manipulasi. Akses internet publik tetap diblokir sampai kontrol tersebut dilengkapi dan diverifikasi.
+Mode development tetap hanya untuk LAN pribadi tepercaya. Jangan gunakan port forwarding atau public tunnel. Cloudflare Access identity, rate limiting, dan remote audit retention telah diimplementasikan, tetapi memerlukan konfigurasi dan verifikasi host; Agent/Executor UID dan systemd templates belum dipasang, immutable snapshot dan network egress restrictions belum ada, serta audit belum cryptographically tamper-evident. Production tetap NO-GO sampai seluruh acceptance test dan independent review selesai.

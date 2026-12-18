@@ -333,6 +333,10 @@ class HMACGrantAuthority:
             ) as database:
                 database.execute("BEGIN IMMEDIATE")
                 database.execute("DELETE FROM consumed_grants WHERE expires_at <= ?", (now,))
+                (count,) = database.execute("SELECT COUNT(*) FROM consumed_grants").fetchone()
+                if count >= self._MAX_REPLAY_ENTRIES:
+                    database.execute("ROLLBACK")
+                    return False
                 database.execute(
                     "INSERT INTO consumed_grants (nonce, expires_at) VALUES (?, ?)",
                     (nonce, expires_at),

@@ -26,11 +26,50 @@ def _abstract_address(name: str) -> str:
     return "\0" + name[1:]
 
 
-def request_executor_instance_id(socket_name: str, *, executor_uid: int) -> str:
+def _executor_socket_name(name: str) -> str:
+    if isinstance(name, str) and _SOCKET_NAME.fullmatch(name):
+        return name
+    path = Path(name) if isinstance(name, str) else Path()
+    if path != Path("/run/nexbridge/executor.sock"):
+        raise ValueError("Executor socket must use /run/nexbridge/executor.sock.")
+    if path.parent.is_symlink() or not path.parent.is_absolute():
+        raise PermissionError("Executor runtime socket directory must not be a symlink.")
+    return str(path)
+
+
+def request_executor_instance_id(
+    socket_name: str,
+    *,
+    executor_uid: int,
+    executor_gid: int | None = None,
+) -> str:
     """Authenticate the Executor peer and retrieve its fresh per-start instance ID."""
-    address = _abstract_address(socket_name)
     if type(executor_uid) is not int or executor_uid <= 0:
         raise ValueError("Executor UID is invalid.")
+    if socket_name.startswith("@"):
+        address = _abstract_address(socket_name)
+    else:
+        if type(executor_gid) is not int or executor_gid <= 0:
+            raise ValueError("Executor shared GID is required for filesystem socket authentication.")
+        path = Path(_executor_socket_name(socket_name))
+        try:
+            parent_info = path.parent.lstat()
+            socket_info = path.lstat()
+        except OSError as exc:
+            raise PermissionError("Executor runtime socket is unavailable.") from exc
+        if (
+            not stat.S_ISDIR(parent_info.st_mode)
+            or parent_info.st_uid != executor_uid
+            or parent_info.st_gid != executor_gid
+            or stat.S_IMODE(parent_info.st_mode) != 0o750
+            or not stat.S_ISSOCK(socket_info.st_mode)
+            or socket_info.st_uid != executor_uid
+            or socket_info.st_gid != executor_gid
+            or stat.S_IMODE(socket_info.st_mode) != 0o660
+            or socket_info.st_nlink != 1
+        ):
+            raise PermissionError("Executor runtime socket owner, group, type, or mode is unsafe.")
+        address = str(path)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(5.0)
         connection.connect(address)
@@ -48,11 +87,6 @@ def request_executor_instance_id(socket_name: str, *, executor_uid: int) -> str:
     ):
         raise PermissionError("Executor returned an invalid instance identity handshake.")
     return response["executor_instance_id"]
-
-
-def _executor_socket_name(name: str) -> str:
-    _abstract_address(name)
-    return name
 
 
 class OwnerBrokerServer:

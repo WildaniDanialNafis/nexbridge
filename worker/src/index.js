@@ -158,6 +158,10 @@ export class DeviceRoom {
 
 const worker = {
   async fetch(request, env, ctx) {
+    const accessRequired = env.REQUIRE_ACCESS_IDENTITY === "true";
+    if (accessRequired && !ctx?.access) {
+      return new Response("Cloudflare Access authentication required", { status: 403 });
+    }
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{1,64})$/);
     if (!match) {
@@ -181,12 +185,8 @@ const worker = {
       return new Response("Invalid role", { status: 400 });
     }
 
-    const accessRequired = env.REQUIRE_ACCESS_IDENTITY === "true";
     let accessEmail = null;
     if (accessRequired) {
-      if (!ctx?.access) {
-        return new Response("Cloudflare Access authentication required", { status: 403 });
-      }
       let identity;
       try {
         identity = await ctx.access.getIdentity();

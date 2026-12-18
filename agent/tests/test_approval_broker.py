@@ -26,8 +26,15 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         argv = ["/usr/bin/npm", "run", "build"]
         grant = await self.broker.approve(request_id="broker-1", project_name="sample-app",
             operation="package_script", argv=argv, operator_email="owner@example.com")
-        self.prompt.approve.assert_awaited_once_with(project="sample-app", operation="package_script",
-            command="/usr/bin/npm run build", operator="owner@example.com (metadata remote; tidak diverifikasi broker)")
+        self.prompt.approve.assert_awaited_once()
+        prompt_args = self.prompt.approve.await_args.kwargs
+        self.assertEqual(prompt_args["project"], "sample-app")
+        self.assertEqual(prompt_args["operation"], "package_script")
+        self.assertIn("/usr/bin/npm run build", prompt_args["command"])
+        self.assertIn("package.json script (build):\\nnext build", prompt_args["command"])
+        self.assertIn("package.json SHA-256: ", prompt_args["command"])
+        self.assertIn("approval fingerprint: ", prompt_args["command"])
+        self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
             granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project)
         self.assertTrue(self.verifier.consume(grant, request))

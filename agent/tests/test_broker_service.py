@@ -102,7 +102,9 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             (project / "package.json").write_text("{}")
 
             suffix = str(os.getpid())
-            executor_name = f"@nexbridge-executor-flow-{suffix}"
+            executor_runtime = Path(temp) / "executor-runtime"
+            executor_runtime.mkdir(mode=0o700)
+            executor_name = str(executor_runtime / "executor.sock")
             broker_name = f"@nexbridge-owner-broker-flow-{suffix}"
             authority = HMACGrantAuthority(b"q" * 32, f"executor-flow-{suffix}")
             executor_handler = ExecutorRequestHandler(

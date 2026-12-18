@@ -1,0 +1,46 @@
+[Unit]
+Description=NexBridge relay-facing Agent (dedicated unprivileged UID)
+Documentation=https://github.com/WildaniDanialNafis/nexbridge
+After=network-online.target nexbridge-executor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexbridge-agent
+Group=nexbridge-agent
+WorkingDirectory=/opt/nexbridge/agent
+EnvironmentFile=/etc/nexbridge/agent.env
+Environment=NEXBRIDGE_EXECUTION_MODE=production
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -m nexbridge_agent.agent
+Restart=on-failure
+RestartSec=5
+UMask=0077
+StateDirectory=nexbridge-agent
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadOnlyPaths=/opt/nexbridge /var/lib/nexbridge/projects
+ReadWritePaths=/var/lib/nexbridge-agent
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -22,7 +22,8 @@ This milestone adds:
 - Broker accepts Agent connections only from the configured Agent UID.
 - Executor accepts RPC only from the configured Broker UID.
 - Broker and Executor use the same explicit executor-instance ID and HMAC key.
-- Project roots must be real, non-symlink directories. Each granted project must be an immediate child with a regular non-symlink package.json. Agent and Broker must have read-only access; Executor must have read/write access.
+- Project roots must be real, non-symlink directories. Each granted project must be an immediate child with a regular non-symlink package.json. Agent and Broker require project traversal plus package-manifest read access; Executor requires read/write access.
+- The current Executor unit grants its one service UID write access to the entire configured project root. This is not per-project isolation: an approved script in one project can access other granted projects. Mutually untrusted projects must not share this Executor identity until a per-project worker/sandbox boundary exists.
 - The Executor Unix socket is filesystem-backed, group-accessible only to the shared Broker/Executor group, and checked by the existing server's ownership/mode validation.
 - The Agent-to-Broker socket remains an abstract Unix socket with peer UID authentication.
 

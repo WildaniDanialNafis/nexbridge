@@ -36,3 +36,10 @@ The new `broker_service.py` and `executor_service.py` provide the first end-to-e
 Remaining work before enabling isolated mode: add safe CLI/service entry points and systemd lifecycle units; provision separate non-login Agent and executor UIDs with narrow project grants and broker-only grant-key access; connect all Agent execution and process-lifecycle paths to the broker (including long-running process start/log/read/stop/restart); add a reversible setup/revoke workflow; and run real multi-UID Ubuntu integration tests. The current end-to-end test uses one UID for all roles and proves protocol wiring only, not OS isolation. Do not enable this service or remove the existing local mode yet.
 
 Next: add service entry points and lifecycle management, then migrate Agent execution and process supervision to the broker protocol without a direct-subprocess fallback in isolated mode.
+
+
+## Executor process lifecycle core
+
+`executor_processes.py` adds an executor-local process table for the next integration stage. It starts argv-only processes with closed stdin, bounded active/history counts, a bounded sequence-numbered output ring buffer, a hard runtime ceiling, process-group termination, and project-bound opaque process IDs. Output is drained independently so a noisy child cannot block its process supervisor. Read and stop operations require the exact project that owns the process ID.
+
+This module is currently a tested core, not yet connected to `ExecutorRequestHandler`, the broker IPC protocol, or `ProcessManager`. The existing Agent still launches managed processes directly. Do not enable isolated execution or interpret these unit tests as proof of a brokered process lifecycle. Next integration work must make start/stop owner-approved, make read/status broker-proxied and non-mutating, keep grants broker-to-executor only, and route every Agent execution path through that boundary with no direct-subprocess fallback in isolated mode.

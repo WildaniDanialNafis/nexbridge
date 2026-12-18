@@ -75,12 +75,12 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             os.chmod(path, 0o640)
             os.chown(path, 0, os.getgid())
             self.assertEqual(
-                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=0),
+                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=os.getuid()),
                 b"k" * 32,
             )
             os.chmod(path, 0o660)
             with self.assertRaises(PermissionError):
-                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=0)
+                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=os.getuid())
             os.chmod(path, 0o640)
             symlink = Path(temporary) / "alias.key"
             symlink.symlink_to(path)

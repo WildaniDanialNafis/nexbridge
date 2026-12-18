@@ -90,7 +90,7 @@ class ApprovalRequest:
     ) -> "ApprovalRequest":
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID tidak valid.")
-        if operation not in _ALLOWED_OPERATIONS:
+        if not isinstance(operation, str) or operation not in _ALLOWED_OPERATIONS:
             raise ValueError("Operasi tidak termasuk allowlist persetujuan.")
         project = canonical_project_path(project_path, granted_root)
         cwd = Path(working_directory).resolve(strict=True)

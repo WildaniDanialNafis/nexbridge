@@ -3,13 +3,16 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 
-def validate_execution_target(websocket_url: str, execution_mode: str) -> None:
-    """Fail closed until remote commands use the isolated broker/executor path.
+def validate_execution_target(
+    websocket_url: str,
+    execution_mode: str,
+    *,
+    broker_configured: bool = False,
+) -> None:
+    """Permit remote production relay access only when Broker routing is configured.
 
-    The current ProcessManager still launches subprocesses under the Agent UID.
-    This guard intentionally makes that implementation usable only against a
-    loopback development relay. There is no environment-variable bypass for
-    remote production execution.
+    Production commands must use the Broker/Executor path. Direct Agent
+    subprocess helpers remain blocked by ProcessManager._assert_direct_execution_allowed.
     """
     if execution_mode not in {"development", "production"}:
         raise ValueError("NEXBRIDGE_EXECUTION_MODE must be 'development' or 'production'.")
@@ -19,12 +22,14 @@ def validate_execution_target(websocket_url: str, execution_mode: str) -> None:
         raise ValueError("NEXBRIDGE_WS_URL must be a valid ws:// or wss:// URL.")
 
     if execution_mode == "production":
-        raise RuntimeError(
-            "Production execution is blocked: Agent ProcessManager is not yet "
-            "integrated with the isolated Broker/Executor and dedicated OS identities. "
-            "Use the loopback-only development mode until host isolation acceptance "
-            "tests pass. Do not expose this Agent to a remote relay."
-        )
+        if not broker_configured:
+            raise RuntimeError(
+                "Production relay access requires an explicit Broker socket, Broker UID, "
+                "and project allowlist. Direct Agent subprocess execution is disabled."
+            )
+        if parsed.scheme != "wss" or parsed.username is not None or parsed.password is not None:
+            raise RuntimeError("Production relay access requires a credential-free wss:// URL.")
+        return
 
     if (
         parsed.scheme != "ws"

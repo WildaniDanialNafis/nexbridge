@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
+from .approval_protocol import ApprovalRequest, Ed25519GrantAuthority, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
 from .executor_process_control import ExecutorProcessController
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -45,7 +45,7 @@ class ExecutorRequestHandler:
         *,
         granted_root: Path,
         broker_uid: int,
-        authority: HMACGrantAuthority,
+        authority: HMACGrantAuthority | Ed25519GrantAuthority,
         process_controller: ExecutorProcessController | None = None,
         timeout_seconds: int = _MAX_TIMEOUT_SECONDS,
     ) -> None:

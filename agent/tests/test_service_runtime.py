@@ -114,6 +114,31 @@ class RuntimeConfigFileTests(unittest.TestCase):
                 load_runtime_config(Path("/etc/nexbridge/runtime.env"))
 
 
+class SystemdTemplateTests(unittest.TestCase):
+    def test_agent_and_executor_units_use_distinct_hardened_identities(self):
+        root = Path(__file__).resolve().parents[2]
+        agent = (root / "packaging/systemd/nexbridge-agent.service").read_text(encoding="utf-8")
+        executor = (root / "packaging/systemd/nexbridge-executor.service").read_text(encoding="utf-8")
+        self.assertIn("User=nexbridge-agent", agent)
+        self.assertIn("User=nexbridge-executor", executor)
+        for content in (agent, executor):
+            self.assertIn("NoNewPrivileges=yes", content)
+            self.assertIn("ProtectSystem=strict", content)
+            self.assertIn("ProtectHome=yes", content)
+            self.assertIn("CapabilityBoundingSet=", content)
+        self.assertIn("ReadOnlyPaths=/var/lib/nexbridge/projects", agent)
+        self.assertIn("ReadWritePaths=/var/lib/nexbridge/projects", executor)
+        self.assertIn("SupplementaryGroups=nexbridge-shared", executor)
+        self.assertFalse((root / "packaging/systemd/nexbridge-broker.service").exists())
+
+    def test_interactive_broker_launcher_requires_a_terminal_and_dedicated_uid(self):
+        root = Path(__file__).resolve().parents[2]
+        script = (root / "scripts/run-broker-console.sh").read_text(encoding="utf-8")
+        self.assertIn("! -t 0", script)
+        self.assertIn("sudo -u nexbridge-broker", script)
+        self.assertIn("broker_main", script)
+
+
 class RuntimeBoundaryTests(unittest.TestCase):
     def test_service_identity_requires_expected_non_root_uid_and_shared_group(self):
         validate_service_identity(

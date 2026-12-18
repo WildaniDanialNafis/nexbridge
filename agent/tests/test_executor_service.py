@@ -118,7 +118,7 @@ class ExecutorUnixServerTest(unittest.TestCase):
             server = ExecutorUnixServer(socket_path=name, handler=handler)
             listener = server.bind()
             try:
-                self.assertTrue(listener.getsockname().startswith("\\0nexbridge-"))
+                self.assertTrue(listener.getsockname().startswith("\0nexbridge-"))
             finally:
                 listener.close()
         finally:

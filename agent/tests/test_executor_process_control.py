@@ -5,6 +5,7 @@ from pathlib import Path
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
 from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
+from nexbridge_agent.project_snapshot import ProjectSnapshotStore
 
 
 class ExecutorProcessControllerTest(unittest.TestCase):
@@ -28,12 +29,17 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
         self.authority = HMACGrantAuthority(b"c" * 32, "process-control-test-instance")
+        self.store = ProjectSnapshotStore(
+            snapshot_root=self.root / "snapshots",
+            workspace_root=self.root / "workspaces",
+        )
         self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
             process_table=self.table,
+            snapshot_store=self.store,
         )
 
     def tearDown(self):

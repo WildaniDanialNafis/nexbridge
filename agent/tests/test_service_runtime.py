@@ -85,7 +85,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             symlink = Path(temporary) / "alias.key"
             symlink.symlink_to(path)
             with self.assertRaises(PermissionError):
-                load_grant_key(symlink, expected_gid=os.getgid(), expected_owner_uid=0)
+                load_grant_key(symlink, expected_gid=os.getgid(), expected_owner_uid=os.getuid())
 
     def test_executor_sandbox_hides_authority_state_and_limits_writes(self):
         with tempfile.TemporaryDirectory() as temporary:

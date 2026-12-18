@@ -181,6 +181,7 @@ class ExecutorProcessController:
             Path("/usr"),
             Path("/lib"),
             Path("/lib64"),
+            Path("/etc"),
             Path("/etc/ssl/certs"),
             Path(sys.prefix),
             Path(sys.base_prefix),

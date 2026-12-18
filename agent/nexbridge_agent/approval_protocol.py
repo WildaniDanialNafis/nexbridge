@@ -52,7 +52,7 @@ def command_digest(argv: list[str], working_directory: Path) -> str:
         not isinstance(part, str)
         or not part
         or len(part) > _MAX_ARG_LENGTH
-        or "\\x00" in part
+        or "\x00" in part
         for part in argv
     ):
         raise ValueError("Argumen eksekusi tidak valid.")

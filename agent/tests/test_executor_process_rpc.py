@@ -39,6 +39,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
+            authority=self.authority,
             process_table=self.table,
         )
         self.handler = ExecutorRequestHandler(

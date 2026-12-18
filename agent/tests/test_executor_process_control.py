@@ -108,6 +108,8 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.assertIn("source-denied", lines)
         self.assertIn("snapshot-write-denied", lines)
         self.assertIn("workspace-write-ok", lines)
+        self.assertIn("process-group-escape-denied", lines)
+        self.assertNotIn("process-group-escape-allowed", lines)
         snapshot_manifest = self.snapshot_store / result["snapshot_sha256"] / "package.json"
         self.assertEqual(
             snapshot_manifest.read_text(encoding="utf-8"),

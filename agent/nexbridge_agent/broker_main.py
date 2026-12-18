@@ -30,6 +30,7 @@ def run(env_file: Path) -> None:
         broker_uid=config.broker_uid,
         executor_uid=config.executor_uid,
         shared_gid=config.shared_gid,
+        agent_gid=config.agent_gid,
     )
     require_controlling_tty()
     project_root = validate_project_access(

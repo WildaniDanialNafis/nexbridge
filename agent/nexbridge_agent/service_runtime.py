@@ -176,13 +176,10 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
     if not _BROKER_SOCKET.fullmatch(broker_socket):
         raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
     instance_file = Path(values["NEXBRIDGE_EXECUTOR_INSTANCE_FILE"])
-    if (
-        not instance_file.is_absolute()
-        or not str(instance_file).startswith("/run/nexbridge/")
-        or ".." in instance_file.parts
-        or instance_file == Path("/run/nexbridge")
-    ):
-        raise ValueError("Executor instance file must be a file below /run/nexbridge.")
+    if instance_file != Path("/run/nexbridge/executor.instance"):
+        raise ValueError("Executor instance file must be exactly /run/nexbridge/executor.instance.")
+    if executor_socket == instance_file:
+        raise ValueError("Executor socket and instance file must be different paths.")
 
     raw_projects = values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")
     if not raw_projects or any(not item for item in raw_projects):

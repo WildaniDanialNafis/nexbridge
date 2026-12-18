@@ -36,6 +36,7 @@ def launch(
     workspace: Path,
     runtime_paths: list[Path],
     runtime_files: list[Path],
+    runtime_executables: list[Path],
     argv: list[str],
     require_workspace_owner: bool = True,
 ) -> LandlockResult:
@@ -48,12 +49,14 @@ def launch(
         for path in runtime_paths
     ]
     canonical_runtime_files = [_absolute_file(str(path)) for path in runtime_files]
+    canonical_runtime_executables = [_absolute_file(str(path)) for path in runtime_executables]
     os.chdir(workspace_path)
     result = apply_landlock(
         snapshot_path=snapshot_path,
         workspace_path=workspace_path,
         runtime_paths=canonical_runtime,
         runtime_files=canonical_runtime_files,
+        runtime_executables=canonical_runtime_executables,
         require_workspace_owner=require_workspace_owner,
     )
     apply_process_group_seccomp()
@@ -67,6 +70,7 @@ def main() -> None:
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--runtime", action="append", default=[])
     parser.add_argument("--runtime-file", action="append", default=[])
+    parser.add_argument("--runtime-executable", action="append", default=[])
     parser.add_argument("--workspace-owner-any", action="store_true")
     parser.add_argument("argv", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -81,6 +85,7 @@ def main() -> None:
             workspace=Path(args.workspace),
             runtime_paths=[Path(item) for item in args.runtime],
             runtime_files=[Path(item) for item in args.runtime_file],
+            runtime_executables=[Path(item) for item in args.runtime_executable],
             argv=command,
             require_workspace_owner=not args.workspace_owner_any,
         )

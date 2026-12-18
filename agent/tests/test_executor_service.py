@@ -1,5 +1,6 @@
 import os
 import socket
+import stat
 import tempfile
 import unittest
 from pathlib import Path

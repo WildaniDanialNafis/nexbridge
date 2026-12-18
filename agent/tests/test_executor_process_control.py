@@ -27,12 +27,18 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         )
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
+        self.snapshot_store = self.root / "snapshots"
+        self.workspace_store = self.root / "workspaces"
+        self.snapshot_store.mkdir(mode=0o700)
+        self.workspace_store.mkdir(mode=0o700)
         self.authority = HMACGrantAuthority(b"c" * 32, "process-control-test-instance")
         self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
+            snapshot_store=self.snapshot_store,
+            workspace_store=self.workspace_store,
             process_table=self.table,
         )
 

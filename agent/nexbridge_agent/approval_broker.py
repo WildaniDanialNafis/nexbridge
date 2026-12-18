@@ -143,7 +143,11 @@ class OwnerApprovalBroker:
     ) -> SignedApprovalGrant:
         if operation in {"git_fetch", "git_pull", "git_push"}:
             raise PermissionError(
-                "Remote Git is disabled in the isolated Executor until destination-bound egress and credentials are implemented."
+                "Remote Git is disabled until destination-bound egress and credentials are implemented."
+            )
+        if operation in {"git_stage", "git_commit", "git_checkout"}:
+            raise PermissionError(
+                "Git mutations are disabled because each execution uses an ephemeral workspace with no automatic source writeback."
             )
         if (
             not isinstance(project_name, str)

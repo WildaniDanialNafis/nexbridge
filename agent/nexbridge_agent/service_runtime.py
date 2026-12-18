@@ -109,6 +109,8 @@ def validate_agent_project_root(root_path: Path, projects: set[str] | frozenset[
         manifest = project / "package.json"
         if not os.access(project, os.X_OK, effective_ids=True):
             raise PermissionError(f"Agent cannot traverse granted project {name!r}.")
+        if os.access(project, os.R_OK, effective_ids=True):
+            raise PermissionError(f"Agent project {name!r} must not be listable; use the metadata-only mirror.")
         if os.access(project, os.W_OK, effective_ids=True):
             raise PermissionError(f"Agent project {name!r} must be read-only.")
         if not os.access(manifest, os.R_OK, effective_ids=True):

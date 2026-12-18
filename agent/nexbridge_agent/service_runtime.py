@@ -9,7 +9,7 @@ import sys
 import stat
 from pathlib import Path
 
-_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
+_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _UID = re.compile(r"^(?:0|[1-9][0-9]{0,9})$")
 _SAFE_SYSTEMD_PATH = re.compile(r"^/[A-Za-z0-9_./-]+$")
 

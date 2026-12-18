@@ -94,7 +94,9 @@ class ExecutorProcessTable:
             or not Path(argv[0]).is_absolute()
             or argv[1:3] != ["-m", "nexbridge_agent.sandbox_launcher"]
             or argv[3] != "--snapshot"
-            or Path(argv[4]).resolve(strict=True) != Path(argv[4]).resolve()
+            or Path(argv[4]).name != snapshot_sha256
+            or Path(argv[4]).is_symlink()
+            or not Path(argv[4]).is_dir()
             or argv[5] != "--workspace"
             or Path(argv[6]).resolve(strict=True) != workspace
             or argv[7] != "--"

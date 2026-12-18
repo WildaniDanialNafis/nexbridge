@@ -340,6 +340,19 @@ test("local dashboard token mode strips untrusted identity headers", async () =>
   assert.equal(routed[0].headers.has("x-nexbridge-access-email"), false);
 });
 
+test("Access-required relay protects the status route as well as WebSockets", async () => {
+  const { env } = relayEnvironment();
+  env.REQUIRE_ACCESS_IDENTITY = "true";
+  const denied = await worker.fetch(new Request("https://relay.example/"));
+  const allowed = await worker.fetch(
+    new Request("https://relay.example/"),
+    env,
+    { access: { async getIdentity() { return { email: "owner@example.com" }; } } },
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(allowed.status, 200);
+});
+
 test("relay status endpoint remains available without WebSocket authentication", async () => {
   const { env, routed } = relayEnvironment();
   const response = await worker.fetch(new Request("https://relay.example/"), env);

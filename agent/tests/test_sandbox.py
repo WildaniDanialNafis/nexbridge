@@ -103,6 +103,20 @@ class SandboxCommandTest(unittest.TestCase):
         import asyncio
         asyncio.run(run())
 
+    def test_startup_preflight_explains_systemd_capability_failure(self):
+        async def run():
+            with patch("nexbridge_agent.sandbox.cache_directory", return_value=self.cache), patch(
+                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["systemd-run", "--", "python3"]
+            ), patch(
+                "nexbridge_agent.sandbox.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=FakeProcess(returncode=218)),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "EXIT_CAPABILITIES") as raised:
+                    await verify_sandbox(self.project)
+                self.assertIn("journalctl --user -b -u nexbridge-", str(raised.exception))
+        import asyncio
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

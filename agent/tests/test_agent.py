@@ -238,7 +238,8 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         with patch("nexbridge_agent.agent.stop_sandbox_unit", new=AsyncMock()) as stop_unit:
             await self.manager.stop(record.process_id, require_local_approval=False)
         stop_unit.assert_awaited_once_with(record.systemd_unit)
-        self.assertEqual(record.status, "stopped")
+        self.assertTrue(record.stop_requested)
+        self.assertEqual(record.status, "stopping")
 
     async def test_host_approval_result_is_forwarded_to_remote_audit(self):
         manager = ProcessManager(self.root, require_local_approval=True, sandbox_required=False)

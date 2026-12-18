@@ -48,7 +48,7 @@ Run **Actions → Deploy NexBridge to Cloudflare → Run workflow** and select `
 
 The workflow deploys `worker/wrangler.toml` and writes `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets. The Durable Object migration is applied by `wrangler deploy`.
 
-The relay endpoint should use `wss://`. The Worker validates role-specific tokens before upgrading the WebSocket. Do not log or publish either token.
+The relay endpoint should use `wss://`. The Agent sends its role-specific token in an `Authorization: Bearer` header; it is not placed in the WebSocket URL. The dashboard token remains in the browser WebSocket URL because the browser WebSocket API does not allow arbitrary request headers; treat it as browser-visible and rely on the Access-protected dashboard hostname. The Worker validates role-specific credentials before upgrading the WebSocket. Never log request query strings or publish either token.
 
 ## 3. Protect the dashboard (custom domain not required)
 
@@ -99,7 +99,7 @@ Perform these checks manually after the workflow reports a successful deployment
 5. Confirm the dashboard reports the Agent online.
 6. Run only a harmless read-only action such as listing projects or checking Git status.
 7. Confirm a non-allowed Access identity cannot reach the dashboard.
-8. Confirm no secrets appear in browser URLs, logs, workflow output, or repository files beyond the dashboard's intentionally browser-visible bearer token.
+8. Confirm the Agent token never appears in a URL, and neither token appears in application logs, workflow output, or repository files. The dashboard token is currently present in its browser WebSocket handshake URL due to browser API limitations; keep that hostname Access-protected and ensure request URLs are not logged.
 
 Do not use destructive Bash commands as a deployment smoke test.
 

@@ -57,8 +57,10 @@ def allowed_directory(configured_root: str | None = None) -> Path:
         candidate = Path.home() / "Downloads"
     else:
         candidate = Path(configured_root)
-        if not candidate.is_absolute() or candidate.is_symlink():
+        if not candidate.is_absolute():
             raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must be an absolute real directory, not a symlink.")
+        if any(component.is_symlink() for component in reversed(candidate.parents)) or candidate.is_symlink():
+            raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must not contain symlinked path components.")
     path = candidate.resolve(strict=True)
     if not path.is_dir():
         raise RuntimeError(f"Allowed path is not a directory: {path}")

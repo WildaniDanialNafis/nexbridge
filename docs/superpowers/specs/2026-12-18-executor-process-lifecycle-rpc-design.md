@@ -41,6 +41,7 @@ The Executor accepts a strict envelope containing the RPC payload and an optiona
 6. Unknown actions, extra/missing keys, wrong types, invalid cursors, malformed process IDs, replayed requests/grants, wrong peer UIDs, and Broker/Executor failures fail closed.
 7. The process table keeps its existing active/history/output/runtime bounds and process-group cleanup.
 8. The existing direct-execution guard remains enabled by default. This RPC layer is not an Agent migration and must not enable a production execution fallback.
+9. The legacy one-shot endpoint rejects `package_script`, `stop_process`, and `restart_process`; these operations cannot bypass the process lifecycle RPC.
 
 ## Explicit non-goals for this milestone
 

@@ -101,6 +101,8 @@ class ApprovalRequestTest(unittest.TestCase):
             ("git_push", ["/usr/bin/python3", "-c", "print('not git')"]),
             ("git_fetch", ["/usr/bin/git", "push"]),
             ("git_checkout", ["/usr/bin/git", "switch", "../outside"]),
+            ("git_push", ["/usr/bin/git", "push", "origin", "--force"]),
+            ("git_pull", ["/usr/bin/git", "pull", "--ff-only", "origin", "--rebase"]),
             ("git_commit", ["/usr/bin/git", "commit", "-m", "bad\\nmessage"]),
         )
         for operation, argv in invalid_commands:

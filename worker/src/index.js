@@ -185,6 +185,7 @@ export class DeviceRoom {
         } catch {
           this.sockets.delete(peer);
           this.socketIdentities.delete(peer);
+          this.socketIps.delete(peer);
         }
       }
     });

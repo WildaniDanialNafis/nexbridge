@@ -11,7 +11,7 @@ Status: broker decision core, signed-grant primitives, and Linux IPC primitives 
 3. Displays the exact argument vector through the injected owner-session approval prompt.
 4. Issues a short-lived signed grant only after explicit approval.
 
-The current prompt adapter can use the existing TTY approval gate, but the broker itself is not started by the Agent and is not yet a systemd service.
+The current prompt adapter can use the existing TTY approval gate. Remote operator email is displayed only as unverified metadata and is not an authorization input. The broker itself is not started by the Agent and is not yet a systemd service.
 
 ## Signed grant
 

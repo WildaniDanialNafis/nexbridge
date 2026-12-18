@@ -250,7 +250,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def test_production_service_requires_its_exact_systemd_cgroup(self):
         with tempfile.TemporaryDirectory() as temporary:
             cgroup = Path(temporary) / "cgroup"
-            cgroup.write_text("0::/system.slice/nexbridge-agent.service\\n", encoding="utf-8")
+            cgroup.write_text("0::/system.slice/nexbridge-agent.service\n", encoding="utf-8")
             require_systemd_unit("nexbridge-agent.service", cgroup_file=cgroup)
             with self.assertRaises(PermissionError):
                 require_systemd_unit("nexbridge-executor.service", cgroup_file=cgroup)

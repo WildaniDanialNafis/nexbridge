@@ -4,6 +4,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_DIR="$ROOT/agent"
 cd "$AGENT_DIR"
 
+bash -n "$ROOT/scripts/start-lan.sh"
+
 # Unit tests cover local logic and do not need the websockets runtime package.
 # Prefer the Agent venv when it already exists; otherwise use system Python so
 # QA can run offline without downloading a dependency just for unit tests.

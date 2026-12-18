@@ -21,6 +21,7 @@ _MAX_REVIEWED_ABI = 11
 _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _PATH = getattr(os, "O_PATH", 0)
+_DIRECTORY_FLAG = getattr(os, "O_DIRECTORY", 0)
 
 _FS_EXECUTE = 1 << 0
 _FS_WRITE_FILE = 1 << 1
@@ -129,6 +130,32 @@ def _handled_filesystem_rights(abi_version: int) -> int:
     return rights
 
 
+def _open_directory_chain(path: Path) -> int:
+    if not hasattr(os, "O_PATH") or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise LandlockUnavailable("Landlock path rules require O_PATH, O_NOFOLLOW, and O_DIRECTORY support.")
+    candidate = Path(path)
+    if not candidate.is_absolute() or ".." in candidate.parts or candidate == Path("/"):
+        raise ValueError("Landlock paths must be absolute non-root paths without traversal components.")
+    descriptor = os.open("/", _PATH | _DIRECTORY_FLAG | _CLOEXEC)
+    try:
+        for component in candidate.parts[1:]:
+            if component in {"", ".", ".."}:
+                raise ValueError("Landlock path contains an invalid component.")
+            child = os.open(
+                component,
+                _PATH | _DIRECTORY_FLAG | _NOFOLLOW | _CLOEXEC,
+                dir_fd=descriptor,
+            )
+            os.close(descriptor)
+            descriptor = child
+        if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise PermissionError("Landlock path must resolve to a real directory.")
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
 def _canonical_path(path: Path, *, allow_symlinks: bool, require_directory: bool) -> tuple[Path, int]:
     candidate = Path(path)
     if not candidate.is_absolute() or ".." in candidate.parts or candidate == Path("/"):
@@ -136,13 +163,14 @@ def _canonical_path(path: Path, *, allow_symlinks: bool, require_directory: bool
     resolved = candidate.resolve(strict=True)
     if not allow_symlinks and resolved != candidate:
         raise PermissionError("Snapshot and workspace paths must not contain symlink components.")
-    descriptor = os.open(resolved, _PATH | _CLOEXEC | _NOFOLLOW)
+    try:
+        descriptor = _open_directory_chain(resolved)
+    except NotADirectoryError as exc:
+        raise PermissionError("Runtime allowlist entries must be directories.") from exc
     try:
         info = os.fstat(descriptor)
         if require_directory and not stat.S_ISDIR(info.st_mode):
-            raise PermissionError("Snapshot and workspace Landlock paths must be real directories.")
-        if not require_directory and not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
-            raise PermissionError("Runtime allowlist entries must be regular files or directories.")
+            raise PermissionError("Snapshot, workspace, and runtime paths must be real directories.")
         return resolved, descriptor
     except Exception:
         os.close(descriptor)
@@ -203,8 +231,8 @@ def apply_landlock(
     are read/execute-only. All other handled filesystem access is denied.
     Network access is not restricted by this filesystem-only policy.
     """
-    if not hasattr(os, "O_PATH") or not hasattr(os, "O_NOFOLLOW"):
-        raise LandlockUnavailable("Landlock path rules require O_PATH and O_NOFOLLOW support.")
+    if not hasattr(os, "O_PATH") or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise LandlockUnavailable("Landlock path rules require O_PATH, O_NOFOLLOW, and O_DIRECTORY support.")
     _require_single_threaded_process()
     abi_version = query_landlock_abi()
     handled_rights = _handled_filesystem_rights(abi_version)

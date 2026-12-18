@@ -19,7 +19,7 @@ from .approval import LocalApprovalGate
 from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 from .runtime_guard import validate_execution_target
-from .broker_service import request_process_rpc
+from .broker_service import request_execution, request_process_rpc
 
 try:
     from websockets.asyncio.client import connect
@@ -365,6 +365,7 @@ class RemoteManagedProcess:
     cwd: str
     pid: int | None
     started_at: str
+    raw_command: str | None = None
     status: str = "running"
     exit_code: int | None = None
     output: deque[str] = field(default_factory=lambda: deque(maxlen=100))
@@ -479,6 +480,70 @@ class ProcessManager:
             error = result.get("error", "Broker process RPC failed") if isinstance(result, dict) else "Invalid Broker response"
             raise RuntimeError(f"Isolated Broker/Executor rejected {action}: {error}")
         return result
+
+
+    async def _request_remote_execution(
+        self, *, project: str, operation: str, argv: list[str],
+        request_id: str | None = None, operator_email: str | None = None,
+    ) -> dict:
+        if (not isinstance(self.broker_socket_name, str) or not self.broker_socket_name
+            or type(self.broker_uid) is not int or self.broker_uid < 0):
+            raise RuntimeError("Production mode requires an explicitly configured isolated Broker/Executor socket and Broker UID.")
+        effective_request_id = request_id or secrets.token_urlsafe(18)
+        result = await request_execution(
+            socket_name=self.broker_socket_name, broker_uid=self.broker_uid,
+            request_id=effective_request_id, project=project, operation=operation,
+            argv=argv, operator_email=operator_email,
+        )
+        if not isinstance(result, dict) or type(result.get("exit_code")) is not int:
+            error = result.get("error", "Broker one-shot execution failed") if isinstance(result, dict) else "Invalid Broker response"
+            raise RuntimeError(f"Isolated Broker/Executor rejected {operation}: {error}")
+        return result
+
+    async def _run_remote_one_shot(
+        self, *, project: str, operation: str, argv: list[str], command: str,
+        kind: str, script: str, package_manager: str, raw_command: str,
+        request_id: str | None, operator_email: str | None,
+    ) -> RemoteManagedProcess:
+        effective_request_id = request_id or secrets.token_urlsafe(18)
+        path = project_directory(self.root, project)
+        self._audit("isolated_execution_requested", request_id=effective_request_id,
+            project=project, operation=operation, kind=kind, operator_email=operator_email)
+        result = await self._request_remote_execution(
+            project=project, operation=operation, argv=argv,
+            request_id=effective_request_id, operator_email=operator_email,
+        )
+        process_id = "oneshot_" + secrets.token_urlsafe(18)
+        record = RemoteManagedProcess(
+            process_id=process_id, project=project, script=script,
+            package_manager=package_manager, command=command, kind=kind,
+            argv=argv, cwd=str(path), pid=None,
+            started_at=datetime.now(timezone.utc).isoformat(),
+            raw_command=raw_command, status="running", operator_email=operator_email,
+        )
+        self.remote_processes[process_id] = record
+        self._trim_remote_history()
+        await self.send({"type": "process_started", "request_id": effective_request_id, **record.public()})
+        output = result.get("output", "")
+        if isinstance(output, str):
+            for line in output.splitlines():
+                clean_line = line[:MAX_LOG_LINE]
+                record.output.append(clean_line)
+                await self.send({
+                    "type": "process_log", "process_id": process_id,
+                    "timestamp": datetime.now(timezone.utc).isoformat(), "line": clean_line,
+                })
+        exit_code = result["exit_code"]
+        record.exit_code = exit_code
+        record.status = "completed" if result.get("ok") is True and result.get("timed_out") is not True else "failed"
+        self._audit("isolated_execution_finished", request_id=effective_request_id,
+            process_id=process_id, project=project, operation=operation,
+            status=record.status, exit_code=exit_code, operator_email=operator_email)
+        await self.send({
+            "type": "process_exit", "process_id": process_id,
+            "exit_code": exit_code, "status": record.status,
+        })
+        return record
 
     def _trim_remote_history(self) -> None:
         if len(self.remote_processes) <= MAX_PROCESS_HISTORY:

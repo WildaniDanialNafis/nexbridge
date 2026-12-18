@@ -46,6 +46,18 @@ The Broker and Executor must use the same random 32–128-byte key and the same 
 
 The Agent receives only the Broker socket name and Broker UID. It never receives the Executor socket path, key path, instance identifier, or signed grants.
 
+## Real project permissions
+
+Outside the Agent mount namespace, the actual project root is owner-controlled and traversable by the Executor account through nexbridge-project-read. A recommended directory layout is:
+
+- /srv/nexbridge/projects: owner login as owner, group nexbridge-project-read, mode 0750.
+- Each explicitly granted project: owner login as owner, group nexbridge-project-write, setgid directory mode 2770.
+- Executor account: member of nexbridge-project-read and nexbridge-project-write so both its service process and user manager can access granted projects.
+- Owner Broker: uses the owner's normal owner permissions.
+- Agent: is not a member of either real-project group. Its mount namespace sees only the metadata mirror described below.
+
+Use a private umask (0007) for owner-created project files so the project-write group receives the intended access. Existing projects need a reviewed, per-project permission grant before use. Do not recursively chown or chmod a user's home or Downloads directory. The Executor's explicit project allowlist and per-command systemd scope still limit which one project is writable by a given command.
+
 ## Agent metadata mirror
 
 The Agent unit contains:

@@ -7,7 +7,7 @@ import signal
 import socket
 import stat
 import subprocess
-import tempfile
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -198,61 +198,90 @@ class ExecutorRequestHandler:
         if not self.authority.consume(SignedApprovalGrant(token), request):
             raise PermissionError("Grant tidak valid, kedaluwarsa, atau sudah digunakan.")
 
+        if request.operation in {"git_fetch", "git_pull", "git_push"}:
+            raise PermissionError("Remote Git is disabled in the isolated Executor until destination-bound egress and credentials are implemented.")
         project = Path(request.project_path)
         argv = request_payload["argv"]
-        environment = {
-            "PATH": os.defpath,
-            "HOME": str(project),
-            "LANG": "C.UTF-8",
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_COUNT": "4",
-            "GIT_CONFIG_KEY_0": "core.hooksPath",
-            "GIT_CONFIG_VALUE_0": "/dev/null",
-            "GIT_CONFIG_KEY_1": "core.fsmonitor",
-            "GIT_CONFIG_VALUE_1": "false",
-            "GIT_CONFIG_KEY_2": "credential.helper",
-            "GIT_CONFIG_VALUE_2": "",
-            "GIT_CONFIG_KEY_3": "diff.external",
-            "GIT_CONFIG_VALUE_3": "",
-            "PYTHONNOUSERSITE": "1",
-        }
-        with self._lock, tempfile.TemporaryFile() as output_file:
-            process = subprocess.Popen(
-                argv,
-                cwd=project,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=output_file,
-                stderr=subprocess.STDOUT,
-                close_fds=True,
-                start_new_session=True,
+        prepared = self.snapshot_store.prepare(
+            project=project,
+            expected_sha256=request.project_snapshot_sha256 or "",
+        )
+        try:
+            application_root = Path(__file__).resolve().parents[1]
+            environment = launcher_environment(
+                prepared.workspace_path,
+                application_root=application_root,
             )
-            try:
-                exit_code = process.wait(timeout=self.timeout_seconds)
+            launch = launcher_argv(
+                snapshot_path=prepared.snapshot_path,
+                workspace_path=prepared.workspace_path,
+                argv=argv,
+                python=sys.executable,
+                application_root=application_root,
+            )
+            captured = bytearray()
+            with self._lock:
+                process = subprocess.Popen(
+                    launch,
+                    cwd=prepared.workspace_path,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    start_new_session=True,
+                    bufsize=0,
+                )
+                if process.stdout is None:
+                    raise RuntimeError("Sandbox launcher output pipe was not created.")
+
+                def drain_output() -> None:
+                    while True:
+                        chunk = process.stdout.read(4096)
+                        if not chunk:
+                            return
+                        captured.extend(chunk)
+                        if len(captured) > _MAX_OUTPUT_BYTES:
+                            del captured[:-_MAX_OUTPUT_BYTES]
+
+                reader = threading.Thread(
+                    target=drain_output,
+                    name=f"nexbridge-one-shot-{request.request_id[:12]}",
+                    daemon=True,
+                )
+                reader.start()
                 timed_out = False
-            except subprocess.TimeoutExpired:
-                timed_out = True
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                exit_code = process.wait()
-            output_file.seek(0, os.SEEK_END)
-            output_size = output_file.tell()
-            output_file.seek(max(0, output_size - _MAX_OUTPUT_BYTES))
-            output = output_file.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
-            encoded_output = output.encode("utf-8")
-            if len(encoded_output) > _MAX_OUTPUT_BYTES:
-                output = encoded_output[-_MAX_OUTPUT_BYTES:].decode("utf-8", errors="ignore")
-        return {
-            "ok": not timed_out and exit_code == 0,
-            "exit_code": exit_code,
-            "timed_out": timed_out,
-            "output": output,
-            "request_id": request.request_id,
-            "project": project.name,
-        }
+                    exit_code = process.wait(timeout=self.timeout_seconds)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    exit_code = process.wait()
+                reader.join(timeout=5)
+                if reader.is_alive():
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    reader.join(timeout=5)
+                process.stdout.close()
+
+            output = bytes(captured).decode("utf-8", errors="replace")
+            return {
+                "ok": not timed_out and exit_code == 0,
+                "exit_code": exit_code,
+                "timed_out": timed_out,
+                "output": output,
+                "request_id": request.request_id,
+                "project": project.name,
+                "project_snapshot_sha256": prepared.snapshot_sha256,
+                "workspace_id": prepared.workspace_id,
+            }
+        finally:
+            self.snapshot_store.cleanup_workspace(prepared.workspace_id)
 
     def shutdown(self) -> None:
         if self.process_controller is not None:

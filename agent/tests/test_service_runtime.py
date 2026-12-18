@@ -118,18 +118,18 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             target.mkdir()
             mountinfo = root / "mountinfo"
             mountinfo.write_text(
-                f"42 1 0:1 {source} {target} ro,relatime shared:1 - ext4 /dev/test ro\\n",
+                f"42 1 0:1 {source} {target} ro,relatime shared:1 - ext4 /dev/test ro\n",
                 encoding="utf-8",
             )
             validate_agent_metadata_mount(target, source, mountinfo_path=mountinfo)
             mountinfo.write_text(
-                f"42 1 0:1 {source} {target} rw,relatime shared:1 - ext4 /dev/test rw\\n",
+                f"42 1 0:1 {source} {target} rw,relatime shared:1 - ext4 /dev/test rw\n",
                 encoding="utf-8",
             )
             with self.assertRaises(PermissionError):
                 validate_agent_metadata_mount(target, source, mountinfo_path=mountinfo)
             mountinfo.write_text(
-                f"42 1 0:1 {root / 'other'} {target} ro,relatime shared:1 - ext4 /dev/test ro\\n",
+                f"42 1 0:1 {root / 'other'} {target} ro,relatime shared:1 - ext4 /dev/test ro\n",
                 encoding="utf-8",
             )
             with self.assertRaises(PermissionError):

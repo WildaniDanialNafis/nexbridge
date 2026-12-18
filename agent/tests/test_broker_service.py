@@ -12,7 +12,11 @@ from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUni
 
 
 class AutoApprovePrompt:
+    def __init__(self):
+        self.calls = 0
+
     async def approve(self, *, project, operation, command, operator=None):
+        self.calls += 1
         return True
 
 
@@ -42,6 +46,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             executor_thread = threading.Thread(target=executor_server.serve_forever, daemon=True)
             executor_thread.start()
 
+            prompt = AutoApprovePrompt()
             broker_server = OwnerBrokerServer(
                 socket_name=broker_name,
                 agent_uid=os.getuid(),
@@ -49,7 +54,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 executor_uid=os.getuid(),
                 granted_root=root,
                 granted_projects={"sample"},
-                prompt=AutoApprovePrompt(),
+                prompt=prompt,
                 authority=authority,
             )
             broker_server.bind()
@@ -69,6 +74,17 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 self.assertIn("broker-to-executor-ok", result["output"])
                 self.assertEqual(result["request_id"], "broker-flow-1")
                 self.assertNotIn("grant", result)
+                replay = asyncio.run(request_execution(
+                    socket_name=broker_name,
+                    broker_uid=os.getuid(),
+                    request_id="broker-flow-1",
+                    project="sample",
+                    operation="command_console",
+                    argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
+                ))
+                self.assertFalse(replay["ok"])
+                self.assertEqual(replay["error"], "PermissionError")
+                self.assertEqual(prompt.calls, 1)
             finally:
                 broker_server.stop()
                 executor_server.stop()

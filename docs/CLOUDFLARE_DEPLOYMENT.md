@@ -62,7 +62,7 @@ The simplest setup is to use the Worker's built-in `workers.dev` hostname. The e
 
 1. In Cloudflare Zero Trust, create a **Self-hosted / hostname-based Access application** for the exact dashboard hostname. Cloudflare supports hostname-based Access for `workers.dev` URLs.
 2. Add an Allow policy restricted to your own identity (for example, your exact email address). Never use a public/Everyone allow policy.
-3. Keep the application scoped to the dashboard hostname only. Do not apply Access to the relay hostname: the Agent and dashboard connect to the relay using role-specific bearer tokens, and Worker-level Access policies do not support WebSocket upgrades.
+3. Keep this application scoped to the dashboard hostname. The relay has its own hostname-based Access application and policies as described in the previous section; do not use Worker-level Access policies for either WebSocket endpoint.
 4. Verify in a private browser session that an unauthenticated visitor is redirected to Access and cannot load the dashboard.
 5. Sign in as the allowed identity and verify the dashboard loads only after Access authentication.
 6. Confirm the dashboard's `workers.dev` hostname is covered by the Access application.

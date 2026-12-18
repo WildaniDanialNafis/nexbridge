@@ -7,6 +7,7 @@ on:
       - ci/cloudflare-testing-deployment
       - security/agent-sandbox-local-approval
       - security/cloudflare-access-identity
+      - security/dashboard-command-rate-limit
   push:
     branches:
       - main

@@ -79,8 +79,8 @@ class ExecutorRequestHandler:
             self.snapshot_store = process_controller.snapshot_store
         else:
             self.snapshot_store = snapshot_store or ProjectSnapshotStore(
-                snapshot_root=resolved_root.parent / "snapshots",
-                workspace_root=resolved_root.parent / "workspaces",
+                snapshot_root=resolved_root.parent / f".nexbridge-snapshots-{resolved_root.name}",
+                workspace_root=resolved_root.parent / f".nexbridge-workspaces-{resolved_root.name}",
             )
         self._lock = threading.Lock()
 

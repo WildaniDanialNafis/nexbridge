@@ -255,6 +255,9 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
             broker_uid=os.getuid(), broker_projects={"sample-app"},
         )
+        extra_project = self.root / "not-granted"
+        extra_project.mkdir()
+        (extra_project / "package.json").write_text('{"scripts":{"dev":"blocked"}}')
         websocket = RecordingWebSocket()
 
         async def broker_rpc(**kwargs):
@@ -272,6 +275,8 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         manager.set_websocket(websocket)
         with patch("nexbridge_agent.agent.request_process_rpc", side_effect=broker_rpc) as request:
             await manager.handle(json.dumps({"type": "list_processes", "request_id": "isolated-list-1"}))
+            record = manager.remote_processes["executor-process-identifier-5678"]
+            await asyncio.wait_for(record.poller, timeout=2)
             self.assertTrue(any(item["type"] == "processes_list" for item in websocket.messages))
             self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read"])
         await manager.shutdown()

@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import stat
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,7 @@ from .approval_protocol import (
     command_digest,
 )
 from .executor_processes import ExecutorProcessTable
+from .project_snapshot import copy_project_snapshot
 
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
@@ -33,6 +37,8 @@ class ExecutorProcessController:
         granted_root: Path,
         granted_projects: set[str],
         authority: HMACGrantAuthority | Ed25519GrantAuthority,
+        snapshot_store: Path,
+        workspace_store: Path,
         process_table: ExecutorProcessTable | None = None,
     ) -> None:
         root_input = Path(granted_root)
@@ -54,7 +60,32 @@ class ExecutorProcessController:
             raise ValueError("Executor process controller requires a supported grant authority.")
         self.granted_projects = frozenset(granted_projects)
         self.authority = authority
+        self.snapshot_store = self._private_store(snapshot_store, "snapshot")
+        self.workspace_store = self._private_store(workspace_store, "workspace")
+        if self.snapshot_store == self.workspace_store:
+            raise ValueError("Snapshot and workspace stores must be separate directories.")
+        if (
+            self.snapshot_store in self.workspace_store.parents
+            or self.workspace_store in self.snapshot_store.parents
+        ):
+            raise ValueError("Snapshot and workspace stores must not overlap.")
         self.process_table = process_table or ExecutorProcessTable()
+
+    @staticmethod
+    def _private_store(path: Path, label: str) -> Path:
+        candidate = Path(path)
+        if not candidate.is_absolute() or ".." in candidate.parts or candidate.is_symlink():
+            raise ValueError(f"Executor {label} store must be an absolute non-symlink path.")
+        resolved = candidate.resolve(strict=True)
+        info = resolved.stat()
+        if (
+            resolved != candidate
+            or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise PermissionError(f"Executor {label} store must be a real directory owned by the Executor UID with mode 0700.")
+        return resolved
 
     def _project(self, project_path: str) -> Path:
         if not isinstance(project_path, str) or not project_path:
@@ -128,23 +159,98 @@ class ExecutorProcessController:
             argv=argv,
         )
         self._validate_package_script(project, argv)
-        if command_digest(argv, project, operation="package_script") != request.command_sha256:
-            raise PermissionError("package.json changed before executor process launch.")
-        environment = {
-            "PATH": os.defpath,
-            "HOME": str(project),
-            "LANG": "C.UTF-8",
-            "GIT_TERMINAL_PROMPT": "0",
-            "PYTHONNOUSERSITE": "1",
+        snapshot = copy_project_snapshot(project, self.snapshot_store)
+        if snapshot.path is None:
+            raise RuntimeError("Executor snapshot publisher returned no content-addressed path.")
+        manifest_path = snapshot.path / "package.json"
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise PermissionError("Published snapshot package.json is not a regular file.")
+        manifest_bytes = manifest_path.read_bytes()
+        if command_digest(
+            argv,
+            project,
+            operation="package_script",
+            _package_manifest_bytes=manifest_bytes,
+        ) != request.command_sha256:
+            raise PermissionError("Published snapshot package.json does not match the owner-approved manifest.")
+        self._validate_package_script(snapshot.path, argv)
+
+        workspace = self.workspace_store / f"workspace-{os.urandom(16).hex()}"
+        if workspace.exists() or workspace.is_symlink():
+            raise FileExistsError("Executor workspace identifier collision.")
+        try:
+            shutil.copytree(snapshot.path, workspace, copy_function=shutil.copyfile)
+            temporary = workspace / ".nexbridge-tmp"
+            cache = workspace / ".nexbridge-cache"
+            temporary.mkdir(mode=0o700)
+            cache.mkdir(mode=0o700)
+
+            package_manager_path = Path(argv[0]).resolve(strict=True)
+            if not package_manager_path.is_file() or not os.access(package_manager_path, os.X_OK):
+                raise PermissionError("Configured package manager executable is not a regular executable file.")
+            runtime_candidates = {
+                Path("/usr"),
+                Path("/lib"),
+                Path("/lib64"),
+                Path("/etc/ssl/certs"),
+                Path(sys.prefix),
+                Path(sys.base_prefix),
+                Path(sys.executable).resolve(strict=True).parent,
+                package_manager_path.parent,
+            }
+            runtime_paths = sorted(
+                {
+                    path.resolve(strict=True)
+                    for path in runtime_candidates
+                    if path.exists()
+                },
+                key=lambda item: (len(item.parts), str(item)),
+            )
+            launcher_argv = [
+                sys.executable,
+                "-m",
+                "nexbridge_agent.landlock_launcher",
+                "--snapshot",
+                str(snapshot.path),
+                "--workspace",
+                str(workspace),
+            ]
+            for runtime_path in runtime_paths:
+                launcher_argv.extend(["--runtime", str(runtime_path)])
+            launcher_argv.extend(["--", *argv])
+            environment = {
+                "PATH": os.defpath,
+                "HOME": str(workspace),
+                "TMPDIR": str(temporary),
+                "TMP": str(temporary),
+                "TEMP": str(temporary),
+                "XDG_CACHE_HOME": str(cache),
+                "npm_config_cache": str(cache / "npm"),
+                "LANG": "C.UTF-8",
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "PYTHONNOUSERSITE": "1",
+            }
+            result = self.process_table.start(
+                project=project,
+                argv=argv,
+                environment=environment,
+                script=argv[2],
+                package_manager=Path(argv[0]).name,
+                working_directory=workspace,
+                launcher_argv=launcher_argv,
+                launcher_cwd=Path(__file__).resolve().parent.parent,
+                cleanup_path=workspace,
+            )
+        except Exception:
+            if workspace.exists() and not workspace.is_symlink():
+                shutil.rmtree(workspace)
+            raise
+        return {
+            **result,
+            "project_path": str(project),
+            "snapshot_sha256": snapshot.sha256,
         }
-        result = self.process_table.start(
-            project=project,
-            argv=argv,
-            environment=environment,
-            script=argv[2],
-            package_manager=Path(argv[0]).name,
-        )
-        return {**result, "project_path": str(project)}
 
     def read(
         self,

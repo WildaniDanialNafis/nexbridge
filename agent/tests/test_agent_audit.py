@@ -15,7 +15,7 @@ class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
             project.mkdir(parents=True)
             (project / "package.json").write_text('{"name":"sample-app","scripts":{}}', encoding="utf-8")
             audit_path = Path(temp) / "state" / "audit.jsonl"
-            manager = ProcessManager(root, audit_log=AuditLog(audit_path))
+            manager = ProcessManager(root, audit_log=AuditLog(audit_path), require_local_approval=False, sandbox_required=False)
             try:
                 await manager.handle(json.dumps({
                     "type": "run_shell_script",

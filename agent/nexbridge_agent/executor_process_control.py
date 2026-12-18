@@ -226,6 +226,8 @@ class ExecutorProcessController:
                 "TEMP": str(temporary),
                 "XDG_CACHE_HOME": str(cache),
                 "npm_config_cache": str(cache / "npm"),
+                "NEXBRIDGE_SNAPSHOT_PATH": str(snapshot.path),
+                "NEXBRIDGE_SNAPSHOT_SHA256": snapshot.sha256,
                 "LANG": "C.UTF-8",
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_CONFIG_NOSYSTEM": "1",

@@ -187,13 +187,13 @@ const worker = {
       if (!ctx?.access) {
         return new Response("Cloudflare Access authentication required", { status: 403 });
       }
+      let identity;
+      try {
+        identity = await ctx.access.getIdentity();
+      } catch {
+        return new Response("Cloudflare Access identity unavailable", { status: 403 });
+      }
       if (role === "dashboard") {
-        let identity;
-        try {
-          identity = await ctx.access.getIdentity();
-        } catch {
-          return new Response("Cloudflare Access identity unavailable", { status: 403 });
-        }
         const email = typeof identity?.email === "string" ? identity.email.trim().toLowerCase() : "";
         const allowedEmails = new Set(
           String(env.ACCESS_ALLOWED_EMAILS || "")
@@ -201,10 +201,19 @@ const worker = {
             .map((value) => value.trim().toLowerCase())
             .filter(Boolean),
         );
-        if (!email || !allowedEmails.has(email)) {
+        if (identity?.service_token_status === true || !email || !allowedEmails.has(email)) {
           return new Response("Dashboard identity is not authorized", { status: 403 });
         }
         accessEmail = email;
+      } else {
+        const serviceTokenId = identity?.service_token_id || identity?.common_name || "";
+        if (
+          identity?.service_token_status !== true
+          || !env.ACCESS_AGENT_SERVICE_TOKEN_ID
+          || serviceTokenId !== env.ACCESS_AGENT_SERVICE_TOKEN_ID
+        ) {
+          return new Response("Agent Cloudflare Access Service Token is not authorized", { status: 403 });
+        }
       }
     }
 

@@ -43,9 +43,27 @@ jobs:
             exit 1
           fi
 
+  remote-access-security-gate:
+    name: Verify remote access security prerequisites
+    needs: confirm
+    if: inputs.target == 'relay' || inputs.target == 'dashboard' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Require completed remote access security hardening
+        env:
+          SECURITY_READY: ${{ vars.NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY }}
+        run: |
+          if [ "$SECURITY_READY" != "true" ]; then
+            echo "::error::Production deployment is blocked. Complete the remote access security checklist in docs/CLOUDFLARE_DEPLOYMENT.md, then set NEXBRIDGE_REMOTE_ACCESS_SECURITY_READY=true in the production Environment."
+            exit 1
+          fi
+
   deploy-relay:
     name: Deploy WebSocket relay
-    needs: confirm
+    needs:
+      - confirm
+      - remote-access-security-gate
     if: inputs.target == 'relay' || inputs.target == 'both'
     runs-on: ubuntu-latest
     environment: production
@@ -81,7 +99,9 @@ jobs:
 
   dashboard-access-gate:
     name: Verify dashboard access protection is ready
-    needs: confirm
+    needs:
+      - confirm
+      - remote-access-security-gate
     if: inputs.target == 'dashboard' || inputs.target == 'both'
     runs-on: ubuntu-latest
     environment: production

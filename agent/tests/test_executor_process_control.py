@@ -20,10 +20,10 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.bin.mkdir()
         self.npm = self.bin / "npm"
         self.npm.write_text(
-            "#!/usr/bin/python3\\n"
-            "import sys, time\\n"
-            "print('controlled package script', flush=True)\\n"
-            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
+            "#!/usr/bin/python3\n"
+            "import sys, time\n"
+            "print('controlled package script', flush=True)\n"
+            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\n"
         )
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]

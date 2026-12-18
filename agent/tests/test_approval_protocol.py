@@ -76,7 +76,7 @@ class ApprovalRequestTest(unittest.TestCase):
             self.make_request(working_directory=self.root)
 
     def test_rejects_shell_nul_and_oversized_argv(self):
-        for argv in ([], ["echo", "bad\\x00arg"], ["x" * 16001], ["echo"] * 257):
+        for argv in ([], ["echo", "bad\x00arg"], ["x" * 16001], ["echo"] * 257):
             with self.subTest(argv_length=len(argv)), self.assertRaises(ValueError):
                 command_digest(argv, self.project)
 

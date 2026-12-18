@@ -106,6 +106,35 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             self.assertTrue(any(str(sandbox.cache_for(project)) in item for item in command))
             self.assertTrue(any(str(hidden) in item for item in command))
 
+    def test_executor_sandbox_hides_other_granted_projects_and_caches(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project_root = root / "projects"
+            project_root.mkdir()
+            alpha = project_root / "alpha"
+            beta = project_root / "beta"
+            alpha.mkdir()
+            beta.mkdir()
+            (alpha / "package.json").write_text("{}")
+            (beta / "package.json").write_text("{}")
+            cache_root = root / "cache-root"
+            cache_root.mkdir(mode=0o700)
+            hidden = root / "private"
+            hidden.mkdir(mode=0o700)
+            sandbox = ExecutorCommandSandbox(
+                cache_root=cache_root,
+                inaccessible_paths=[hidden],
+                systemd_run="/usr/bin/systemd-run",
+                granted_root=project_root,
+                granted_projects={"alpha", "beta"},
+            )
+            command = sandbox(["/usr/bin/node", "--version"], alpha, {})
+            inaccessible = next(item for item in command if item.startswith("--property=InaccessiblePaths="))
+            self.assertIn(str(beta), inaccessible)
+            self.assertIn(str(sandbox.cache_for(beta)), inaccessible)
+            with self.assertRaises(PermissionError):
+                sandbox(["/usr/bin/node", "--version"], root, {})
+
     def test_executor_sandbox_hides_authority_state_and_limits_writes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

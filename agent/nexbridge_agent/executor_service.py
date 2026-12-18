@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
 from .executor_process_control import ExecutorProcessController
@@ -47,6 +47,7 @@ class ExecutorRequestHandler:
         broker_uid: int,
         authority: HMACGrantAuthority,
         process_controller: ExecutorProcessController | None = None,
+        command_builder: Callable[[list[str], Path, dict[str, str]], list[str]] | None = None,
         timeout_seconds: int = _MAX_TIMEOUT_SECONDS,
     ) -> None:
         if type(broker_uid) is not int or broker_uid < 0:
@@ -68,6 +69,7 @@ class ExecutorRequestHandler:
         self.broker_uid = broker_uid
         self.authority = authority
         self.process_controller = process_controller
+        self.command_builder = command_builder
         self.timeout_seconds = timeout_seconds
         self._lock = threading.Lock()
 
@@ -201,9 +203,19 @@ class ExecutorRequestHandler:
             "GIT_CONFIG_VALUE_3": "",
             "PYTHONNOUSERSITE": "1",
         }
+        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            value = os.environ.get(name)
+            if value:
+                environment[name] = value
+        execution_argv = (
+            self.command_builder(argv, project, environment)
+            if self.command_builder is not None else argv
+        )
+        if not isinstance(execution_argv, list) or not execution_argv:
+            raise RuntimeError("Executor command sandbox returned invalid argv.")
         with self._lock, tempfile.TemporaryFile() as output_file:
             process = subprocess.Popen(
-                argv,
+                execution_argv,
                 cwd=project,
                 env=environment,
                 stdin=subprocess.DEVNULL,

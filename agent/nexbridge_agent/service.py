@@ -20,6 +20,8 @@ from .service_runtime import (
     parse_uid,
     reject_extended_acl,
     require_distinct_service_uids,
+    validate_account_groups,
+    validate_named_group_id,
     validate_project_root,
     validate_service_identity,
 )
@@ -93,6 +95,12 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = _common_config(values)
     validate_service_identity("executor", expected_uid=config["executor_uid"])
+    validate_named_group_id("nexbridge-approval", config["approval_gid"])
+    validate_account_groups(
+        config["executor_uid"],
+        required_groups={"nexbridge-project-read", "nexbridge-project-write"},
+        forbidden_groups={"nexbridge-approval"},
+    )
     _require_group(config["approval_gid"])
 
     socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
@@ -183,6 +191,8 @@ def run_broker(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = _common_config(values)
     validate_service_identity("broker", expected_uid=config["broker_uid"])
+    validate_named_group_id("nexbridge-approval", config["approval_gid"])
+    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval"})
     _require_group(config["approval_gid"])
     _require_owner_tty()
 

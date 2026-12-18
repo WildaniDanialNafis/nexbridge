@@ -17,20 +17,21 @@ This milestone adds:
 ## Trust boundaries
 
 - Agent, Broker, and Executor must have three distinct, non-root UIDs.
-- Agent must not belong to the Broker/Executor credential group.
-- Broker and Executor share only the root-owned, group-readable HMAC key. The key must be a regular file, one hard link, root-owned, exact mode 0640, and owned by the explicitly configured shared group. It is opened with O_NOFOLLOW and checked again with fstat.
+- Agent must not belong to the Broker/Executor runtime-config group.
+- Runtime configuration is root-owned, shared-group-readable mode 0640, strict-parsed without shell evaluation, and opened with O_NOFOLLOW/fstat. It contains no signing secret.
+- Broker alone can read the Ed25519 private key: the file is owned by the dedicated Broker UID, mode 0400, one hard link, and protected by root-owned non-writable parent directories. Executor and its child processes can read only the root-owned public key, mode 0644.
+- Broker signs short-lived request-bound grants with Ed25519. Executor verifies them with the public key; no symmetric signing secret is available to the Executor UID or package-script children.
 - Broker accepts Agent connections only from the configured Agent UID.
-- Executor accepts RPC only from the configured Broker UID.
-- Executor generates a fresh 256-bit instance ID at every process start and atomically publishes it in `/run/nexbridge/executor.instance`, owned by Executor and readable only by the shared Broker/Executor group. Broker reads this live ID before starting; restarting Executor invalidates old grants and requires Broker restart before further approvals.
+- Executor accepts RPC and the instance-ID handshake only from the configured Broker UID.
+- Executor generates a fresh 256-bit instance ID in memory at every process start. Broker retrieves it over an authenticated Executor-UID handshake; restarting Executor invalidates old grants and requires Broker restart before further approvals. No instance-ID file or writable IPC directory is shared with child processes.
 - Project roots must be real, non-symlink directories. Each granted project must be an immediate child with a regular non-symlink package.json. Agent and Broker require project traversal plus package-manifest read access; Executor requires read/write access.
 - The current Executor unit grants its one service UID write access to the entire configured project root. This is not per-project isolation: an approved script in one project can access other granted projects. Mutually untrusted projects must not share this Executor identity until a per-project worker/sandbox boundary exists.
-- The Executor derives a fresh filesystem Unix socket path under `/run/nexbridge` from its per-start 256-bit instance ID. The socket is mode 0660 and owned by the shared Broker/Executor group; its parent directory is mode 0750. Every connection is also authenticated with SO_PEERCRED and accepted only from the exact Broker UID. The random name prevents predictable pre-binding; directory/socket DAC prevents unprivileged local users from connecting. The shared group also protects the root-owned HMAC key and Executor-owned instance-ID file.
-- The Agent-to-Broker socket remains an abstract Unix socket with peer UID authentication.
+- Executor and Broker IPC use fixed abstract Unix socket names with SO_PEERCRED authentication. The Executor instance handshake binds grants to each process start. Peer UID checks prevent spoofing, but local users can pre-bind a fixed abstract name before service startup and cause denial of service; randomized discovery or protected filesystem sockets remain required hardening.
 
 ## Runtime behavior
 
-- Executor starts only when its UID, Broker UID, shared group, project root, allowlist, socket path, key file, and instance ID are explicit and valid. It refuses root, UID overlap, empty project grants, unsafe key files, writable project roots, or project files it cannot safely validate.
-- Broker starts only when its UID, Agent UID, Executor UID, shared group, project root, allowlist, socket names, key file, and instance ID are explicit and valid. It refuses root, UID overlap, missing controlling TTY, writable project grants, and unsafe key files.
+- Executor starts only when its UID, Broker UID, shared config group, project root, allowlist, abstract socket name, public key file, and systemd cgroup are explicit and valid. It refuses root, UID overlap, empty project grants, unsafe public-key files, writable project roots, or project files it cannot safely validate.
+- Broker starts only when its UID, Agent UID, Executor UID, shared config group, project root, allowlist, socket names, private key file, authenticated Executor handshake, and controlling TTY are valid. It refuses root, UID overlap, missing TTY, writable project grants, and unsafe private-key files.
 - Agent production startup can use NEXBRIDGE_PROJECT_ROOT instead of the service account's home Downloads folder. It must verify that the root and granted projects are readable but not writable by the Agent. Development mode retains ~/Downloads behavior.
 - The Broker is intentionally run in a foreground owner terminal under the dedicated Broker UID (for example, sudo -u nexbridge-broker ...). This preserves the out-of-band TTY challenge; it is not a detached systemd service.
 - Systemd unit templates are examples for review/install only. This code does not install users, groups, ACLs, keys, files, or units.

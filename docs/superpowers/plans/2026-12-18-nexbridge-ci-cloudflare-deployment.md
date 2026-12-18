@@ -71,7 +71,7 @@ Files:
 Steps:
 1. Document GitHub Environment secrets and variables.
 2. Document relay Worker secrets and endpoint configuration.
-3. Document custom domain and Cloudflare Access setup for dashboard.
+3. Document hostname-based Cloudflare Access setup for dashboard workers.dev (custom domain optional).
 4. Explain the readiness flag and why it must only be enabled after Access protection is tested.
 5. Document deployment selection and non-destructive smoke tests.
 6. Clearly state that CI/dry-run does not deploy production.

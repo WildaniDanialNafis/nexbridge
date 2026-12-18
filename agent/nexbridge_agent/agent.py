@@ -858,22 +858,11 @@ class ProcessManager:
         request_id: str | None = None,
         require_local_approval: bool = True,
         operator_email: str | None = None,
-    ) -> ManagedProcess:
-        """Run a pasted multi-line Bash script as a managed process.
-
-        This is a full user-shell feature executed inside the required
-        systemd user-scope filesystem/privilege sandbox. It still runs under
-        the Agent's host UID and retains network access. Both dashboard and
-        local TTY approval are required. stdin is closed, so interactive
-        prompts/PTY apps are not supported in this release.
-        """
-        self._assert_direct_execution_allowed()
-        path = project_directory(self.root, project)
+    ) -> ManagedProcess | RemoteManagedProcess:
+        """Run a pasted Bash script through the approved execution boundary."""
         clean_script = normalize_pasted_shell_script(script)
         if not approved:
             raise ValueError("Eksekusi Bash membutuhkan persetujuan eksplisit.")
-        if require_local_approval:
-            await self._approve_local(project, "Bash script", clean_script, request_id, operator_email)
         bash = shutil.which("bash")
         if not bash:
             raise ValueError("Bash tidak ditemukan di laptop.")
@@ -881,6 +870,16 @@ class ProcessManager:
         first_line = next((line.strip() for line in clean_script.splitlines() if line.strip()), "Bash script")
         label = first_line[:100] + (f" … (+{line_count - 1} baris)" if line_count > 1 else "")
         argv = [bash, "--noprofile", "--norc", "-c", clean_script]
+        if self.execution_mode == "production":
+            return await self._run_remote_one_shot(
+                project=project, operation="bash_script", argv=argv,
+                command=label, kind="shell", script="shell-script",
+                package_manager="bash", raw_command=clean_script,
+                request_id=request_id, operator_email=operator_email,
+            )
+        self._assert_direct_execution_allowed()
+        if require_local_approval:
+            await self._approve_local(project, "Bash script", clean_script, request_id, operator_email)
         return await self._launch(
             project, argv, label, "shell", "shell-script", "bash",
             raw_command=clean_script, request_id=request_id, operator_email=operator_email,

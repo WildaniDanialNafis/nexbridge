@@ -2,9 +2,22 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from nexbridge_agent.sandbox import build_sandbox_command, cache_directory
+from nexbridge_agent.sandbox import build_sandbox_command, cache_directory, verify_sandbox
+
+
+class FakeProcess:
+    def __init__(self, returncode=0, stderr=b""):
+        self.pid = 12345
+        self.returncode = returncode
+        self.stderr = stderr
+
+    async def communicate(self):
+        return b"", self.stderr
+
+    async def wait(self):
+        return self.returncode
 
 
 class SandboxCommandTest(unittest.TestCase):
@@ -55,6 +68,32 @@ class SandboxCommandTest(unittest.TestCase):
             path = cache_directory(self.project)
         self.assertTrue(path.is_dir())
         self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+
+    def test_startup_preflight_accepts_a_verified_sandbox(self):
+        async def run():
+            with patch("nexbridge_agent.sandbox.cache_directory", return_value=self.cache), patch(
+                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["systemd-run", "--", "python3"]
+            ), patch(
+                "nexbridge_agent.sandbox.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=FakeProcess()),
+            ) as spawn:
+                await verify_sandbox(self.project)
+                self.assertEqual(spawn.await_count, 1)
+        import asyncio
+        asyncio.run(run())
+
+    def test_startup_preflight_rejects_an_unconfined_filesystem(self):
+        async def run():
+            with patch("nexbridge_agent.sandbox.cache_directory", return_value=self.cache), patch(
+                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["systemd-run", "--", "python3"]
+            ), patch(
+                "nexbridge_agent.sandbox.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=FakeProcess(returncode=42, stderr=b"write outside project succeeded")),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "tidak aktif"):
+                    await verify_sandbox(self.project)
+        import asyncio
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

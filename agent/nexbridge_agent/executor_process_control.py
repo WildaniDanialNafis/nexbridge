@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from .approval_protocol import (
     command_digest,
 )
 from .executor_processes import ExecutorProcessTable
+from .project_snapshot import ProjectSnapshotStore
+from .landlock_sandbox import launcher_argv, launcher_environment
 
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
@@ -34,6 +37,7 @@ class ExecutorProcessController:
         granted_projects: set[str],
         authority: HMACGrantAuthority | Ed25519GrantAuthority,
         process_table: ExecutorProcessTable | None = None,
+        snapshot_store: ProjectSnapshotStore | None = None,
     ) -> None:
         root_input = Path(granted_root)
         if root_input.is_symlink():
@@ -54,7 +58,15 @@ class ExecutorProcessController:
             raise ValueError("Executor process controller requires a supported grant authority.")
         self.granted_projects = frozenset(granted_projects)
         self.authority = authority
-        self.process_table = process_table or ExecutorProcessTable()
+        self.snapshot_store = snapshot_store or ProjectSnapshotStore(
+            snapshot_root=self.granted_root.parent / "snapshots",
+            workspace_root=self.granted_root.parent / "workspaces",
+        )
+        self.process_table = process_table or ExecutorProcessTable(
+            cleanup_workspace=self.snapshot_store.cleanup_workspace,
+        )
+        if process_table is not None:
+            self.process_table.cleanup_workspace = self.snapshot_store.cleanup_workspace
 
     def _project(self, project_path: str) -> Path:
         if not isinstance(project_path, str) or not project_path:
@@ -127,24 +139,42 @@ class ExecutorProcessController:
             operation="package_script",
             argv=argv,
         )
-        self._validate_package_script(project, argv)
-        if command_digest(argv, project, operation="package_script") != request.command_sha256:
-            raise PermissionError("package.json changed before executor process launch.")
-        environment = {
-            "PATH": os.defpath,
-            "HOME": str(project),
-            "LANG": "C.UTF-8",
-            "GIT_TERMINAL_PROMPT": "0",
-            "PYTHONNOUSERSITE": "1",
-        }
-        result = self.process_table.start(
+        prepared = self.snapshot_store.prepare(
             project=project,
-            argv=argv,
-            environment=environment,
-            script=argv[2],
-            package_manager=Path(argv[0]).name,
+            expected_sha256=request.project_snapshot_sha256 or "",
         )
-        return {**result, "project_path": str(project)}
+        try:
+            self._validate_package_script(prepared.workspace_path, argv)
+            if command_digest(argv, prepared.workspace_path, operation="package_script") != request.command_sha256:
+                raise PermissionError("package.json in the verified snapshot does not match the owner-approved command.")
+            application_root = Path(__file__).resolve().parents[1]
+            environment = launcher_environment(prepared.workspace_path, application_root=application_root)
+            launch = launcher_argv(
+                snapshot_path=prepared.snapshot_path,
+                workspace_path=prepared.workspace_path,
+                argv=argv,
+                python=sys.executable,
+                application_root=application_root,
+            )
+            result = self.process_table.start(
+                project=project,
+                workspace_id=prepared.workspace_id,
+                workspace=prepared.workspace_path,
+                snapshot_sha256=prepared.snapshot_sha256,
+                argv=launch,
+                environment=environment,
+                script=argv[2],
+                package_manager=Path(argv[0]).name,
+            )
+        except Exception:
+            self.snapshot_store.cleanup_workspace(prepared.workspace_id)
+            raise
+        return {
+            **result,
+            "project_path": str(project),
+            "workspace_id": prepared.workspace_id,
+            "snapshot_sha256": prepared.snapshot_sha256,
+        }
 
     def read(
         self,

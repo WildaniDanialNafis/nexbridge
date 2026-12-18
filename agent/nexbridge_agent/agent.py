@@ -908,12 +908,14 @@ class ProcessManager:
         if not git:
             raise ValueError("Git belum terpasang di laptop.")
         if self.execution_mode == "production":
+            self._audit("git_status_requested", request_id=request_id, project=project)
             result = await self._request_remote_execution(
                 project=project,
                 operation="command_console",
                 argv=[git, "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-b"],
                 request_id=request_id,
             )
+            self._audit("git_status_finished", request_id=request_id, project=project, exit_code=result["exit_code"])
             if result["exit_code"] != 0:
                 raise ValueError(str(result.get("output") or "Gagal membaca git status.")[-2000:])
             status = result.get("output", "")
@@ -1040,6 +1042,7 @@ class ProcessManager:
         if mutating and not approved:
             raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
         if self.execution_mode == "production":
+            self._audit("git_action_requested", request_id=request_id, project=project, action=action, operator_email=operator_email)
             operation = {
                 "fetch": "git_fetch",
                 "pull": "git_pull",

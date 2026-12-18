@@ -6,7 +6,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .approval_protocol import ApprovalRequest, canonical_project_path, command_digest
+from .approval_protocol import (
+    ApprovalRequest,
+    HMACGrantAuthority,
+    SignedApprovalGrant,
+    canonical_project_path,
+    command_digest,
+)
 from .executor_processes import ExecutorProcessTable
 
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
@@ -18,18 +24,14 @@ _MAX_MANIFEST_BYTES = 1_048_576
 
 
 class ExecutorProcessController:
-    """Executor-local process lifecycle facade.
-
-    The transport must authenticate the Broker and consume the exact signed
-    grant before calling a mutating method. This controller independently
-    rechecks request binding and the explicit project allowlist.
-    """
+    """Executor-local process lifecycle and grant-consumption boundary."""
 
     def __init__(
         self,
         *,
         granted_root: Path,
         granted_projects: set[str],
+        authority: HMACGrantAuthority,
         process_table: ExecutorProcessTable | None = None,
     ) -> None:
         self.granted_root = Path(granted_root).resolve(strict=True)
@@ -44,7 +46,10 @@ class ExecutorProcessController:
             for name in granted_projects
         ):
             raise ValueError("Executor project allowlist contains an invalid name.")
+        if not isinstance(authority, HMACGrantAuthority):
+            raise ValueError("Executor process controller requires its grant authority.")
         self.granted_projects = frozenset(granted_projects)
+        self.authority = authority
         self.process_table = process_table or ExecutorProcessTable()
 
     def _project(self, project_path: str) -> Path:
@@ -55,26 +60,26 @@ class ExecutorProcessController:
             raise PermissionError("Project is not explicitly granted to the executor.")
         return project
 
-    @staticmethod
     def _require_approval(
+        self,
         request: ApprovalRequest | None,
+        grant: SignedApprovalGrant | None,
         *,
         project: Path,
         operation: str,
-        argv: list[str] | None = None,
+        argv: list[str],
     ) -> None:
-        if request is None:
-            raise PermissionError("A consumed owner approval grant is required.")
+        if not isinstance(request, ApprovalRequest) or not isinstance(grant, SignedApprovalGrant):
+            raise PermissionError("A signed owner approval grant is required.")
         if (
             request.project_path != str(project)
             or request.operation != operation
-            or (
-                argv is not None
-                and request.command_sha256
-                != command_digest(argv, project, operation=operation)
-            )
+            or request.command_sha256
+            != command_digest(argv, project, operation=operation)
         ):
             raise PermissionError("Approval does not match the exact process operation.")
+        if not self.authority.consume(grant, request):
+            raise PermissionError("Grant is invalid, expired, mismatched, or already consumed.")
 
     @staticmethod
     def _validate_package_script(project: Path, argv: list[str]) -> None:
@@ -108,12 +113,19 @@ class ExecutorProcessController:
         project_path: str,
         argv: list[str],
         request: ApprovalRequest | None,
+        grant: SignedApprovalGrant | None,
     ) -> dict[str, Any]:
         project = self._project(project_path)
         self._require_approval(
-            request, project=project, operation="package_script", argv=argv
+            request,
+            grant,
+            project=project,
+            operation="package_script",
+            argv=argv,
         )
         self._validate_package_script(project, argv)
+        if command_digest(argv, project, operation="package_script") != request.command_sha256:
+            raise PermissionError("package.json changed before executor process launch.")
         environment = {
             "PATH": os.defpath,
             "HOME": str(project),
@@ -152,13 +164,18 @@ class ExecutorProcessController:
         project_path: str,
         process_id: str,
         request: ApprovalRequest | None,
+        grant: SignedApprovalGrant | None,
     ) -> dict[str, Any]:
         project = self._project(project_path)
         if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
             raise ValueError("Process ID is invalid.")
         expected_argv = ["nexbridge-process-stop", process_id]
         self._require_approval(
-            request, project=project, operation="stop_process", argv=expected_argv
+            request,
+            grant,
+            project=project,
+            operation="stop_process",
+            argv=expected_argv,
         )
         return self.process_table.stop(process_id=process_id, project=project)
 

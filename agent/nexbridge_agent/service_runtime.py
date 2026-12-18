@@ -294,8 +294,9 @@ def validate_project_access(root: Path, projects: Iterable[str], *, role: str) -
         manifest = project / "package.json"
         if manifest.is_symlink() or not manifest.is_file():
             raise PermissionError("Granted project must contain a regular non-symlink package.json.")
-        if not access(project, os.R_OK | os.X_OK) or not access(manifest, os.R_OK):
-            raise PermissionError("Service identity cannot read the granted project and package manifest.")
+        project_read_access = os.X_OK if role in {"agent", "broker"} else os.R_OK | os.X_OK
+        if not access(project, project_read_access) or not access(manifest, os.R_OK):
+            raise PermissionError("Service identity cannot traverse the granted project and read its package manifest.")
         writable = access(project, os.W_OK)
         manifest_writable = access(manifest, os.W_OK)
         if role == "executor" and not writable:

@@ -16,6 +16,11 @@ _LANDLOCK_RESTRICT_SELF = 446
 _LANDLOCK_CREATE_RULESET_VERSION = 1
 _LANDLOCK_RULE_PATH_BENEATH = 1
 _PR_SET_NO_NEW_PRIVS = 38
+_PR_SET_SECCOMP = 22
+_SECCOMP_MODE_FILTER = 2
+_SECCOMP_RET_KILL_PROCESS = 0x80000000
+_SECCOMP_RET_ERRNO = 0x00050000
+_SECCOMP_RET_ALLOW = 0x7FFF0000
 _MIN_ABI = 3
 _MAX_REVIEWED_ABI = 11
 _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
@@ -74,6 +79,22 @@ class _PathBeneathAttr(ctypes.Structure):
     ]
 
 
+class _SockFilter(ctypes.Structure):
+    _fields_ = [
+        ("code", ctypes.c_ushort),
+        ("jt", ctypes.c_ubyte),
+        ("jf", ctypes.c_ubyte),
+        ("k", ctypes.c_uint32),
+    ]
+
+
+class _SockFprog(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_ushort),
+        ("filters", ctypes.POINTER(_SockFilter)),
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class LandlockResult:
     abi_version: int
@@ -97,6 +118,57 @@ def _syscall(number: int, *arguments: object) -> int:
         error_number = ctypes.get_errno()
         raise OSError(error_number, os.strerror(error_number))
     return int(result)
+
+
+def apply_process_group_seccomp() -> None:
+    """Prevent descendants from escaping the supervised process group."""
+    machine = platform.machine().lower()
+    if machine in {"x86_64", "amd64"}:
+        audit_arch = 0xC000003E
+        setpgid_number = 109
+        setsid_number = 112
+    elif machine in {"aarch64", "arm64"}:
+        audit_arch = 0xC00000B7
+        setpgid_number = 154
+        setsid_number = 157
+    else:
+        raise LandlockUnavailable(f"Seccomp process-group policy is not reviewed for architecture {machine!r}.")
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(
+        ctypes.c_int(_PR_SET_NO_NEW_PRIVS),
+        ctypes.c_ulong(1),
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+    ) != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number))
+
+    instructions = (_SockFilter * 9)(
+        _SockFilter(0x20, 0, 0, 4),  # load seccomp_data.arch
+        _SockFilter(0x15, 1, 0, audit_arch),  # require the reviewed 64-bit ABI
+        _SockFilter(0x06, 0, 0, _SECCOMP_RET_KILL_PROCESS),
+        _SockFilter(0x20, 0, 0, 0),  # load seccomp_data.nr
+        _SockFilter(0x15, 1, 0, setpgid_number),
+        _SockFilter(0x06, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
+        _SockFilter(0x15, 1, 0, setsid_number),
+        _SockFilter(0x06, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
+        _SockFilter(0x06, 0, 0, _SECCOMP_RET_ALLOW),
+    )
+    program = _SockFprog(
+        length=len(instructions),
+        filters=ctypes.cast(instructions, ctypes.POINTER(_SockFilter)),
+    )
+    if libc.prctl(
+        ctypes.c_int(_PR_SET_SECCOMP),
+        ctypes.c_ulong(_SECCOMP_MODE_FILTER),
+        ctypes.byref(program),
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+    ) != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number))
 
 
 def query_landlock_abi() -> int:

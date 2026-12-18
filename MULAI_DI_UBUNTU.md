@@ -2,10 +2,10 @@
 
 ## 1. Prasyarat
 
-- Ubuntu dengan terminal.
+- Ubuntu dengan terminal dan systemd user manager aktif (umumnya tersedia pada desktop Ubuntu).
 - Node.js 20.9 atau lebih baru dan npm.
 - Python 3.11 atau lebih baru.
-- Git, `python3-venv`, `python3-pip`, `curl`, `iproute2`, dan `openssl`.
+- Git, `python3-venv`, `python3-pip`, `curl`, `iproute2`, `openssl`, dan `systemd` (`systemd-run`).
 - HP dan laptop berada pada Wi-Fi yang sama untuk pengujian LAN.
 
 Pasang komponen Ubuntu yang diperlukan:
@@ -108,11 +108,13 @@ npm run build && npm run lint
 npm run dev
 ```
 
-Tekan **Run Bash script** atau Ctrl+Enter/Cmd+Enter. NexBridge menampilkan isi script untuk konfirmasi. Setelah disetujui, Agent menjalankan seluruh blok sebagai satu proses Bash dan mengirim stdout/stderr secara realtime. Proses panjang seperti development server tetap berjalan sebagai managed process dan dapat di-Stop atau Restart.
+Tekan **Run Bash script** atau Ctrl+Enter/Cmd+Enter. NexBridge menampilkan isi script untuk konfirmasi. Setelah disetujui di dashboard, terminal laptop akan menampilkan ringkasan perintah dan challenge sekali pakai. Periksa seluruh isi perintah, lalu ketik tepat `APPROVE <kode>` pada prompt terminal untuk melanjutkan. Tanpa terminal interaktif atau jika challenge salah, Agent menolak operasi. Setelah persetujuan lokal diterima, Agent menjalankan seluruh blok sebagai satu proses Bash dan mengirim stdout/stderr secara realtime. Proses panjang seperti development server tetap berjalan sebagai managed process dan dapat di-Stop atau Restart.
 
 Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, command substitution, loop, conditional, serta heredoc. Markdown fences dan prompt terminal umum seperti `nafis@laptop:~/Downloads$` akan dibersihkan jika ditempel bersama code block.
 
-**Penting:** ini Bash non-interaktif, bukan terminal PTY penuh. stdin ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jalankan hanya script yang kamu pahami. Bash memakai hak akses akun Ubuntu dan bukan sandbox; command dapat mengakses file di luar proyek.
+**Sandbox dan batasannya:** managed command dijalankan dengan `systemd-run --user --scope`, `PrivateUsers=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, serta akses tulis hanya ke proyek terpilih dan cache NexBridge. Pastikan kernel/user systemd manager mendukung user namespace. Jika sandbox tidak dapat diaktifkan, eksekusi gagal tertutup. Network tetap tersedia agar Git/package manager/dev server berfungsi; proses masih dapat membaca file yang bisa dibaca akun Ubuntu. Ini belum setara dengan dedicated unprivileged Agent account atau container/VM terisolasi.
+
+Bash tetap non-interaktif, bukan terminal PTY penuh. stdin command ditutup; prompt password, `sudo` interaktif, `vim`, dan aplikasi TUI belum didukung. Jangan jalankan script yang tidak kamu pahami.
 
 ## 8. Troubleshooting
 
@@ -125,4 +127,4 @@ Boleh menggunakan multi-line, `&&`, `||`, `;`, pipe, redirect, `cd`, variable, c
 
 ## 9. Batas keamanan
 
-Rilis ini hanya untuk LAN pribadi tepercaya. Jangan gunakan port forwarding atau public tunnel. Dialog konfirmasi tidak mengisolasi proses. Bash dapat mengakses file dan jaringan sesuai permission user Ubuntu. Akses internet publik membutuhkan autentikasi kuat, TLS, server-side approval, audit, rate limiting, dan sandbox OS.
+Rilis ini hanya untuk LAN pribadi tepercaya. Jangan gunakan port forwarding atau public tunnel. Persetujuan lokal dan systemd sandbox mengurangi risiko, tetapi belum menyediakan verified remote identity, dedicated Agent UID, pembatasan jaringan, atau audit jarak jauh yang tahan manipulasi. Akses internet publik tetap diblokir sampai kontrol tersebut dilengkapi dan diverifikasi.

@@ -54,12 +54,13 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             "NEXBRIDGE_BROKER_UID": "1102",
             "NEXBRIDGE_EXECUTOR_UID": "1103",
             "NEXBRIDGE_SHARED_GID": "1200",
+            "NEXBRIDGE_AGENT_GID": "1300",
             "NEXBRIDGE_PROJECT_ROOT": "/srv/nexbridge/projects",
             "NEXBRIDGE_ALLOWED_PROJECTS": "alpha,beta",
             "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE": "/etc/nexbridge/grant-private.key",
             "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE": "/etc/nexbridge/grant-public.key",
-            "NEXBRIDGE_EXECUTOR_SOCKET": "@nexbridge-executor-broker",
-            "NEXBRIDGE_BROKER_SOCKET": "@nexbridge-agent-broker",
+            "NEXBRIDGE_EXECUTOR_SOCKET": "/run/nexbridge-executor/executor.sock",
+            "NEXBRIDGE_BROKER_SOCKET": "/run/nexbridge-broker/agent.sock",
         }
         config = parse_runtime_values(values)
         self.assertEqual(config.agent_uid, 1101)
@@ -79,6 +80,7 @@ class RuntimeConfigParsingTests(unittest.TestCase):
             ("NEXBRIDGE_BROKER_UID", "1101"),
             ("NEXBRIDGE_EXECUTOR_UID", "not-a-number"),
             ("NEXBRIDGE_SHARED_GID", "0"),
+            ("NEXBRIDGE_AGENT_GID", "1200"),
             ("NEXBRIDGE_ALLOWED_PROJECTS", ""),
             ("NEXBRIDGE_EXECUTOR_SOCKET", "@abstract-socket"),
             ("NEXBRIDGE_EXECUTOR_SOCKET", "@nexbridge-agent-broker"),
@@ -220,40 +222,44 @@ class RuntimeBoundaryTests(unittest.TestCase):
         validate_service_identity(
             role="broker",
             current_uid=1102,
-            current_groups={1102, 1200},
+            current_groups={1102, 1200, 1300},
             agent_uid=1101,
             broker_uid=1102,
             executor_uid=1103,
             shared_gid=1200,
+            agent_gid=1300,
         )
         validate_service_identity(
             role="agent",
             current_uid=1101,
-            current_groups={1101},
+            current_groups={1101, 1300},
             agent_uid=1101,
             broker_uid=1102,
             executor_uid=1103,
             shared_gid=1200,
+            agent_gid=1300,
         )
         with self.assertRaises(PermissionError):
             validate_service_identity(
                 role="agent",
                 current_uid=0,
-                current_groups={0, 1200},
+                current_groups={0, 1200, 1300},
                 agent_uid=1101,
                 broker_uid=1102,
                 executor_uid=1103,
                 shared_gid=1200,
+                agent_gid=1300,
             )
         with self.assertRaises(PermissionError):
             validate_service_identity(
                 role="agent",
                 current_uid=1101,
-                current_groups={1101, 1200},
+                current_groups={1101, 1200, 1300},
                 agent_uid=1101,
                 broker_uid=1102,
                 executor_uid=1103,
                 shared_gid=1200,
+                agent_gid=1300,
             )
         with self.assertRaises(PermissionError):
             validate_service_identity(
@@ -264,6 +270,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 broker_uid=1102,
                 executor_uid=1103,
                 shared_gid=1200,
+                agent_gid=1300,
             )
 
     def test_protected_file_metadata_requires_root_shared_group_regular_single_link_0640(self):

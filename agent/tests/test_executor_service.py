@@ -212,11 +212,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
         }
-        snapshot_store = self.root / "snapshots"
-        workspace_store = self.root / "workspaces"
-        snapshot_store.mkdir(mode=0o700)
-        workspace_store.mkdir(mode=0o700)
         controller = ExecutorProcessController(
+            snapshot_store=self.snapshot_store,
+            workspace_store=self.workspace_store,
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,

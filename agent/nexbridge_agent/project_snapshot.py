@@ -345,6 +345,18 @@ class ProjectSnapshotStore:
             raise SnapshotError("Snapshot and workspace storage roots must be distinct.")
         self._lock = threading.RLock()
 
+    def cleanup_stale_snapshots(self) -> None:
+        with self._lock:
+            for child in self.snapshot_root.iterdir():
+                info = child.lstat()
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+                    raise SnapshotError("Unexpected entry in the private snapshot root.")
+                if child.name.startswith(".snapshot-"):
+                    shutil.rmtree(child)
+                    continue
+                if not _SNAPSHOT_NAME.fullmatch(child.name):
+                    raise SnapshotError("Unexpected snapshot name in the private snapshot root.")
+
     def cleanup_orphan_workspaces(self) -> None:
         with self._lock:
             for child in self.workspace_root.iterdir():

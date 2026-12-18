@@ -2,15 +2,22 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shlex
 import shutil
 from pathlib import Path
 
 
 def cache_directory(project_path: Path) -> Path:
     identity = hashlib.sha256(str(project_path.resolve()).encode("utf-8")).hexdigest()[:20]
-    path = Path.home() / ".cache" / "nexbridge" / identity
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cache_root = Path.home() / ".cache" / "nexbridge"
+    for parent in (cache_root.parent, cache_root):
+        if parent.is_symlink():
+            raise RuntimeError("Direktori induk cache sandbox tidak boleh berupa symlink.")
+    cache_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cache_root.is_symlink() or not cache_root.is_dir():
+        raise RuntimeError("Direktori cache sandbox tidak valid.")
+    os.chmod(cache_root, 0o700)
+    path = cache_root / identity
+    path.mkdir(mode=0o700, exist_ok=True)
     if path.is_symlink() or not path.is_dir():
         raise RuntimeError("Direktori cache sandbox tidak valid.")
     os.chmod(path, 0o700)

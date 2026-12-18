@@ -64,14 +64,9 @@ def _validate_git_operation_argv(operation: str, argv: list[str]) -> None:
     if operation == "git_fetch":
         valid = args == ["fetch", "--prune", "origin"]
     elif operation == "git_pull":
-        valid = args == ["pull", "--ff-only"] or (
-            len(args) == 4 and args[:3] == ["pull", "--ff-only", "origin"]
-            and valid_branch(args[3])
-        )
+        valid = len(args) == 4 and args[:3] == ["pull", "--ff-only", "origin"] and valid_branch(args[3])
     elif operation == "git_push":
-        valid = args == ["push"] or (
-            len(args) == 3 and args[:2] == ["push", "origin"] and valid_branch(args[2])
-        )
+        valid = len(args) == 3 and args[:2] == ["push", "origin"] and valid_branch(args[2])
     elif operation == "git_stage":
         valid = args == ["add", "--all"]
     elif operation == "git_commit":

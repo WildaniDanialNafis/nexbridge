@@ -21,7 +21,7 @@ The HMAC secret must be provisioned only to the owner broker and executor (for e
 
 ## Unix IPC primitives
 
-`unix_ipc.py` provides Linux `SO_PEERCRED` extraction, exact UID checks, and bounded length-prefixed JSON frames. This is not yet a listening socket or complete broker/executor transport. Socket ownership, parent-directory permissions, group policy, request routing, timeouts, and service lifecycle still need implementation and host validation.
+`unix_ipc.py` provides Linux `SO_PEERCRED` extraction, exact UID checks, and bounded length-prefixed JSON frames. The parser rejects duplicate object keys and non-finite JSON numbers to avoid ambiguous security decisions. This is not yet a listening socket or complete broker/executor transport. Socket ownership, parent-directory permissions, group policy, request routing, timeouts, and service lifecycle still need implementation and host validation.
 
 ## Explicit non-goals / remaining work
 

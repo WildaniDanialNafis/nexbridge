@@ -124,12 +124,18 @@ class ExecutorUnixServer:
         socket_path: Path,
         handler: ExecutorRequestHandler,
         socket_mode: int = 0o600,
+        socket_gid: int | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self.handler = handler
-        if socket_mode != 0o600:
-            raise ValueError("Socket executor wajib bermode 0600.")
+        if socket_mode not in {0o600, 0o660}:
+            raise ValueError("Socket executor hanya boleh bermode 0600 atau 0660.")
+        if socket_mode == 0o660 and (type(socket_gid) is not int or socket_gid < 0):
+            raise ValueError("Socket 0660 wajib memiliki group broker yang eksplisit.")
+        if socket_mode == 0o600 and socket_gid is not None:
+            raise ValueError("Socket 0600 tidak menerima konfigurasi group.")
         self.socket_mode = socket_mode
+        self.socket_gid = socket_gid
         self._server: socket.socket | None = None
         self._stop = threading.Event()
 
@@ -139,18 +145,35 @@ class ExecutorUnixServer:
         parent_stat = parent.lstat()
         if not stat.S_ISDIR(parent_stat.st_mode) or parent.is_symlink():
             raise RuntimeError("Direktori socket harus direktori reguler, bukan symlink.")
-        if parent_stat.st_uid != os.geteuid() or stat.S_IMODE(parent_stat.st_mode) & 0o077:
-            raise PermissionError("Direktori socket harus dimiliki service executor dan privat.")
+        parent_mode = stat.S_IMODE(parent_stat.st_mode)
+        if parent_stat.st_uid != os.geteuid() or parent_mode & 0o007:
+            raise PermissionError("Direktori socket harus dimiliki executor dan tidak boleh world-accessible.")
+        if self.socket_mode == 0o600 and parent_mode & 0o070:
+            raise PermissionError("Direktori socket 0600 harus privat untuk executor.")
+        if self.socket_mode == 0o660 and (
+            parent_stat.st_gid != self.socket_gid
+            or parent_mode & 0o050 != 0o050
+            or parent_mode & 0o020
+        ):
+            raise PermissionError("Direktori socket 0660 harus dapat ditelusuri group broker tanpa group-write.")
         if self.socket_path.exists() or self.socket_path.is_symlink():
             raise FileExistsError("Path socket sudah ada; tidak akan menghapus file/socket secara otomatis.")
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             server.bind(str(self.socket_path))
+            if self.socket_gid is not None:
+                os.chown(self.socket_path, -1, self.socket_gid, follow_symlinks=False)
             os.chmod(self.socket_path, self.socket_mode, follow_symlinks=False)
             server.listen(16)
             server.settimeout(0.5)
         except Exception:
             server.close()
+            try:
+                info = self.socket_path.lstat()
+                if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
+                    self.socket_path.unlink()
+            except FileNotFoundError:
+                pass
             raise
         self._server = server
         return server

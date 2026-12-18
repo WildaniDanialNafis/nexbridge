@@ -1330,10 +1330,13 @@ class ProcessManager:
                                         and SCRIPT_PATTERN.fullmatch(item.get("script"))
                                         else "Executor-managed process"
                                     ),
-                                    kind="script", argv=[], cwd=str(self.root / project_name),
+                                    kind="script", argv=[],
+                                    cwd=f"isolated workspace:{item.get('workspace_id', 'unavailable')}",
                                     pid=item.get("pid") if type(item.get("pid")) is int else None,
                                     started_at=datetime.now(timezone.utc).isoformat(),
                                     status=item.get("status", "unknown"), exit_code=item.get("exit_code"),
+                                    workspace_id=item.get("workspace_id") if isinstance(item.get("workspace_id"), str) else None,
+                                    snapshot_sha256=item.get("snapshot_sha256") if isinstance(item.get("snapshot_sha256"), str) else None,
                                 )
                                 self.remote_processes[process_id] = record
                             else:
@@ -1341,6 +1344,13 @@ class ProcessManager:
                                 record.status = status if isinstance(status, str) and status in {"running", "stopping", "completed", "failed", "stopped"} else "unknown"
                                 exit_code = item.get("exit_code")
                                 record.exit_code = exit_code if type(exit_code) is int else None
+                                workspace_id = item.get("workspace_id")
+                                snapshot_sha256 = item.get("snapshot_sha256")
+                                if isinstance(workspace_id, str):
+                                    record.workspace_id = workspace_id
+                                    record.cwd = f"isolated workspace:{workspace_id}"
+                                if isinstance(snapshot_sha256, str):
+                                    record.snapshot_sha256 = snapshot_sha256
                             collected[process_id] = record
                             if record.status in {"running", "stopping"} and (record.poller is None or record.poller.done()):
                                 record.poller = asyncio.create_task(self._poll_remote_process(record))

@@ -106,6 +106,32 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
 
 
 class ExecutorUnixServerTest(unittest.TestCase):
+    def test_creates_group_access_socket_for_broker_uid_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "shared"
+            directory.mkdir(mode=0o750)
+            path = directory / "executor.sock"
+            root = Path(temp) / "grants"
+            root.mkdir()
+            handler = ExecutorRequestHandler(
+                granted_root=root,
+                broker_uid=os.getuid(),
+                authority=HMACGrantAuthority(b"z" * 32, "group-instance"),
+            )
+            server = ExecutorUnixServer(
+                socket_path=path,
+                handler=handler,
+                socket_mode=0o660,
+                socket_gid=os.getgid(),
+            )
+            listener = server.bind()
+            try:
+                self.assertEqual(path.stat().st_mode & 0o777, 0o660)
+                self.assertEqual(path.stat().st_gid, os.getgid())
+            finally:
+                listener.close()
+                path.unlink()
+
     def test_creates_private_socket_without_overwriting_existing_path(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp) / "private"

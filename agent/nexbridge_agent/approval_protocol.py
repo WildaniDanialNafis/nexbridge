@@ -5,8 +5,11 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import re
 import secrets
+import sqlite3
+import stat
 import threading
 import time
 from dataclasses import dataclass
@@ -250,7 +253,14 @@ class HMACGrantAuthority:
     _MAX_PAYLOAD_BYTES = 6144
     _MAX_REPLAY_ENTRIES = 10_000
 
-    def __init__(self, secret: bytes, executor_instance_id: str, *, clock=time.time) -> None:
+    def __init__(
+        self,
+        secret: bytes,
+        executor_instance_id: str,
+        *,
+        clock=time.time,
+        consumed_store_path: Path | None = None,
+    ) -> None:
         if not isinstance(secret, bytes) or len(secret) < 32:
             raise ValueError("Kunci grant harus minimal 32 byte.")
         if (
@@ -264,6 +274,75 @@ class HMACGrantAuthority:
         self._clock = clock
         self._consumed: dict[str, float] = {}
         self._lock = threading.Lock()
+        self._consumed_store_path = self._prepare_consumed_store(consumed_store_path) if consumed_store_path is not None else None
+
+    @staticmethod
+    def _prepare_consumed_store(path: Path) -> Path:
+        target = Path(path)
+        if not target.is_absolute() or target.is_symlink():
+            raise ValueError("Replay database path must be absolute and must not be a symlink.")
+        parent = target.parent
+        parent_info = parent.lstat()
+        if (
+            not stat.S_ISDIR(parent_info.st_mode)
+            or parent_info.st_uid != os.geteuid()
+            or stat.S_IMODE(parent_info.st_mode) & 0o077
+        ):
+            raise PermissionError("Replay database directory must be private and owned by the Executor UID.")
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(target, flags | os.O_EXCL, 0o600)
+        except FileExistsError:
+            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            info = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+            ):
+                raise PermissionError("Replay database must be a private regular file owned by the Executor UID.")
+        finally:
+            os.close(descriptor)
+        try:
+            with sqlite3.connect(str(target), timeout=5, isolation_level=None) as database:
+                database.execute("PRAGMA journal_mode=DELETE")
+                database.execute("PRAGMA synchronous=FULL")
+                database.execute(
+                    "CREATE TABLE IF NOT EXISTS consumed_grants ("
+                    "nonce TEXT PRIMARY KEY, expires_at REAL NOT NULL"
+                    ") WITHOUT ROWID"
+                )
+        except sqlite3.Error as exc:
+            raise RuntimeError("Could not initialize persistent grant replay storage.") from exc
+        return target
+
+    def _consume_nonce(self, nonce: str, expires_at: float, now: float) -> bool:
+        if self._consumed_store_path is None:
+            self._consumed = {
+                key: expiry for key, expiry in self._consumed.items() if expiry > now
+            }
+            if nonce in self._consumed or len(self._consumed) >= self._MAX_REPLAY_ENTRIES:
+                return False
+            self._consumed[nonce] = expires_at
+            return True
+        try:
+            with sqlite3.connect(
+                str(self._consumed_store_path), timeout=5, isolation_level=None
+            ) as database:
+                database.execute("BEGIN IMMEDIATE")
+                database.execute("DELETE FROM consumed_grants WHERE expires_at <= ?", (now,))
+                database.execute(
+                    "INSERT INTO consumed_grants (nonce, expires_at) VALUES (?, ?)",
+                    (nonce, expires_at),
+                )
+                database.execute("COMMIT")
+            return True
+        except sqlite3.IntegrityError:
+            return False
+        except sqlite3.Error:
+            return False
 
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
         if not isinstance(request, ApprovalRequest):
@@ -397,10 +476,4 @@ class HMACGrantAuthority:
             return False
 
         with self._lock:
-            self._consumed = {
-                key: expiry for key, expiry in self._consumed.items() if expiry > now
-            }
-            if nonce in self._consumed or len(self._consumed) >= self._MAX_REPLAY_ENTRIES:
-                return False
-            self._consumed[nonce] = expires_at
-        return True
+            return self._consume_nonce(nonce, expires_at, now)

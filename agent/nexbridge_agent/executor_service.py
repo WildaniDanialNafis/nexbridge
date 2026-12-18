@@ -14,6 +14,8 @@ from typing import Any
 
 from .approval_protocol import ApprovalRequest, Ed25519GrantAuthority, HMACGrantAuthority, ONE_SHOT_OPERATIONS, SignedApprovalGrant
 from .executor_process_control import ExecutorProcessController
+from .project_snapshot import ProjectSnapshotStore
+from .landlock_sandbox import launcher_argv, launcher_environment
 from .unix_ipc import peer_credentials, receive_json, send_json
 
 _MAX_OUTPUT_BYTES = 48 * 1024
@@ -22,7 +24,7 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> ApprovalRequest:
-    required = {"request_id", "project_path", "operation", "argv", "cwd"}
+    required = {"request_id", "project_path", "operation", "argv", "cwd", "project_snapshot_sha256"}
     if set(payload) != required:
         raise ValueError("Skema permintaan executor tidak valid.")
     if not isinstance(payload["argv"], list):
@@ -34,6 +36,7 @@ def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> Approv
         operation=payload["operation"],
         argv=payload["argv"],
         working_directory=Path(payload["cwd"]),
+        project_snapshot_sha256=payload["project_snapshot_sha256"],
     )
 
 
@@ -48,6 +51,7 @@ class ExecutorRequestHandler:
         authority: HMACGrantAuthority | Ed25519GrantAuthority,
         process_controller: ExecutorProcessController | None = None,
         timeout_seconds: int = _MAX_TIMEOUT_SECONDS,
+        snapshot_store: ProjectSnapshotStore | None = None,
     ) -> None:
         if type(broker_uid) is not int or broker_uid < 0:
             raise ValueError("Broker UID tidak valid.")
@@ -69,6 +73,15 @@ class ExecutorRequestHandler:
         self.authority = authority
         self.process_controller = process_controller
         self.timeout_seconds = timeout_seconds
+        if process_controller is not None:
+            if snapshot_store is not None and process_controller.snapshot_store is not snapshot_store:
+                raise ValueError("Executor handler and process controller must share one snapshot store.")
+            self.snapshot_store = process_controller.snapshot_store
+        else:
+            self.snapshot_store = snapshot_store or ProjectSnapshotStore(
+                snapshot_root=resolved_root.parent / "snapshots",
+                workspace_root=resolved_root.parent / "workspaces",
+            )
         self._lock = threading.Lock()
 
     def _handle_process_rpc(self, envelope: dict[str, Any]) -> dict[str, Any]:
@@ -82,7 +95,7 @@ class ExecutorRequestHandler:
         if action == "start":
             if set(envelope) != {"rpc", "grant"}:
                 raise ValueError("Process start wajib membawa tepat satu grant.")
-            required = {"action", "request_id", "project_path", "operation", "argv", "cwd"}
+            required = {"action", "request_id", "project_path", "operation", "argv", "cwd", "project_snapshot_sha256"}
             if set(rpc) != required or rpc["operation"] != "package_script":
                 raise ValueError("Skema process start tidak valid.")
             token = envelope["grant"]
@@ -103,7 +116,7 @@ class ExecutorRequestHandler:
                 raise ValueError("Process stop wajib membawa tepat satu grant.")
             required = {
                 "action", "request_id", "project_path", "operation",
-                "process_id", "argv", "cwd",
+                "process_id", "argv", "cwd", "project_snapshot_sha256",
             }
             if set(rpc) != required or rpc["operation"] != "stop_process":
                 raise ValueError("Skema process stop tidak valid.")
@@ -120,6 +133,7 @@ class ExecutorRequestHandler:
                 "operation": rpc["operation"],
                 "argv": rpc["argv"],
                 "cwd": rpc["cwd"],
+                "project_snapshot_sha256": rpc["project_snapshot_sha256"],
             }
             request = _request_from_payload(request_payload, self.granted_root)
             result = self.process_controller.stop(

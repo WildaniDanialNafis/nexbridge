@@ -10,6 +10,7 @@ Status: the Agent now routes its production execution paths through the owner Br
 - `packaging/systemd/nexbridge-executor.service` and `nexbridge-agent.service` provide hardened unit templates. The Agent service runs without the shared credential group and sees the project tree read-only; the Executor service gets write access only to the configured project tree/cache/socket paths.
 - `scripts/run-broker-console.sh` starts the foreground Broker as `nexbridge-broker` while retaining the owner's terminal.
 - Runtime config and Agent environment examples are in `agent/runtime.env.example` and `agent/agent-service.env.example`.
+- Agent and Broker require only project-directory traversal and `package.json` read access; the Agent unit also mounts the project tree read-only. The Executor runs all granted projects under one UID and currently receives write access to the whole configured project tree. A script in one project can therefore access other granted projects; there is no per-project OS sandbox yet.
 
 These are templates and entrypoints only. No root installer, user/group creation, ACL grant/revoke workflow, application copy to `/opt/nexbridge`, secret generation/rotation, environment-file installation, or systemd enablement is implemented. Do not install or enable these templates yet. A real Ubuntu host must prove the configured UID, group, file, project, TTY, and socket permissions before the runtime can be considered operational.
 
@@ -43,5 +44,7 @@ These are templates and entrypoints only. No root installer, user/group creation
 7. **Read-only Git metadata is reduced in production.** Remote URL and recent-commit enrichment needs a narrowly scoped read-only Executor API before it can be restored without prompting for each additional query.
 8. **Git destination/config binding remains incomplete.** The owner approval binds the exact Git argv, but it does not yet bind a snapshot of `.git/config` or display and sign the resolved remote URL. Do not approve Git network mutations for untrusted repositories until remote destination and config are bound to approval.
 9. **Bash is intentionally general-purpose.** A user-approved Bash block can itself invoke Git or other tools; those nested commands are visible in the full script preview but do not receive the dedicated `git_*` argv validator. Do not approve untrusted Bash scripts, and do not treat this path as production-safe until the project snapshot and Git configuration are bound to approval.
+
+10. **Per-project OS isolation is missing.** The Executor service UID can read/write every project in the configured root. A script approved in one project can access other granted projects. Do not run mutually untrusted projects under this shared Executor identity; add per-project worker isolation or a per-invocation sandbox before production.
 
 Do not enable isolated mode, install services, change host permissions, merge, or deploy until the remaining integration and host acceptance criteria pass. CI success is not production security proof. Production remains **NO-GO**.

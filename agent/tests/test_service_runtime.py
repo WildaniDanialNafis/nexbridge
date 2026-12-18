@@ -175,6 +175,7 @@ class RuntimeEntrypointTests(unittest.TestCase):
         broker = (root / "agent/nexbridge_agent/broker_main.py").read_text(encoding="utf-8")
         executor = (root / "agent/nexbridge_agent/executor_main.py").read_text(encoding="utf-8")
         self.assertIn("load_executor_instance_id(", broker)
+        self.assertIn("validate_executor_socket_file(", broker)
         self.assertIn("require_controlling_tty()", broker)
         self.assertIn("secrets.token_hex(32)", executor)
         self.assertIn("write_executor_instance_id(", executor)

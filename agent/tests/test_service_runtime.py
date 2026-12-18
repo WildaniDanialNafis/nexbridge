@@ -249,7 +249,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 validate_project_access(root, {"alpha"}, role="agent")
             (root / "outside").mkdir()
             with patch("nexbridge_agent.service_runtime.os.access", return_value=True):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(PermissionError):
                     validate_project_access(root, {"outside"}, role="broker")
             (project / "package.json").unlink()
             (project / "package.json").symlink_to(project / "missing.json")

@@ -81,7 +81,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 validate_agent_project_root(root, {"alpha"})
             manifest.chmod(0o444)
-            project.chmod(0o511)
+            project.chmod(0o111)
             root.chmod(0o555)
             try:
                 self.assertEqual(validate_agent_project_root(root, {"alpha"}), root.resolve())

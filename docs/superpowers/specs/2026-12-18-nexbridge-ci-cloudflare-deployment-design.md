@@ -16,7 +16,7 @@ The dashboard is a remote-control surface for an Ubuntu Agent. Successful deploy
 - Validate the OpenNext Cloudflare build and Wrangler dry-run builds for both Workers without production credentials.
 - Provide a manually triggered production workflow with an explicit confirmation, GitHub Environment approval, and secrets stored outside the repository.
 - Deploy the relay and dashboard as independently selectable targets.
-- Keep the dashboard off the public `workers.dev` hostname and block its deployment until Cloudflare Access (or equivalent authentication) is configured on a custom domain.
+- Publish the dashboard on its `workers.dev` hostname only behind a hostname-based Cloudflare Access application; a custom domain is optional. Block dashboard deployment until the Access policy is configured and verified.
 - Document Cloudflare setup, required secrets/variables, and post-deployment smoke checks.
 
 ## Non-goals
@@ -69,10 +69,10 @@ On pull requests to `main` and pushes to `main`:
 ### Release verification
 
 - CI must pass before a PR is considered ready.
-- After deployment, verify the relay health response, authenticated WebSocket handshake, Agent online status, dashboard access through the protected custom domain, and one harmless read-only workspace operation.
+- After deployment, verify the relay health response, authenticated WebSocket handshake, Agent online status, dashboard access through the protected workers.dev or custom hostname, and one harmless read-only workspace operation.
 - Never test remote command execution with destructive commands.
 - Production deployment is not performed by this implementation task.
 
 ## Remaining operator inputs
 
-The Cloudflare account, API token, custom domain, Access policy, relay URL, device ID, and production secrets are account-specific and must be supplied/configured by the owner in Cloudflare and GitHub Environment settings. They must never be guessed or committed.
+The Cloudflare account, API token, dashboard hostname, Access policy, relay URL, device ID, and production secrets are account-specific and must be supplied/configured by the owner in Cloudflare and GitHub Environment settings. They must never be guessed or committed.

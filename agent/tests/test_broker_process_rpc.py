@@ -44,11 +44,17 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             executor_name = f"@nexbridge-executor-rpc-{suffix}"
             broker_name = f"@nexbridge-owner-broker-rpc-{suffix}"
             authority = HMACGrantAuthority(b"p" * 32, f"executor-rpc-{suffix}")
+            snapshot_store = Path(temp) / "snapshots"
+            workspace_store = Path(temp) / "workspaces"
+            snapshot_store.mkdir(mode=0o700)
+            workspace_store.mkdir(mode=0o700)
             table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20)
             controller = ExecutorProcessController(
                 granted_root=root,
                 granted_projects={"sample"},
                 authority=authority,
+                snapshot_store=snapshot_store,
+                workspace_store=workspace_store,
                 process_table=table,
             )
             handler = ExecutorRequestHandler(

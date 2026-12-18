@@ -40,6 +40,26 @@ class UnixIPCTest(unittest.TestCase):
         finally:
             left.close(); right.close()
 
+    def test_rejects_duplicate_json_keys(self):
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            payload = b'{"role":"agent","role":"executor"}'
+            left.sendall(struct.pack("!I", len(payload)) + payload)
+            with self.assertRaisesRegex(ValueError, "duplikat"):
+                receive_json(right)
+        finally:
+            left.close(); right.close()
+
+    def test_rejects_non_finite_json_values(self):
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            payload = b'{"expires_at":NaN}'
+            left.sendall(struct.pack("!I", len(payload)) + payload)
+            with self.assertRaisesRegex(ValueError, "numerik"):
+                receive_json(right)
+        finally:
+            left.close(); right.close()
+
     def test_rejects_non_object_json(self):
         left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:

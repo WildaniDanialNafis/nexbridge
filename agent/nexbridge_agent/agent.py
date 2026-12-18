@@ -20,7 +20,7 @@ from .audit import AuditLog
 from .sandbox import build_sandbox_command, cache_directory, verify_sandbox
 from .runtime_guard import validate_execution_target
 from .broker_service import request_execution, request_process_rpc
-from .service_runtime import parse_project_names, parse_uid, require_distinct_service_uids, validate_agent_metadata_mount, validate_agent_project_root, validate_service_identity
+from .service_runtime import parse_project_names, parse_uid, require_distinct_service_uids, validate_account_groups, validate_agent_metadata_mount, validate_agent_project_root, validate_named_group_id, validate_service_identity
 
 try:
     from websockets.asyncio.client import connect
@@ -1444,8 +1444,11 @@ async def run() -> None:
         approval_gid = parse_uid("NEXBRIDGE_APPROVAL_GID", os.environ.get("NEXBRIDGE_APPROVAL_GID", ""))
         require_distinct_service_uids(agent_uid=agent_uid, broker_uid=broker_uid, executor_uid=executor_uid)
         validate_service_identity("agent", expected_uid=agent_uid)
-        if approval_gid in {os.getegid(), *os.getgroups()}:
-            raise PermissionError("Agent must not be a member of the approval-key group.")
+        validate_named_group_id("nexbridge-approval", approval_gid)
+        validate_account_groups(
+            agent_uid,
+            forbidden_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write"},
+        )
         if not broker_socket_name or not broker_socket_name.startswith("@nexbridge-"):
             raise RuntimeError("Production Agent requires an abstract NEXBRIDGE_BROKER_SOCKET.")
         broker_projects = set(parse_project_names(os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "")))

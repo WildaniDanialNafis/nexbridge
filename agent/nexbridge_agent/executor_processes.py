@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
 import signal
 import subprocess
 import threading
@@ -33,6 +34,7 @@ class _ProcessRecord:
     exit_code: int | None = None
     stop_requested: bool = False
     reader: threading.Thread | None = None
+    cleanup_path: Path | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -54,19 +56,45 @@ class ExecutorProcessTable:
         self._records: dict[str, _ProcessRecord] = {}
         self._lock = threading.RLock()
 
-    def start(self, *, project: Path, argv: list[str], environment: dict[str, str], script: str = "", package_manager: str = "") -> dict[str, Any]:
+    def start(
+        self,
+        *,
+        project: Path,
+        argv: list[str],
+        environment: dict[str, str],
+        script: str = "",
+        package_manager: str = "",
+        working_directory: Path | None = None,
+        launcher_argv: list[str] | None = None,
+        launcher_cwd: Path | None = None,
+        cleanup_path: Path | None = None,
+    ) -> dict[str, Any]:
         project = Path(project).resolve(strict=True)
-        if not project.is_dir() or not isinstance(argv, list) or not argv:
-            raise ValueError("Proyek atau argumen proses tidak valid.")
+        cwd = Path(working_directory or project).resolve(strict=True)
+        if not project.is_dir() or not cwd.is_dir() or not isinstance(argv, list) or not argv:
+            raise ValueError("Proyek, direktori kerja, atau argumen proses tidak valid.")
         if any(not isinstance(part, str) or not part or "\x00" in part for part in argv):
             raise ValueError("Argumen proses tidak valid.")
+        if (
+            not isinstance(launcher_argv, list)
+            or not launcher_argv
+            or any(not isinstance(part, str) or not part or "\x00" in part for part in launcher_argv)
+            or launcher_cwd is None
+        ):
+            raise PermissionError("Executor process table requires the isolated Landlock launcher.")
+        spawn_argv = launcher_argv
+        spawn_cwd = Path(launcher_cwd).resolve(strict=True)
+        if cleanup_path is not None:
+            cleanup_path = Path(cleanup_path).resolve(strict=True)
+            if cleanup_path == project or cleanup_path == cwd:
+                raise ValueError("Workspace cleanup path cannot be the project or execution directory.")
         with self._lock:
             active = sum(record.status in {"running", "stopping"} for record in self._records.values())
             if active >= self.max_active:
                 raise RuntimeError("Batas proses aktif executor tercapai.")
             process = subprocess.Popen(
-                argv,
-                cwd=project,
+                spawn_argv,
+                cwd=spawn_cwd,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -85,6 +113,7 @@ class ExecutorProcessTable:
                 process=process,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
+                cleanup_path=cleanup_path,
             )
             self._records[process_id] = record
             self._trim_history_locked()
@@ -136,6 +165,19 @@ class ExecutorProcessTable:
         with record.lock:
             record.exit_code = exit_code
             record.status = "stopped" if record.stop_requested else ("completed" if exit_code == 0 else "failed")
+        self._cleanup_workspace(record)
+
+    @staticmethod
+    def _cleanup_workspace(record: _ProcessRecord) -> None:
+        path = record.cleanup_path
+        if path is None:
+            return
+        try:
+            if path.is_symlink() or not path.is_dir():
+                return
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            return
 
     @staticmethod
     def _terminate_group(record: _ProcessRecord, sig: int) -> None:

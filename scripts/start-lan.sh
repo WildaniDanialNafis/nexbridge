@@ -106,7 +106,7 @@ if [[ "${#LAN_IP_ARRAY[@]}" -gt 1 ]]; then
     [[ "$address" == "$LAN_IP" ]] || printf '  http://%s:3001\n' "$address"
   done
 fi
-printf 'Execution : systemd user-scope sandbox + local terminal approval\n'
+printf 'Execution : systemd transient user-service sandbox + local terminal approval\n'
 printf 'Projects  : package.json projects directly inside ~/Downloads\n'
 printf 'Directory : ~/Downloads\n'
 printf 'Log files : %s\n\n' "$LOG_DIR"

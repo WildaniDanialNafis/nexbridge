@@ -429,6 +429,16 @@ class ProcessManager:
                 reason=type(exc).__name__,
                 operator_email=operator_email,
             )
+            await self.send({
+                "type": "audit_event",
+                "event": "local_approval_unavailable",
+                "request_id": request_id,
+                "project": project,
+                "operation": operation,
+                "command_sha256": command_digest,
+                "approved": False,
+                "operator_email": operator_email,
+            })
             raise
         self._audit(
             "local_approval_result",
@@ -440,6 +450,16 @@ class ProcessManager:
             approval_method="agent_host_tty",
             operator_email=operator_email,
         )
+        await self.send({
+            "type": "audit_event",
+            "event": "local_approval_result",
+            "request_id": request_id,
+            "project": project,
+            "operation": operation,
+            "command_sha256": command_digest,
+            "approved": approved,
+            "operator_email": operator_email,
+        })
         if not approved:
             raise ValueError("Persetujuan lokal ditolak. Operasi dibatalkan.")
 

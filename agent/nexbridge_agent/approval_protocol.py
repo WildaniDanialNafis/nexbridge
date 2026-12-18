@@ -48,9 +48,13 @@ def canonical_project_path(project_path: Path, granted_root: Path) -> Path:
 
 
 def command_digest(
-    argv: list[str], working_directory: Path, *, operation: str | None = None
+    argv: list[str],
+    working_directory: Path,
+    *,
+    operation: str | None = None,
+    _package_manifest_bytes: bytes | None = None,
 ) -> str:
-    """Hash argv, cwd, and package manifest bytes for package-script approvals."""
+    """Hash argv, cwd, and the exact package manifest bytes for package scripts."""
     if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV_ITEMS:
         raise ValueError("Argumen eksekusi kosong atau melebihi batas.")
     if any(
@@ -73,7 +77,16 @@ def command_digest(
             raise ValueError("package.json harus berupa file reguler tanpa symlink.")
         if manifest.stat().st_size > 1_048_576:
             raise ValueError("package.json melebihi batas ukuran persetujuan.")
-        context_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        manifest_bytes = (
+            manifest.read_bytes()
+            if _package_manifest_bytes is None
+            else _package_manifest_bytes
+        )
+        if not isinstance(manifest_bytes, bytes) or len(manifest_bytes) > 1_048_576:
+            raise ValueError("package.json melebihi batas ukuran persetujuan.")
+        context_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    elif _package_manifest_bytes is not None:
+        raise ValueError("Manifest bytes hanya valid untuk package_script.")
     payload = json.dumps(
         {"argv": argv, "cwd": str(cwd), "context_sha256": context_sha256},
         ensure_ascii=False,
@@ -81,7 +94,6 @@ def command_digest(
         sort_keys=True,
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
-
 
 @dataclass(frozen=True, slots=True)
 class ApprovalRequest:

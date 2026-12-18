@@ -161,6 +161,7 @@ class ExecutorProcessTable:
         except subprocess.TimeoutExpired:
             self._terminate_group(record, signal.SIGKILL)
             exit_code = record.process.wait()
+        self._terminate_group(record, signal.SIGKILL)
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
@@ -230,6 +231,7 @@ class ExecutorProcessTable:
         except subprocess.TimeoutExpired:
             self._terminate_group(record, signal.SIGKILL)
             record.process.wait()
+        self._terminate_group(record, signal.SIGKILL)
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
@@ -291,6 +293,7 @@ class ExecutorProcessTable:
             except subprocess.TimeoutExpired:
                 self._terminate_group(record, signal.SIGKILL)
                 record.process.wait()
+            self._terminate_group(record, signal.SIGKILL)
             if record.reader is not None:
                 record.reader.join(timeout=5)
             self._cleanup_workspace(record)

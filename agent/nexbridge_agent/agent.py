@@ -577,7 +577,8 @@ class ProcessManager:
         env = os.environ.copy()
         env["GIT_TERMINAL_PROMPT"] = "0"
         async def capture(*args: str) -> tuple[int, str]:
-            proc = await asyncio.create_subprocess_exec(git, *args, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            launch_argv = self._sandbox_argv(path, [git, *args])
+            proc = await asyncio.create_subprocess_exec(*launch_argv, cwd=str(path), env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
             return proc.returncode or 0, raw.decode("utf-8", errors="replace")[-16000:]
 
@@ -686,7 +687,10 @@ class ProcessManager:
             await self.send({"type": "git_result", "request_id": request_id, "project": project, "action": action, "success": proc.returncode == 0, "exit_code": proc.returncode, "output": output or ("Git operation completed." if proc.returncode == 0 else "Git operation failed.")})
             await self.git_status(project)
         except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             await proc.wait()
             self._audit("git_action_finished", request_id=request_id, project=project, action=action, success=False, outcome="timeout")
             raise ValueError("Operasi Git melewati batas waktu 90 detik.")

@@ -319,7 +319,7 @@ class ExecutorCommandSandbox:
         if (
             not self.cache_root.is_dir()
             or cache_info.st_uid != os.geteuid()
-            or stat.S_IMODE(cache_info.st_mode) & 0o077
+            or stat.S_IMODE(cache_info.st_mode) != 0o700
         ):
             raise PermissionError("Executor cache root must be private and owned by the Executor UID.")
         if not isinstance(inaccessible_paths, (list, tuple)) or not inaccessible_paths:
@@ -360,7 +360,7 @@ class ExecutorCommandSandbox:
             raise PermissionError("Executor project cache must not be a symlink.")
         reject_extended_acl(cache, "Executor project cache")
         metadata = cache.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
             raise PermissionError("Executor project cache must be private and Executor-owned.")
         os.chmod(cache, 0o700)
         return cache.resolve(strict=True)

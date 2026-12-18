@@ -167,7 +167,9 @@ def load_grant_key(
     if (
         not stat.S_ISDIR(parent.st_mode)
         or parent.st_uid != expected_owner_uid
-        or stat.S_IMODE(parent.st_mode) & 0o022
+        or parent.st_gid != expected_gid
+        or stat.S_IMODE(parent.st_mode) != 0o750
+        or parent.resolve(strict=True) != key_path.parent
         or not stat.S_ISREG(metadata.st_mode)
         or metadata.st_uid != expected_owner_uid
         or metadata.st_gid != expected_gid

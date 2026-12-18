@@ -980,7 +980,8 @@ class ProcessManager:
         request_id: str | None = None,
         operator_email: str | None = None,
     ) -> None:
-        self._assert_direct_execution_allowed()
+        if self.execution_mode != "production":
+            self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             raise ValueError("Proyek ini belum memiliki repository Git lokal.")
@@ -1017,6 +1018,35 @@ class ProcessManager:
         mutating = action in {"fetch", "pull", "push", "stage_all", "commit", "checkout"}
         if mutating and not approved:
             raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
+        if self.execution_mode == "production":
+            operation = {
+                "fetch": "git_fetch",
+                "pull": "git_pull",
+                "push": "git_push",
+                "stage_all": "git_stage",
+                "commit": "git_commit",
+                "checkout": "git_checkout",
+            }.get(action, "command_console")
+            result = await self._request_remote_execution(
+                project=project, operation=operation, argv=[git, *args],
+                request_id=request_id, operator_email=operator_email,
+            )
+            success = result.get("ok") is True and result.get("timed_out") is not True
+            output = result.get("output", "")
+            if not isinstance(output, str):
+                output = ""
+            self._audit(
+                "git_action_finished", request_id=request_id, project=project,
+                action=action, success=success, exit_code=result["exit_code"],
+                outcome="timeout" if result.get("timed_out") is True else None,
+                operator_email=operator_email,
+            )
+            await self.send({
+                "type": "git_result", "request_id": request_id, "project": project,
+                "action": action, "success": success, "exit_code": result["exit_code"],
+                "output": output or ("Git operation completed." if success else "Git operation failed."),
+            })
+            return
         if mutating:
             await self._approve_local(project, f"Git {action}", "git " + " ".join(args), request_id, operator_email)
         env = os.environ.copy()

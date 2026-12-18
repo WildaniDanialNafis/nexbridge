@@ -40,7 +40,9 @@ def parse_project_names(value: str) -> frozenset[str]:
     if not isinstance(value, str) or not value:
         raise ValueError("An explicit, non-empty project allowlist is required.")
     names = value.split(",")
-    if len(names) > 32:\n        raise ValueError("Project allowlist is limited to 32 explicit grants.")\n    if any(not item or item != item.strip() for item in names):
+    if len(names) > 32:
+        raise ValueError("Project allowlist is limited to 32 explicit grants.")
+    if any(not item or item != item.strip() for item in names):
         raise ValueError("Project allowlist entries must not be empty or padded.")
     if any(
         not _PROJECT_NAME.fullmatch(name)
@@ -88,8 +90,8 @@ def validate_project_root(root_path: Path, projects: set[str] | frozenset[str]) 
         except ValueError:
             continue
         raise ValueError("Production project root must be outside owner/service home directories.")
-    if not isinstance(projects, (set, frozenset)) or not projects:
-        raise ValueError("An explicit, non-empty project allowlist is required.")
+    if not isinstance(projects, (set, frozenset)) or not projects or len(projects) > 32:
+        raise ValueError("An explicit project allowlist of 1–32 grants is required.")
     for name in projects:
         if (
             not isinstance(name, str)
@@ -313,7 +315,7 @@ class ExecutorCommandSandbox:
         self.granted_root = None
         self.granted_projects = frozenset()
         if granted_root is not None or granted_projects is not None:
-            if granted_root is None or not isinstance(granted_projects, (set, frozenset)) or not granted_projects:
+            if granted_root is None or not isinstance(granted_projects, (set, frozenset)) or not granted_projects or len(granted_projects) > 32:
                 raise ValueError("Executor sandbox project scope requires both root and a non-empty project allowlist.")
             self.granted_root = Path(granted_root).resolve(strict=True)
             if not self.granted_root.is_dir():

@@ -23,7 +23,6 @@ _RUNTIME_KEYS = frozenset({
     "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE",
     "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE",
     "NEXBRIDGE_EXECUTOR_SOCKET",
-    "NEXBRIDGE_EXECUTOR_SOCKET",
     "NEXBRIDGE_BROKER_SOCKET",
 })
 
@@ -38,7 +37,6 @@ class RuntimeConfig:
     allowed_projects: frozenset[str]
     grant_private_key_file: Path
     grant_public_key_file: Path
-    executor_socket: str
     executor_socket: str
     broker_socket: str
 

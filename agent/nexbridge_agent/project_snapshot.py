@@ -419,7 +419,7 @@ def copy_project_snapshot(
         )
         os.fsync(store_fd)
         return SnapshotResult(
-            path=published_path,
+            path=Path(snapshot_store) / destination_name,
             sha256=result.sha256,
             entry_count=result.entry_count,
             total_bytes=result.total_bytes,

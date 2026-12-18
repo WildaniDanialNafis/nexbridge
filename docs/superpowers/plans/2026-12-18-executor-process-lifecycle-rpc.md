@@ -16,7 +16,7 @@ Design: `docs/superpowers/specs/2026-12-18-executor-process-lifecycle-rpc-design
 - Fix the controller's package-script digest verification so it includes the same operation context used by `ApprovalRequest.create`.
 - Add Executor RPC tests for start/read/list/stop, missing grants, mismatched grants, replay, invalid schemas, invalid cursors/IDs, project escape, and wrong peer UID.
 - Add Broker RPC integration tests proving that start/stop require owner approval, read/list do not prompt, grants never appear in Agent responses, request replay is rejected, and projects outside the allowlist are rejected.
-- Ensure all successful process mutations pass through `HMACGrantAuthority.consume` inside the Executor handler.
+- Ensure all successful process mutations pass through `HMACGrantAuthority.consume` inside the executor-local process controller before process-table mutation.
 
 ## Task 2 — Implement strict Executor dispatch
 

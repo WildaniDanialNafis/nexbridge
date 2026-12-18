@@ -26,6 +26,12 @@ The policy does not grant device ioctl or external Unix-socket resolution. It do
 
 Snapshot and workspace paths must be separate, non-overlapping, real directories owned by the current Executor UID. Runtime allowlist entries must be explicit real directories and cannot overlap either path. Symlinks are resolved only for trusted runtime allowlist entries.
 
+## Metadata limitation: not a fully immutable snapshot
+
+Landlock does not restrict several metadata operations, including `stat`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl`, and `access`. The current snapshot copy is owned by the Executor UID, so a sandboxed child running under that same UID can change file or directory metadata (for example, chmod a snapshot file or directory). Landlock still denies content writes/truncation to the snapshot, but metadata changes can invalidate its digest or cause denial of service to later reuse.
+
+Therefore this policy provides **content-write isolation, not complete snapshot immutability**. A production design must make snapshots owned by a separate trusted UID or expose them through a genuinely read-only mount/volume before untrusted commands run. This module does not provision such an identity or mount. Do not describe an Executor-owned snapshot as immutable until that additional boundary is implemented and tested.
+
 ## Process requirements
 
 `apply_landlock` restricts the calling thread and its future descendants. It refuses multi-threaded callers. The production integration must run it inside a fresh single-threaded launcher process created with `close_fds=True`, with no inherited project file descriptors. If `PR_SET_NO_NEW_PRIVS` or any Landlock syscall fails, the launcher must terminate and must never execute the requested command.
@@ -37,7 +43,7 @@ The module does not itself spawn or execute commands. A future launcher must app
 - No Agent/Broker approval integration or signed snapshot digest claim.
 - No Executor-side snapshot creation/verification integration.
 - No process launcher or command-route migration.
-- No per-project UID, mount namespace, or metadata isolation.
+- No per-project UID, read-only mount, or metadata isolation.
 - No network isolation, credential isolation, or remote Git destination binding.
 - No workspace cleanup/quota policy or writeback/export behavior.
 

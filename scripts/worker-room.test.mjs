@@ -152,6 +152,13 @@ test("relay rejects a missing or invalid bearer token", async () => {
   assert.equal(invalid.status, 401);
 });
 
+test("relay rejects an Agent token supplied only in the URL", async () => {
+  const { env } = relayEnvironment();
+  const url = new URL("/ws/ubuntu-main?role=agent&token=agent-secret", "https://relay.example");
+  const response = await worker.fetch(new Request(url, { headers: { Upgrade: "websocket" } }), env);
+  assert.equal(response.status, 401);
+});
+
 test("relay keeps Agent and Dashboard credentials separate", async () => {
   const { env } = relayEnvironment();
   const agentWithDashboardToken = await worker.fetch(

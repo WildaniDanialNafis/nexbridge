@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .project_snapshot import compute_project_snapshot_sha256
+
 _ALLOWED_OPERATIONS = frozenset({
     "package_script",
     "command_console",
@@ -154,6 +156,7 @@ class ApprovalRequest:
     project_path: str
     operation: str
     command_sha256: str
+    project_snapshot_sha256: str | None
 
     @classmethod
     def create(
@@ -165,6 +168,7 @@ class ApprovalRequest:
         operation: str,
         argv: list[str],
         working_directory: Path,
+        project_snapshot_sha256: str | None = None,
     ) -> "ApprovalRequest":
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID tidak valid.")
@@ -175,11 +179,20 @@ class ApprovalRequest:
         cwd = Path(working_directory).resolve(strict=True)
         if cwd != project:
             raise ValueError("Working directory harus tepat di root proyek yang diminta.")
+        snapshot_sha256 = (
+            None if operation == "stop_process"
+            else compute_project_snapshot_sha256(project)
+        )
+        if project_snapshot_sha256 is not None and project_snapshot_sha256 != snapshot_sha256:
+            raise PermissionError("Project snapshot changed or does not match the owner-approved digest.")
+        if operation == "stop_process" and project_snapshot_sha256 is not None:
+            raise ValueError("Stop requests must not carry a new project snapshot.")
         return cls(
             request_id=request_id,
             project_path=str(project),
             operation=operation,
             command_sha256=command_digest(argv, cwd, operation=operation),
+            project_snapshot_sha256=snapshot_sha256,
         )
 
     def fingerprint(self) -> str:
@@ -189,6 +202,7 @@ class ApprovalRequest:
                 "project_path": self.project_path,
                 "operation": self.operation,
                 "command_sha256": self.command_sha256,
+                "project_snapshot_sha256": self.project_snapshot_sha256,
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -293,6 +307,7 @@ class _SignedGrantAuthority:
                 "project_path": request.project_path,
                 "operation": request.operation,
                 "command_sha256": request.command_sha256,
+                "project_snapshot_sha256": request.project_snapshot_sha256,
             },
             "issued_at": now,
             "expires_at": now + ttl_seconds,
@@ -398,6 +413,7 @@ class _SignedGrantAuthority:
             "project_path": request.project_path,
             "operation": request.operation,
             "command_sha256": request.command_sha256,
+            "project_snapshot_sha256": request.project_snapshot_sha256,
         }
         if claims.get("request") != expected_request:
             return False

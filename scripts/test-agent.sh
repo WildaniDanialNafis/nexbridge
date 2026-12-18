@@ -5,6 +5,7 @@ AGENT_DIR="$ROOT/agent"
 cd "$AGENT_DIR"
 
 bash -n "$ROOT/scripts/start-lan.sh"
+bash -n "$ROOT/scripts/run-broker-console.sh"
 
 # Unit tests cover local logic and do not need the websockets runtime package.
 # Prefer the Agent venv when it already exists; otherwise use system Python so

@@ -35,7 +35,10 @@ def main() -> None:
     # No source-tree path is exposed as cwd, HOME, PATH, or a writable cache.
     try:
         os.chdir(workspace)
-        os.execvpe(command[0], command, os.environ.copy())
+        child_environment = os.environ.copy()
+        child_environment.pop("PYTHONPATH", None)
+        child_environment.pop("PYTHONHOME", None)
+        os.execvpe(command[0], command, child_environment)
     except OSError as exc:
         print(f"NexBridge sandbox could not exec command (Landlock ABI {abi}): {exc}", file=sys.stderr, flush=True)
         raise SystemExit(126) from exc

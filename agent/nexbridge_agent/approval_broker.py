@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import re
 import shlex
 from pathlib import Path
 from typing import Protocol
 
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority, SignedApprovalGrant
+from .approval_protocol import (
+    ApprovalRequest,
+    HMACGrantAuthority,
+    SignedApprovalGrant,
+    command_digest,
+)
+
+_PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
+_SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
+_MAX_MANIFEST_BYTES = 1_048_576
+_MAX_SCRIPT_BODY_CHARS = 16_000
 
 
 class ApprovalPrompt(Protocol):
@@ -19,12 +32,59 @@ class ApprovalPrompt(Protocol):
     ) -> bool: ...
 
 
-class OwnerApprovalBroker:
-    """Owner-session approval core, intended to run outside the relay Agent.
+def _package_script_prompt(
+    project: Path,
+    argv: list[str],
+    request: ApprovalRequest,
+) -> str:
+    if (
+        len(argv) != 3
+        or not isinstance(argv[0], str)
+        or not Path(argv[0]).is_absolute()
+        or Path(argv[0]).name not in _PACKAGE_MANAGERS
+        or argv[1] != "run"
+        or not isinstance(argv[2], str)
+        or not _SCRIPT_NAME.fullmatch(argv[2])
+    ):
+        raise ValueError("Approval package script hanya menerima package-manager run <script>.")
 
-    Signed grants are internal broker-to-executor values. A future IPC adapter
-    must forward them directly to the executor, never to Agent or browser.
-    """
+    manifest = project / "package.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise PermissionError("package.json harus berupa file reguler tanpa symlink.")
+    if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
+        raise ValueError("package.json melebihi batas ukuran persetujuan.")
+
+    before_digest = command_digest(argv, project, operation="package_script")
+    manifest_bytes = manifest.read_bytes()
+    after_digest = command_digest(argv, project, operation="package_script")
+    if (
+        not hmac.compare_digest(before_digest, request.command_sha256)
+        or not hmac.compare_digest(after_digest, request.command_sha256)
+    ):
+        raise PermissionError("package.json berubah saat menyiapkan persetujuan owner.")
+
+    try:
+        package = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("package.json bukan UTF-8 JSON yang valid.") from exc
+    scripts = package.get("scripts") if isinstance(package, dict) else None
+    script_body = scripts.get(argv[2]) if isinstance(scripts, dict) else None
+    if not isinstance(script_body, str):
+        raise PermissionError("Script yang diminta tidak ada pada package.json yang disetujui.")
+    if len(script_body) > _MAX_SCRIPT_BODY_CHARS:
+        raise ValueError("Isi package script melebihi batas tampilan persetujuan.")
+
+    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    return (
+        f"{shlex.join(argv)}\n"
+        f"package.json script ({argv[2]}):\n{script_body}\n"
+        f"package.json SHA-256: {manifest_sha256}\n"
+        f"approval fingerprint: {request.command_sha256}"
+    )
+
+
+class OwnerApprovalBroker:
+    """Owner-session approval core; signed grants stay broker-to-executor."""
 
     def __init__(
         self,
@@ -88,10 +148,15 @@ class OwnerApprovalBroker:
             argv=argv,
             working_directory=project,
         )
+        display_command = (
+            _package_script_prompt(project, argv, request)
+            if operation == "package_script"
+            else shlex.join(argv)
+        )
         approved = await self.prompt.approve(
             project=project.name,
             operation=operation,
-            command=shlex.join(argv),
+            command=display_command,
             operator=self._operator_label(operator_email),
         )
         if not approved:

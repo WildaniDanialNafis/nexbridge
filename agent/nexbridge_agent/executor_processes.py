@@ -183,7 +183,7 @@ class ExecutorProcessTable:
                 for name in child_directories:
                     child = current / name
                     info = child.lstat()
-                    if os.path.isdir(child) and not child.is_symlink():
+                    if stat.S_ISDIR(info.st_mode):
                         os.chmod(child, 0o700)
                 for name in files:
                     child = current / name

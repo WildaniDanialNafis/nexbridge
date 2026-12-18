@@ -225,8 +225,8 @@ def apply_no_socket_seccomp() -> None:
     """Deny socket APIs in the command process, including local IPC sockets."""
     machine = platform.machine()
     blocked = {
-        "x86_64": (41, 53, 42, 49, 50, 43, 288, 44, 46, 307, 45, 47, 299, 48, 54, 55, 425, 101, 310, 311, 438, 434, 312, 298, 321),
-        "aarch64": (198, 199, 203, 200, 201, 202, 242, 206, 211, 269, 207, 212, 243, 210, 208, 209, 425, 117, 270, 271, 438, 434, 272, 241, 280),
+        "x86_64": (41, 53, 42, 49, 50, 43, 288, 44, 46, 307, 45, 47, 299, 48, 54, 55, 425, 101, 310, 311, 438, 434, 424, 312, 298, 321),
+        "aarch64": (198, 199, 203, 200, 201, 202, 242, 206, 211, 269, 207, 212, 243, 210, 208, 209, 425, 117, 270, 271, 438, 434, 424, 272, 241, 280),
     }.get(machine)
     if blocked is None:
         raise LandlockError("No verified seccomp syscall table exists for this architecture.")

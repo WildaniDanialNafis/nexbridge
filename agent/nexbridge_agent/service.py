@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import os
+import re
+import signal
+import sys
+from pathlib import Path
+
+from .approval import LocalApprovalGate
+from .approval_broker import OwnerApprovalBroker
+from .approval_protocol import HMACGrantAuthority
+from .broker_service import OwnerBrokerServer
+from .executor_process_control import ExecutorProcessController
+from .executor_processes import ExecutorProcessTable
+from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
+from .service_runtime import (
+    ExecutorCommandSandbox,
+    load_grant_key,
+    parse_project_names,
+    parse_uid,
+    require_distinct_service_uids,
+    validate_project_root,
+    validate_service_identity,
+)
+
+_INSTANCE_ID = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+
+
+def _required(env: dict[str, str], name: str) -> str:
+    value = env.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"{name} is required for isolated NexBridge services.")
+    return value
+
+
+def _absolute_path(env: dict[str, str], name: str) -> Path:
+    value = Path(_required(env, name))
+    if not value.is_absolute() or value.is_symlink():
+        raise RuntimeError(f"{name} must be an absolute, non-symlink path.")
+    return value
+
+
+def _common_config(env: dict[str, str]) -> dict:
+    agent_uid = parse_uid("NEXBRIDGE_AGENT_UID", _required(env, "NEXBRIDGE_AGENT_UID"))
+    broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", _required(env, "NEXBRIDGE_BROKER_UID"))
+    executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
+    approval_gid = parse_uid("NEXBRIDGE_APPROVAL_GID", _required(env, "NEXBRIDGE_APPROVAL_GID"))
+    require_distinct_service_uids(
+        agent_uid=agent_uid,
+        broker_uid=broker_uid,
+        executor_uid=executor_uid,
+    )
+    projects = parse_project_names(_required(env, "NEXBRIDGE_PROJECTS"))
+    project_root = validate_project_root(_absolute_path(env, "NEXBRIDGE_PROJECT_ROOT"), projects)
+    instance_id = _required(env, "NEXBRIDGE_EXECUTOR_INSTANCE_ID")
+    if not _INSTANCE_ID.fullmatch(instance_id):
+        raise RuntimeError("NEXBRIDGE_EXECUTOR_INSTANCE_ID must be a random URL-safe identifier of 32–128 characters.")
+    if approval_gid <= 0:
+        raise RuntimeError("NEXBRIDGE_APPROVAL_GID must be a non-root group ID.")
+    return {
+        "agent_uid": agent_uid,
+        "broker_uid": broker_uid,
+        "executor_uid": executor_uid,
+        "approval_gid": approval_gid,
+        "projects": set(projects),
+        "project_root": project_root,
+        "instance_id": instance_id,
+        "key_file": _absolute_path(env, "NEXBRIDGE_GRANT_KEY_FILE"),
+    }
+
+
+def _require_group(gid: int) -> None:
+    if gid not in {os.getegid(), *os.getgroups()}:
+        raise PermissionError("NexBridge service must be a member of the approval group.")
+
+
+def _require_owner_tty() -> None:
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise RuntimeError("Owner Broker must run in the logged-in owner's interactive terminal.")
+    try:
+        descriptor = os.open("/dev/tty", os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
+    except OSError as exc:
+        raise RuntimeError("Owner Broker requires an accessible controlling /dev/tty.") from exc
+    try:
+        if not os.isatty(descriptor):
+            raise RuntimeError("Owner Broker controlling terminal is not a TTY.")
+    finally:
+        os.close(descriptor)
+
+
+def run_executor(env: dict[str, str] | None = None) -> None:
+    values = dict(os.environ if env is None else env)
+    config = _common_config(values)
+    validate_service_identity("executor", expected_uid=config["executor_uid"])
+    _require_group(config["approval_gid"])
+
+    socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
+    replay_db = _absolute_path(values, "NEXBRIDGE_EXECUTOR_REPLAY_DB")
+    cache_root = _absolute_path(values, "NEXBRIDGE_EXECUTOR_CACHE_ROOT")
+    state_dir = replay_db.parent
+    if state_dir.is_symlink() or not state_dir.is_dir():
+        raise RuntimeError("Executor replay state directory must already exist.")
+    key = load_grant_key(
+        config["key_file"],
+        expected_gid=config["approval_gid"],
+        expected_owner_uid=0,
+    )
+    authority = HMACGrantAuthority(
+        key,
+        config["instance_id"],
+        consumed_store_path=replay_db,
+    )
+    inaccessible = [
+        config["key_file"].parent,
+        state_dir,
+        socket_path.parent,
+    ]
+    sandbox = ExecutorCommandSandbox(
+        cache_root=cache_root,
+        inaccessible_paths=inaccessible,
+    )
+    sandbox.verify(config["project_root"] / sorted(config["projects"])[0])
+    process_table = ExecutorProcessTable(command_builder=sandbox)
+    controller = ExecutorProcessController(
+        granted_root=config["project_root"],
+        granted_projects=config["projects"],
+        authority=authority,
+        process_table=process_table,
+    )
+    handler = ExecutorRequestHandler(
+        granted_root=config["project_root"],
+        broker_uid=config["broker_uid"],
+        authority=authority,
+        process_controller=controller,
+        command_builder=sandbox,
+    )
+    server = ExecutorUnixServer(
+        socket_path=socket_path,
+        handler=handler,
+        socket_mode=0o660,
+        socket_gid=config["approval_gid"],
+    )
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
+    signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
+    print("NexBridge Executor ready; only the configured owner Broker UID is accepted.")
+    server.serve_forever()
+
+
+def run_broker(env: dict[str, str] | None = None) -> None:
+    values = dict(os.environ if env is None else env)
+    config = _common_config(values)
+    validate_service_identity("broker", expected_uid=config["broker_uid"])
+    _require_group(config["approval_gid"])
+    _require_owner_tty()
+
+    socket_name = _required(values, "NEXBRIDGE_BROKER_SOCKET")
+    if not socket_name.startswith("@"):
+        raise RuntimeError("NEXBRIDGE_BROKER_SOCKET must be an abstract @nexbridge-* socket name.")
+    executor_socket = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
+    key = load_grant_key(
+        config["key_file"],
+        expected_gid=config["approval_gid"],
+        expected_owner_uid=0,
+    )
+    authority = HMACGrantAuthority(key, config["instance_id"])
+    server = OwnerBrokerServer(
+        socket_name=socket_name,
+        agent_uid=config["agent_uid"],
+        executor_socket_name=str(executor_socket),
+        executor_uid=config["executor_uid"],
+        granted_root=config["project_root"],
+        granted_projects=config["projects"],
+        prompt=LocalApprovalGate(),
+        authority=authority,
+    )
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
+    signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
+    print("NexBridge Owner Broker ready; keep this terminal open for owner approvals.")
+    server.serve_forever()
+
+
+def main() -> None:
+    if len(sys.argv) != 2 or sys.argv[1] not in {"broker", "executor"}:
+        raise SystemExit("Usage: python -m nexbridge_agent.service {broker|executor}")
+    if sys.argv[1] == "broker":
+        run_broker()
+    else:
+        run_executor()
+
+
+if __name__ == "__main__":
+    main()

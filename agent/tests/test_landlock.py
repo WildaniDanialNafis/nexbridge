@@ -138,6 +138,51 @@ print("process-group restrictions active")
 
 
 class LandlockIntegrationTests(unittest.TestCase):
+    def test_exact_runtime_file_allowlist_does_not_expose_sibling_files(self):
+        try:
+            abi = query_landlock_abi()
+        except (LandlockUnavailable, OSError) as exc:
+            self.skipTest(str(exc))
+        if abi < 3 or abi > 11:
+            self.skipTest(f"Landlock ABI {abi} is outside the tested integration range.")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshot = root / "snapshot"
+            workspace = root / "workspace"
+            runtime_dir = root / "runtime"
+            for directory in (snapshot, workspace, runtime_dir):
+                directory.mkdir()
+            allowed_file = runtime_dir / "allowed.conf"
+            denied_file = runtime_dir / "secret.conf"
+            allowed_file.write_text("runtime config", encoding="utf-8")
+            denied_file.write_text("not allowlisted", encoding="utf-8")
+            script = f"""
+from pathlib import Path
+from nexbridge_agent.landlock import apply_landlock
+apply_landlock(
+    snapshot_path=Path({str(snapshot)!r}),
+    workspace_path=Path({str(workspace)!r}),
+    runtime_paths=[Path({str(Path(sys.prefix).resolve())!r})],
+    runtime_files=[Path({str(allowed_file)!r})],
+)
+assert Path({str(allowed_file)!r}).read_text(encoding="utf-8") == "runtime config"
+try:
+    Path({str(denied_file)!r}).read_text(encoding="utf-8")
+except PermissionError:
+    pass
+else:
+    raise AssertionError("non-allowlisted sibling runtime file was readable")
+"""
+            result = subprocess.run(
+                [sys.executable, "-c", script],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+
     def test_snapshot_is_read_only_workspace_is_writable_and_siblings_are_denied(self):
         try:
             abi = query_landlock_abi()

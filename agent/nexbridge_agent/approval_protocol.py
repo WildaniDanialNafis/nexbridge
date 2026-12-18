@@ -43,12 +43,12 @@ def canonical_project_path(project_path: Path, granted_root: Path) -> Path:
         raise ValueError("Proyek harus berupa direktori langsung di bawah root grant.")
     package_file = project / "package.json"
     if package_file.is_symlink() or not package_file.is_file():
-        raise ValueError("Proyek grant harus memiliki package.json reguler.")
+        raise ValueError("Proyek grant harus memiliki package.json reguler tanpa symlink.")
     return project
 
 
 def command_digest(
-    argv: list[str], working_directory: Path, *, operation: str
+    argv: list[str], working_directory: Path, *, operation: str | None = None
 ) -> str:
     """Hash argv, cwd, and package manifest bytes for package-script approvals."""
     if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV_ITEMS:

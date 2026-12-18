@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
     parse_env_file_text,
+    load_executor_instance_id,
     load_grant_key,
     parse_runtime_values,
     require_controlling_tty,
@@ -88,6 +89,32 @@ class RuntimeConfigParsingTests(unittest.TestCase):
 
 
 class RuntimeConfigFileTests(unittest.TestCase):
+    def test_broker_loads_executor_instance_id_from_executor_owned_group_file(self):
+        instance_id = "a" * 64
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(instance_id.encode("ascii"), SimpleNamespace(st_gid=1200)),
+        ) as read:
+            loaded = load_executor_instance_id(
+                Path("/run/nexbridge/executor.instance"),
+                expected_gid=1200,
+                expected_owner_uid=1103,
+            )
+        self.assertEqual(loaded, instance_id)
+        self.assertEqual(read.call_args.kwargs["expected_owner_uid"], 1103)
+        self.assertEqual(read.call_args.kwargs["expected_gid"], 1200)
+
+        with patch(
+            "nexbridge_agent.service_runtime._read_open_file",
+            return_value=(b"not-an-instance-id", SimpleNamespace(st_gid=1200)),
+        ):
+            with self.assertRaises(PermissionError):
+                load_executor_instance_id(
+                    Path("/run/nexbridge/executor.instance"),
+                    expected_gid=1200,
+                    expected_owner_uid=1103,
+                )
+
     def test_load_runtime_config_requires_file_group_to_match_shared_gid(self):
         content = (
             "NEXBRIDGE_AGENT_UID=1101\n"

@@ -79,12 +79,11 @@ class ExecutorRequestHandler:
                 raise ValueError("Grant process start tidak valid.")
             request_payload = {key: rpc[key] for key in required if key != "action"}
             request = _request_from_payload(request_payload, self.granted_root)
-            if not self.authority.consume(SignedApprovalGrant(token), request):
-                raise PermissionError("Grant process start tidak valid, kedaluwarsa, atau sudah digunakan.")
             result = self.process_controller.start(
                 project_path=request.project_path,
                 argv=rpc["argv"],
                 request=request,
+                grant=SignedApprovalGrant(token),
             )
             return {"ok": True, "action": action, "request_id": request.request_id, **result}
 
@@ -112,12 +111,11 @@ class ExecutorRequestHandler:
                 "cwd": rpc["cwd"],
             }
             request = _request_from_payload(request_payload, self.granted_root)
-            if not self.authority.consume(SignedApprovalGrant(token), request):
-                raise PermissionError("Grant process stop tidak valid, kedaluwarsa, atau sudah digunakan.")
             result = self.process_controller.stop(
                 project_path=request.project_path,
                 process_id=process_id,
                 request=request,
+                grant=SignedApprovalGrant(token),
             )
             return {"ok": True, "action": action, "request_id": request.request_id, **result}
 

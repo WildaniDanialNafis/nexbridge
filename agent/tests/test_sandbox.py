@@ -29,6 +29,7 @@ class SandboxCommandTest(unittest.TestCase):
             )
         self.assertEqual(command[0], "/usr/bin/systemd-run")
         self.assertIn("--property=NoNewPrivileges=yes", command)
+        self.assertIn("--property=PrivateUsers=yes", command)
         self.assertIn("--property=ProtectSystem=strict", command)
         self.assertIn("--property=PrivateTmp=yes", command)
         self.assertIn("--property=PrivateDevices=yes", command)

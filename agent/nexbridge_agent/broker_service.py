@@ -13,6 +13,7 @@ from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
 _SOCKET_NAME = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
+_EXECUTOR_SOCKET_FILE = re.compile(r"^executor-[a-f0-9]{64}\.sock$")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
@@ -24,6 +25,21 @@ def _abstract_address(name: str) -> str:
     if not isinstance(name, str) or not _SOCKET_NAME.fullmatch(name):
         raise ValueError("Nama abstract socket NexBridge tidak valid.")
     return "\0" + name[1:]
+
+
+def _executor_socket_name(name: str) -> str:
+    if isinstance(name, str) and name.startswith("@"):
+        _abstract_address(name)
+        return name
+    path = Path(name) if isinstance(name, str) else Path()
+    if (
+        not path.is_absolute()
+        or path.parent != Path("/run/nexbridge")
+        or not _EXECUTOR_SOCKET_FILE.fullmatch(path.name)
+        or path.parent.is_symlink()
+    ):
+        raise ValueError("Executor socket must be a per-instance file directly under /run/nexbridge.")
+    return str(path)
 
 
 class OwnerBrokerServer:
@@ -46,8 +62,7 @@ class OwnerBrokerServer:
         if type(executor_uid) is not int or executor_uid < 0:
             raise ValueError("Executor UID tidak valid.")
         self.socket_address = _abstract_address(socket_name)
-        self.executor_socket_name = executor_socket_name
-        _abstract_address(executor_socket_name)
+        self.executor_socket_name = _executor_socket_name(executor_socket_name)
         self.agent_uid = agent_uid
         self.executor_uid = executor_uid
         self.granted_root = Path(granted_root)

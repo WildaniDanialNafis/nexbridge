@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from nexbridge_agent.service_runtime import (
     parse_env_file_text,
+    load_grant_key,
     parse_runtime_values,
     require_controlling_tty,
     require_systemd_unit,
@@ -190,6 +191,15 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 executor_uid=1103,
                 shared_gid=1200,
             )
+
+    def test_grant_key_loader_rejects_symlinked_path_components(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "real"
+            target.mkdir()
+            link = Path(temporary) / "alias"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(PermissionError):
+                load_grant_key(link / "grant.key", expected_gid=1200)
 
     def test_protected_file_metadata_requires_root_shared_group_regular_single_link_0640(self):
         valid = SimpleNamespace(

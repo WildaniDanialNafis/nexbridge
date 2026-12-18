@@ -7,7 +7,32 @@ from nexbridge_agent.agent import ProcessManager
 from nexbridge_agent.audit import AuditLog
 
 
+class RejectingApprovalGate:
+    async def approve(self, **_kwargs):
+        return False
+
+
 class AgentAuditIntegrationTest(unittest.IsolatedAsyncioTestCase):
+    async def test_dashboard_approval_flag_cannot_bypass_local_agent_approval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "Downloads"
+            project = root / "sample-app"
+            project.mkdir(parents=True)
+            (project / "package.json").write_text('{"name":"sample-app","scripts":{}}', encoding="utf-8")
+            manager = ProcessManager(root, require_local_approval=True, sandbox_required=False)
+            manager.approval_gate = RejectingApprovalGate()
+            try:
+                await manager.handle(json.dumps({
+                    "type": "run_shell_script",
+                    "request_id": "approval-denied-1",
+                    "project": "sample-app",
+                    "script": "printf 'must-not-run\\n'",
+                    "approved": True,
+                }))
+                self.assertEqual(manager.processes, {})
+            finally:
+                await manager.shutdown()
+
     async def test_approved_shell_execution_is_persistently_audited(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "Downloads"

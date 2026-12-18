@@ -390,7 +390,18 @@ class ProcessManager:
         if not self.require_local_approval:
             return
         command_digest = hashlib.sha256(command.encode("utf-8")).hexdigest()
-        approved = await self.approval_gate.approve(project=project, operation=operation, command=command)
+        try:
+            approved = await self.approval_gate.approve(project=project, operation=operation, command=command)
+        except Exception as exc:
+            self._audit(
+                "local_approval_unavailable",
+                request_id=request_id,
+                project=project,
+                operation=operation,
+                command_sha256=command_digest,
+                reason=type(exc).__name__,
+            )
+            raise
         self._audit(
             "local_approval_result",
             request_id=request_id,
@@ -447,7 +458,18 @@ class ProcessManager:
         process_id = secrets.token_hex(6)
         command_digest = hashlib.sha256((raw_command or command).encode("utf-8")).hexdigest()
         self._audit("execution_starting", request_id=request_id, process_id=process_id, project=project, kind=kind, command_sha256=command_digest)
-        launch_argv = self._sandbox_argv(path, argv)
+        try:
+            launch_argv = self._sandbox_argv(path, argv)
+        except Exception as exc:
+            self._audit(
+                "execution_blocked",
+                request_id=request_id,
+                process_id=process_id,
+                project=project,
+                kind=kind,
+                reason=type(exc).__name__,
+            )
+            raise
         process = await asyncio.create_subprocess_exec(
             *launch_argv,
             cwd=str(path),
@@ -530,7 +552,7 @@ class ProcessManager:
         if executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) >= 3 and argv[1] == "run":
             package = read_package(path)
             scripts = package.get("scripts", {})
-            if not isinstance(scripts, dict) or argv[2] not in scripts:
+            if not isinstance(scripts, dict) or argv[2] not in scripts or not isinstance(scripts[argv[2]], str):
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
             approval_command += f"\npackage.json script body:\n{scripts[argv[2]]}"
         if require_local_approval:

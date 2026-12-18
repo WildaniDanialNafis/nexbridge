@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import grp
 import hashlib
 import os
 import re
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import stat
+import pwd
 from pathlib import Path
 
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -71,6 +73,34 @@ def validate_service_identity(role: str, *, expected_uid: int, current_uid: int 
     actual_uid = os.geteuid() if current_uid is None else current_uid
     if type(actual_uid) is not int or actual_uid == 0 or actual_uid != expected_uid:
         raise PermissionError(f"{role} must run as its explicitly configured non-root UID.")
+
+
+def validate_account_groups(
+    uid: int,
+    *,
+    required_groups: set[str] | frozenset[str] = frozenset(),
+    forbidden_groups: set[str] | frozenset[str] = frozenset(),
+) -> frozenset[int]:
+    try:
+        account = pwd.getpwuid(uid)
+        group_entries = grp.getgrall()
+        required_ids = {grp.getgrnam(name).gr_gid for name in required_groups}
+        forbidden_ids = {grp.getgrnam(name).gr_gid for name in forbidden_groups}
+    except KeyError as exc:
+        raise PermissionError("Required NexBridge service account/group is not provisioned.") from exc
+    except (OSError, OverflowError) as exc:
+        raise PermissionError("Could not verify NexBridge service account group membership.") from exc
+    if required_ids & forbidden_ids:
+        raise ValueError("A service group cannot be both required and forbidden.")
+    memberships = {account.pw_gid}
+    memberships.update(
+        group.gr_gid for group in group_entries if account.pw_name in group.gr_mem
+    )
+    if not required_ids.issubset(memberships):
+        raise PermissionError("Service account is missing a required supplementary group.")
+    if forbidden_ids.intersection(memberships):
+        raise PermissionError("Service account belongs to a forbidden privilege group.")
+    return frozenset(memberships)
 
 
 def validate_project_root(root_path: Path, projects: set[str] | frozenset[str]) -> Path:

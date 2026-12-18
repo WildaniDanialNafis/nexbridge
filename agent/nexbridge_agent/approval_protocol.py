@@ -289,7 +289,7 @@ class HMACGrantAuthority:
         if (
             not stat.S_ISDIR(parent_info.st_mode)
             or parent_info.st_uid != os.geteuid()
-            or stat.S_IMODE(parent_info.st_mode) & 0o077
+            or stat.S_IMODE(parent_info.st_mode) != 0o700
         ):
             raise PermissionError("Replay database directory must be private and owned by the Executor UID.")
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)

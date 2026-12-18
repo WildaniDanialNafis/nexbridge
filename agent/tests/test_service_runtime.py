@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.service_runtime import (
+    build_executor_sandbox_command,
+    load_grant_key,
+    parse_project_names,
+    parse_uid,
+    require_distinct_service_uids,
+    validate_project_root,
+    validate_service_identity,
+)
+
+
+class ServiceRuntimeConfigTest(unittest.TestCase):
+    def test_parse_uid_accepts_only_canonical_nonnegative_decimal(self):
+        self.assertEqual(parse_uid("NEXBRIDGE_AGENT_UID", "1001"), 1001)
+        for value in ("", "-1", "+1", "01", "1.0", " 1"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_uid("NEXBRIDGE_AGENT_UID", value)
+
+    def test_project_names_are_explicit_unique_and_safe(self):
+        self.assertEqual(parse_project_names("alpha,beta-app"), frozenset({"alpha", "beta-app"}))
+        for value in ("", "alpha,,beta", "alpha,alpha", "../secret", "alpha/beta", "alpha\\\\beta", "."):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_project_names(value)
+
+    def test_service_uids_must_be_distinct_and_non_root(self):
+        require_distinct_service_uids(agent_uid=1001, broker_uid=1000, executor_uid=1002)
+        for values in (
+            (0, 1000, 1002),
+            (1001, 1001, 1002),
+            (1001, 1000, 1000),
+            (-1, 1000, 1002),
+        ):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                require_distinct_service_uids(
+                    agent_uid=values[0], broker_uid=values[1], executor_uid=values[2]
+                )
+
+    def test_runtime_identity_requires_exact_non_root_uid(self):
+        validate_service_identity("executor", expected_uid=1002, current_uid=1002)
+        for role, expected, current in (
+            ("executor", 1002, 0),
+            ("executor", 1002, 1001),
+            ("broker", 1000, 1002),
+        ):
+            with self.subTest(role=role, expected=expected, current=current), self.assertRaises(PermissionError):
+                validate_service_identity(role, expected_uid=expected, current_uid=current)
+
+    def test_project_root_requires_explicit_regular_projects_and_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "projects"
+            root.mkdir()
+            project = root / "alpha"
+            project.mkdir()
+            (project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
+            self.assertEqual(validate_project_root(root, {"alpha"}), root.resolve())
+            (root / "beta").mkdir()
+            with self.assertRaises(ValueError):
+                validate_project_root(root, {"beta"})
+            (root / "beta" / "package.json").symlink_to(project / "package.json")
+            with self.assertRaises(ValueError):
+                validate_project_root(root, {"beta"})
+
+    def test_grant_key_requires_root_owned_group_readonly_regular_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "grant.key"
+            path.write_bytes(b"k" * 32)
+            os.chmod(path, 0o640)
+            os.chown(path, 0, os.getgid())
+            self.assertEqual(
+                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=0),
+                b"k" * 32,
+            )
+            os.chmod(path, 0o660)
+            with self.assertRaises(PermissionError):
+                load_grant_key(path, expected_gid=os.getgid(), expected_owner_uid=0)
+            os.chmod(path, 0o640)
+            symlink = Path(temporary) / "alias.key"
+            symlink.symlink_to(path)
+            with self.assertRaises(PermissionError):
+                load_grant_key(symlink, expected_gid=os.getgid(), expected_owner_uid=0)
+
+    def test_executor_sandbox_hides_authority_state_and_limits_writes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            cache = root / "cache"
+            key_dir = root / "etc-nexbridge"
+            state_dir = root / "executor-state"
+            runtime_dir = root / "executor-runtime"
+            for path in (project, cache, key_dir, state_dir, runtime_dir):
+                path.mkdir()
+            command = build_executor_sandbox_command(
+                ["/usr/bin/node", "--version"],
+                project_path=project,
+                cache_path=cache,
+                inaccessible_paths=[key_dir, state_dir, runtime_dir],
+                systemd_run="/usr/bin/systemd-run",
+            )
+            joined = " ".join(command)
+            self.assertIn("PrivateUsers=yes", joined)
+            self.assertIn("NoNewPrivileges=yes", joined)
+            self.assertIn("ProtectHome=yes", joined)
+            self.assertIn(str(project), joined)
+            self.assertIn(str(cache), joined)
+            for hidden in (key_dir, state_dir, runtime_dir):
+                self.assertIn(str(hidden), joined)
+            self.assertNotIn("sudo", joined)
+            with self.assertRaises(ValueError):
+                build_executor_sandbox_command(
+                    ["/usr/bin/node", "--version"],
+                    project_path=project,
+                    cache_path=cache,
+                    inaccessible_paths=[project],
+                    systemd_run="/usr/bin/systemd-run",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

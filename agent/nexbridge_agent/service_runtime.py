@@ -10,12 +10,14 @@ from typing import Iterable
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,80}$")
 _ENV_VALUE = re.compile(r"^[A-Za-z0-9_ ./,@:+-]{1,4096}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
-_BROKER_SOCKET = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
+_BROKER_SOCKET_PATH = "/run/nexbridge-broker/agent.sock"
+_EXECUTOR_SOCKET_PATH = "/run/nexbridge-executor/executor.sock"
 _RUNTIME_KEYS = frozenset({
     "NEXBRIDGE_AGENT_UID",
     "NEXBRIDGE_BROKER_UID",
     "NEXBRIDGE_EXECUTOR_UID",
     "NEXBRIDGE_SHARED_GID",
+    "NEXBRIDGE_AGENT_GID",
     "NEXBRIDGE_PROJECT_ROOT",
     "NEXBRIDGE_ALLOWED_PROJECTS",
     "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE",
@@ -31,6 +33,7 @@ class RuntimeConfig:
     broker_uid: int
     executor_uid: int
     shared_gid: int
+    agent_gid: int
     project_root: Path
     allowed_projects: frozenset[str]
     grant_private_key_file: Path
@@ -159,6 +162,9 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
     broker_uid = positive_integer("NEXBRIDGE_BROKER_UID")
     executor_uid = positive_integer("NEXBRIDGE_EXECUTOR_UID")
     shared_gid = positive_integer("NEXBRIDGE_SHARED_GID")
+    agent_gid = positive_integer("NEXBRIDGE_AGENT_GID")
+    if agent_gid == shared_gid:
+        raise ValueError("Agent IPC group and Broker/Executor shared group must be distinct.")
     if len({agent_uid, broker_uid, executor_uid}) != 3:
         raise ValueError("Agent, Broker, and Executor must use three distinct UIDs.")
 
@@ -177,11 +183,11 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
             raise ValueError("Ed25519 key files must be stored under /etc/nexbridge without traversal.")
     if private_key_file == public_key_file:
         raise ValueError("Ed25519 private and public key paths must be different.")
-    if not _BROKER_SOCKET.fullmatch(executor_socket) or executor_socket == values["NEXBRIDGE_BROKER_SOCKET"]:
-        raise ValueError("Executor socket must use a distinct reserved @nexbridge- abstract namespace.")
+    if executor_socket != _EXECUTOR_SOCKET_PATH:
+        raise ValueError("Executor socket must use the protected /run/nexbridge-executor filesystem path.")
     broker_socket = values["NEXBRIDGE_BROKER_SOCKET"]
-    if not _BROKER_SOCKET.fullmatch(broker_socket):
-        raise ValueError("Broker socket must use the reserved @nexbridge- abstract namespace.")
+    if broker_socket != _BROKER_SOCKET_PATH:
+        raise ValueError("Broker socket must use the protected /run/nexbridge-broker filesystem path.")
 
     raw_projects = [item.strip() for item in values["NEXBRIDGE_ALLOWED_PROJECTS"].split(",")]
     if not raw_projects or any(not item for item in raw_projects):
@@ -204,6 +210,7 @@ def parse_runtime_values(values: dict[str, str]) -> RuntimeConfig:
         broker_uid=broker_uid,
         executor_uid=executor_uid,
         shared_gid=shared_gid,
+        agent_gid=agent_gid,
         project_root=project_root,
         allowed_projects=frozenset(projects),
         grant_private_key_file=private_key_file,
@@ -284,6 +291,7 @@ def validate_service_identity(
     broker_uid: int,
     executor_uid: int,
     shared_gid: int,
+    agent_gid: int,
 ) -> None:
     if role not in {"agent", "broker", "executor"}:
         raise ValueError("Unknown NexBridge service role.")
@@ -292,14 +300,18 @@ def validate_service_identity(
         raise ValueError("Agent, Broker, and Executor must have distinct non-root UIDs.")
     if type(shared_gid) is not int or shared_gid <= 0:
         raise ValueError("Broker/Executor shared group must be a non-root GID.")
+    if type(agent_gid) is not int or agent_gid <= 0 or agent_gid == shared_gid:
+        raise ValueError("Agent IPC group must be a distinct non-root GID.")
     expected_uid = {"agent": agent_uid, "broker": broker_uid, "executor": executor_uid}[role]
     if type(current_uid) is not int or current_uid == 0 or current_uid != expected_uid:
         raise PermissionError(f"{role.title()} must run under its dedicated non-root service UID.")
     groups = set(current_groups)
-    if role == "agent" and shared_gid in groups:
-        raise PermissionError("Agent must not belong to the Broker/Executor credential group.")
-    if role in {"broker", "executor"} and shared_gid not in groups:
-        raise PermissionError("Broker and Executor must belong to the configured shared credential group.")
+    if role == "agent" and (shared_gid in groups or agent_gid not in groups):
+        raise PermissionError("Agent must belong to the Agent IPC group and not the Broker/Executor credential group.")
+    if role == "broker" and (shared_gid not in groups or agent_gid not in groups):
+        raise PermissionError("Broker must belong to both the Broker/Executor shared group and the Agent IPC group.")
+    if role == "executor" and (shared_gid not in groups or agent_gid in groups):
+        raise PermissionError("Executor must belong only to the Broker/Executor shared group, not the Agent IPC group.")
 
 
 def _validate_readonly_project_tree(project: Path, access) -> None:

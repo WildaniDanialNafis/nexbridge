@@ -35,13 +35,14 @@ Files:
 
 Steps:
 1. Trigger only via `workflow_dispatch`.
-2. Offer `relay`, `dashboard`, or `both` as the target.
-3. Require an explicit production confirmation.
-4. Put deploy jobs behind the GitHub `production` Environment.
-5. Deploy relay using Wrangler and set `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets.
-6. Add a dashboard readiness gate that fails unless `NEXBRIDGE_DASHBOARD_ACCESS_READY=true`.
-7. Build/deploy the dashboard with the required public build variables sourced from Environment secrets.
-8. Keep all credentials out of logs and source.
+2. Download the selected commit archive via the GitHub API instead of `actions/checkout` (SHA-256 repository compatibility).
+3. Offer `relay`, `dashboard`, or `both` as the target.
+4. Require an explicit production confirmation.
+5. Put deploy jobs behind the GitHub `production` Environment.
+6. Deploy relay using Wrangler and set `AGENT_TOKEN` and `DASHBOARD_TOKEN` as Worker secrets.
+7. Add a dashboard readiness gate that fails unless `NEXBRIDGE_DASHBOARD_ACCESS_READY=true`.
+8. Build/deploy the dashboard with the required public build variables sourced from Environment secrets.
+9. Keep all credentials out of logs and source.
 
 Expected:
 - No push or pull-request event can deploy production.

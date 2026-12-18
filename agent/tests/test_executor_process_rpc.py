@@ -143,6 +143,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         read = self._invoke({
             "rpc": {
                 "action": "read",
+                "request_id": "rpc-read-1",
                 "project_path": str(self.project),
                 "process_id": process_id,
                 "after_sequence": 0,
@@ -153,6 +154,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             read = self._invoke({
                 "rpc": {
                     "action": "read",
+                    "request_id": "rpc-read-2",
                     "project_path": str(self.project),
                     "process_id": process_id,
                     "after_sequence": 0,
@@ -162,7 +164,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         self.assertIn("fake npm ready", [line["line"] for line in read["lines"]])
 
         listed = self._invoke({
-            "rpc": {"action": "list", "project_path": str(self.project)}
+            "rpc": {"action": "list", "request_id": "rpc-list-1", "project_path": str(self.project)}
         })
         self.assertTrue(listed["ok"])
         self.assertEqual([item["process_id"] for item in listed["processes"]], [process_id])
@@ -174,13 +176,14 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             self._invoke({
                 "rpc": {
                     "action": "read",
+                    "request_id": "rpc-read-other",
                     "project_path": str(other),
                     "process_id": process_id,
                     "after_sequence": 0,
                 }
             })
         with self.assertRaises(PermissionError):
-            self._invoke({"rpc": {"action": "list", "project_path": str(other)}})
+            self._invoke({"rpc": {"action": "list", "request_id": "rpc-list-other", "project_path": str(other)}})
 
     def test_stop_requires_exact_grant_for_process_and_project(self):
         started = self._start_rpc()
@@ -207,6 +210,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         started = self._start_rpc()
         read_rpc = {
             "action": "read",
+            "request_id": "rpc-read-strict",
             "project_path": str(self.project),
             "process_id": started["process_id"],
             "after_sequence": 0,
@@ -222,6 +226,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 self._invoke({
                     "rpc": {
                         "action": "read",
+                        "request_id": "rpc-invalid-read",
                         "project_path": str(self.project),
                         "process_id": process_id,
                         "after_sequence": cursor,

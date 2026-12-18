@@ -21,7 +21,7 @@ This milestone adds:
 - Broker and Executor share only the root-owned, group-readable HMAC key. The key must be a regular file, one hard link, root-owned, exact mode 0640, and owned by the explicitly configured shared group. It is opened with O_NOFOLLOW and checked again with fstat.
 - Broker accepts Agent connections only from the configured Agent UID.
 - Executor accepts RPC only from the configured Broker UID.
-- Broker and Executor use the same explicit executor-instance ID and HMAC key.
+- Executor generates a fresh 256-bit instance ID at every process start and atomically publishes it in `/run/nexbridge/executor.instance`, owned by Executor and readable only by the shared Broker/Executor group. Broker reads this live ID before starting; restarting Executor invalidates old grants and requires Broker restart before further approvals.
 - Project roots must be real, non-symlink directories. Each granted project must be an immediate child with a regular non-symlink package.json. Agent and Broker require project traversal plus package-manifest read access; Executor requires read/write access.
 - The current Executor unit grants its one service UID write access to the entire configured project root. This is not per-project isolation: an approved script in one project can access other granted projects. Mutually untrusted projects must not share this Executor identity until a per-project worker/sandbox boundary exists.
 - The Executor Unix socket is filesystem-backed, group-accessible only to the shared Broker/Executor group, and checked by the existing server's ownership/mode validation.

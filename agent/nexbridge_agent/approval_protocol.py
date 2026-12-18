@@ -234,7 +234,14 @@ class HMACGrantAuthority:
         if not value or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
             raise ValueError("Segmen grant tidak valid.")
         padded = value + "=" * (-len(value) % 4)
-        return base64.b64decode(padded, altchars=b"-_", validate=True)
+        decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+        # Reject non-canonical encodings: permissive base64 decoders can map
+        # multiple final-character values to the same bytes when unused pad
+        # bits differ. Accepting aliases weakens token tamper detection.
+        canonical = base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii")
+        if not hmac.compare_digest(value, canonical):
+            raise ValueError("Segmen grant bukan encoding base64url kanonis.")
+        return decoded
 
     @staticmethod
     def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:

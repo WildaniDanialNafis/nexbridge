@@ -42,6 +42,43 @@ _MAX_ARG_LENGTH = 16_000
 _MAX_TTL_SECONDS = 30.0
 
 
+def _validate_git_operation_argv(operation: str, argv: list[str]) -> None:
+    if operation not in {"git_fetch", "git_pull", "git_push", "git_stage", "git_commit", "git_checkout"}:
+        return
+    if not isinstance(argv, list) or not argv or Path(argv[0]).name != "git":
+        raise ValueError("Operasi Git harus menggunakan executable Git.")
+    args = argv[1:]
+    branch_pattern = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+
+    def valid_branch(value: str) -> bool:
+        return bool(branch_pattern.fullmatch(value)) and ".." not in value.split("/")
+
+    valid = False
+    if operation == "git_fetch":
+        valid = args == ["fetch", "--prune", "origin"]
+    elif operation == "git_pull":
+        valid = args == ["pull", "--ff-only"] or (
+            len(args) == 4 and args[:3] == ["pull", "--ff-only", "origin"]
+            and valid_branch(args[3])
+        )
+    elif operation == "git_push":
+        valid = args == ["push"] or (
+            len(args) == 3 and args[:2] == ["push", "origin"] and valid_branch(args[2])
+        )
+    elif operation == "git_stage":
+        valid = args == ["add", "--all"]
+    elif operation == "git_commit":
+        valid = (
+            len(args) == 3 and args[:2] == ["commit", "-m"]
+            and isinstance(args[2], str) and 1 <= len(args[2].strip()) <= 160
+            and "\\n" not in args[2] and "\\r" not in args[2]
+        )
+    elif operation == "git_checkout":
+        valid = len(args) == 2 and args[0] == "switch" and valid_branch(args[1])
+    if not valid:
+        raise ValueError("Argumen Git tidak cocok dengan operasi yang disetujui.")
+
+
 def canonical_project_path(project_path: Path, granted_root: Path) -> Path:
     """Resolve one immediate, non-symlink project below an explicit grant root."""
     root_input = Path(granted_root)
@@ -130,6 +167,7 @@ class ApprovalRequest:
             raise ValueError("Request ID tidak valid.")
         if not isinstance(operation, str) or operation not in _ALLOWED_OPERATIONS:
             raise ValueError("Operasi tidak termasuk allowlist persetujuan.")
+        _validate_git_operation_argv(operation, argv)
         project = canonical_project_path(project_path, granted_root)
         cwd = Path(working_directory).resolve(strict=True)
         if cwd != project:

@@ -215,6 +215,8 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             await manager.git_action("sample-app", "branch_list", approved=False)
         with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
             await manager.start_terminal("sample-app", "npm run build", approved=True)
+        with self.assertRaisesRegex(ValueError, "Git Manager"):
+            await manager.start_terminal("sample-app", "git push", approved=True)
         with self.assertRaisesRegex(RuntimeError, "isolated Broker/Executor"):
             await manager.start_shell_script("sample-app", "echo blocked", approved=True)
         manager.approval_gate.approve.assert_not_awaited()

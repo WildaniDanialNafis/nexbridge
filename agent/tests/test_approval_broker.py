@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,14 +31,30 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         prompt_args = self.prompt.approve.await_args.kwargs
         self.assertEqual(prompt_args["project"], "sample-app")
         self.assertEqual(prompt_args["operation"], "package_script")
-        self.assertIn("/usr/bin/npm run build", prompt_args["command"])
-        self.assertIn("package.json script (build):\nnext build", prompt_args["command"])
+        self.assertIn('["/usr/bin/npm", "run", "build"]', prompt_args["command"])
+        self.assertIn('package.json script (build): "next build"', prompt_args["command"])
         self.assertIn("package.json SHA-256: ", prompt_args["command"])
         self.assertIn("approval fingerprint: ", prompt_args["command"])
         self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
             granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project)
         self.assertTrue(self.verifier.consume(grant, request))
+
+    async def test_package_script_prompt_escapes_terminal_control_sequences(self):
+        script_body = "echo ok\\n\\x1b[2J"
+        (self.project / "package.json").write_text(
+            json.dumps({"scripts": {"build": script_body}})
+        )
+        await self.broker.approve(
+            request_id="broker-terminal-safe",
+            project_name="sample-app",
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "build"],
+        )
+        command = self.prompt.approve.await_args.kwargs["command"]
+        self.assertNotIn("\\x1b", command)
+        self.assertIn("\\\\u001b", command)
+        self.assertIn("\\\\n", command)
 
     async def test_denial_does_not_issue_a_grant(self):
         self.prompt.approve.return_value = False

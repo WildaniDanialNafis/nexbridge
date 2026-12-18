@@ -184,6 +184,7 @@ test("Access command requests and host approval outcomes are persisted in Durabl
   assert.equal(requested.request_id, "audit-remote-1");
   assert.equal(requested.operator_email, "owner@example.com");
   assert.equal(requested.operation, "run_shell_script");
+  assert.equal("script" in requested, false);
   await agentServer.message({
     type: "audit_event",
     event: "local_approval_result",

@@ -74,9 +74,14 @@ jobs:
           RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_RELAY_HOSTNAME }}
           RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
+          AGENT_SERVICE_TOKEN_ID: ${{ vars.NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID }}
         run: |
           if [ "$ACCESS_READY" != "true" ]; then
             echo "::error::Configure a hostname-based Cloudflare Access application for the relay workers.dev hostname, with an Allow policy for the owner and a Service Auth policy for the Agent token. Then set NEXBRIDGE_RELAY_ACCESS_READY=true."
+            exit 1
+          fi
+          if [ -z "$AGENT_SERVICE_TOKEN_ID" ]; then
+            echo "::error::Set NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID to the exact Client ID of the dedicated Agent Service Token."
             exit 1
           fi
           case "$RELAY_HOSTNAME" in
@@ -124,7 +129,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.176.0"
           workingDirectory: worker
-          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }}
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:${{ vars.NEXBRIDGE_ACCESS_ALLOWED_EMAILS }} --var ACCESS_AGENT_SERVICE_TOKEN_ID:${{ vars.NEXBRIDGE_ACCESS_AGENT_SERVICE_TOKEN_ID }}
           secrets: |
             AGENT_TOKEN
         env:

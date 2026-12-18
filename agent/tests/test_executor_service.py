@@ -144,14 +144,14 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
         secret = sibling / "secret.txt"
         secret.write_text("sibling secret", encoding="utf-8")
         script = (
-            "from pathlib import Path\\n"
-            f"secret = Path({str(secret)!r})\\n"
-            "try:\\n"
-            " secret.read_text(encoding='utf-8')\\n"
-            " print('sibling-readable')\\n"
-            "except PermissionError:\\n"
-            " print('sibling-denied')\\n"
-            "Path('one-shot-output.txt').write_text('project-write-ok', encoding='utf-8')\\n"
+            "from pathlib import Path\n"
+            f"secret = Path({str(secret)!r})\n"
+            "try:\n"
+            " secret.read_text(encoding='utf-8')\n"
+            " print('sibling-readable')\n"
+            "except PermissionError:\n"
+            " print('sibling-denied')\n"
+            "Path('one-shot-output.txt').write_text('project-write-ok', encoding='utf-8')\n"
         )
         argv = ["/usr/bin/python3", "-c", script]
         request = ApprovalRequest.create(

@@ -243,6 +243,7 @@ class OneTimeGrantRegistryTest(unittest.TestCase):
             project_path=str(self.project),
             operation="bash_script",
             command_sha256="0" * 64,
+            project_snapshot_sha256="0" * 64,
         )))
         self.assertFalse(self.registry.consume(handle, self.request))
 

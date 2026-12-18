@@ -296,6 +296,7 @@ def apply_landlock(
     snapshot_path: Path,
     workspace_path: Path,
     runtime_paths: Iterable[Path],
+    runtime_files: Iterable[Path] = (),
     require_workspace_owner: bool = True,
 ) -> LandlockResult:
     """Restrict the current single-threaded process and all future descendants.
@@ -352,7 +353,23 @@ def apply_landlock(
             raise ValueError("Runtime allowlist paths must not overlap the snapshot or workspace.")
         canonical_runtime[resolved] = is_directory
     if not canonical_runtime:
-        raise ValueError("At least one explicit runtime path is required.")
+        raise ValueError("At least one explicit runtime directory is required.")
+
+    canonical_runtime_files: set[Path] = set()
+    for item in runtime_files:
+        resolved, descriptor = _canonical_path(
+            Path(item),
+            allow_symlinks=True,
+            require_directory=False,
+        )
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise PermissionError("Runtime file allowlist entries must resolve to regular files.")
+        finally:
+            os.close(descriptor)
+        if _overlaps(resolved, snapshot) or _overlaps(resolved, workspace):
+            raise ValueError("Runtime file paths must not overlap the snapshot or workspace.")
+        canonical_runtime_files.add(resolved)
 
     runtime_paths_sorted = sorted(canonical_runtime, key=lambda item: (len(item.parts), str(item)))
     minimal_runtime: list[tuple[Path, bool]] = []
@@ -392,6 +409,8 @@ def apply_landlock(
         }
         for path, _is_directory in minimal_runtime:
             traversal_parents.update(parent for parent in path.parents if parent != Path("/"))
+        for path in canonical_runtime_files:
+            traversal_parents.update(parent for parent in path.parents if parent != Path("/"))
         for parent in sorted(traversal_parents, key=lambda item: (len(item.parts), str(item))):
             _add_path_rule(
                 ruleset_fd,
@@ -407,6 +426,15 @@ def apply_landlock(
                 allowed_access=_READ_EXECUTE,
                 allow_symlinks=False,
                 require_directory=True,
+            )
+            rules_added += 1
+        for path in sorted(canonical_runtime_files, key=str):
+            _add_path_rule(
+                ruleset_fd,
+                path,
+                allowed_access=_FS_READ_FILE,
+                allow_symlinks=False,
+                require_directory=False,
             )
             rules_added += 1
 

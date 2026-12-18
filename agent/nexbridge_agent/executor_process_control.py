@@ -184,8 +184,6 @@ class ExecutorProcessController:
             Path("/etc/ssl/certs"),
             Path(sys.prefix),
             Path(sys.base_prefix),
-            Path(sys.executable).resolve(strict=True).parent,
-            executable.parent,
         }
         runtime_paths = sorted(
             {
@@ -214,6 +212,7 @@ class ExecutorProcessController:
             },
             key=str,
         )
+        runtime_executables = [executable]
         snapshot = Path(tempfile.mkdtemp(prefix=".one-shot-", dir=self.snapshot_store))
         launcher_argv = [
             sys.executable,
@@ -228,6 +227,8 @@ class ExecutorProcessController:
             launcher_argv.extend(["--runtime", str(runtime_path)])
         for runtime_file in runtime_files:
             launcher_argv.extend(["--runtime-file", str(runtime_file)])
+        for runtime_executable in runtime_executables:
+            launcher_argv.extend(["--runtime-executable", str(runtime_executable)])
         launcher_argv.extend(["--workspace-owner-any", "--", *argv])
         return snapshot, launcher_argv, Path(__file__).resolve().parent.parent
 
@@ -285,8 +286,6 @@ class ExecutorProcessController:
                 Path("/etc/ssl/certs"),
                 Path(sys.prefix),
                 Path(sys.base_prefix),
-                Path(sys.executable).resolve(strict=True).parent,
-                package_manager_path.parent,
             }
             runtime_paths = sorted(
                 {
@@ -315,6 +314,7 @@ class ExecutorProcessController:
                 },
                 key=str,
             )
+            runtime_executables = [package_manager_path]
             launcher_argv = [
                 sys.executable,
                 "-m",
@@ -328,6 +328,8 @@ class ExecutorProcessController:
                 launcher_argv.extend(["--runtime", str(runtime_path)])
             for runtime_file in runtime_files:
                 launcher_argv.extend(["--runtime-file", str(runtime_file)])
+            for runtime_executable in runtime_executables:
+                launcher_argv.extend(["--runtime-executable", str(runtime_executable)])
             launcher_argv.extend(["--", *argv])
             environment = {
                 "PATH": os.defpath,

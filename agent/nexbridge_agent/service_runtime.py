@@ -75,6 +75,16 @@ def validate_service_identity(role: str, *, expected_uid: int, current_uid: int 
         raise PermissionError(f"{role} must run as its explicitly configured non-root UID.")
 
 
+def validate_named_group_id(name: str, expected_gid: int) -> int:
+    try:
+        actual_gid = grp.getgrnam(name).gr_gid
+    except KeyError as exc:
+        raise PermissionError(f"Required system group {name!r} is not provisioned.") from exc
+    if type(expected_gid) is not int or actual_gid != expected_gid:
+        raise PermissionError(f"Configured GID does not match system group {name!r}.")
+    return actual_gid
+
+
 def validate_account_groups(
     uid: int,
     *,

@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nexbridge-dashboard",
-  "main": ".open-next/worker.js",
+  "main": "worker-entry.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
@@ -9,5 +9,12 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "DASHBOARD_HTTP_LIMITER",
+      "namespace_id": "638245",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ]
 }

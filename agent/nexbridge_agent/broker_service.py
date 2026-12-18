@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .approval_broker import ApprovalPrompt, OwnerApprovalBroker
-from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, canonical_project_path
+from .approval_protocol import ApprovalRequest, Ed25519GrantAuthority, HMACGrantAuthority, ONE_SHOT_OPERATIONS, canonical_project_path
 from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -79,7 +79,7 @@ class OwnerBrokerServer:
         granted_root: Path,
         granted_projects: set[str],
         prompt: ApprovalPrompt,
-        authority: HMACGrantAuthority,
+        authority: HMACGrantAuthority | Ed25519GrantAuthority,
     ) -> None:
         if type(agent_uid) is not int or agent_uid < 0:
             raise ValueError("Agent UID tidak valid.")

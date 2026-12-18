@@ -5,7 +5,7 @@ Status: the Agent now routes its production execution paths through the owner Br
 ## Runtime entrypoints (not yet installed)
 
 - `service_runtime.py` parses a strict non-shell runtime config and loads root-owned, single-link, exact-mode 0640 files with `O_NOFOLLOW` and `fstat`. The grant key is shared only by Broker and Executor through the explicit shared group.
-- `executor_main.py` wires the Executor process controller, HMAC authority, Broker-UID-only request handler, and group-restricted filesystem Unix socket.
+- `executor_main.py` wires the Executor process controller, HMAC authority, Broker-UID-only request handler, and reserved abstract Unix socket authenticated by exact Broker UID.
 - `broker_main.py` wires the owner approval prompt, Agent-UID-only abstract socket, and direct Broker-to-Executor grant forwarding. It requires a controlling TTY and must run in the foreground as the dedicated Broker UID; there is deliberately no headless Broker systemd unit.
 - `packaging/systemd/nexbridge-executor.service` and `nexbridge-agent.service` provide hardened unit templates. The Agent service runs without the shared credential group and sees the project tree read-only; the Executor service gets write access only to the configured project tree/cache/socket paths.
 - `scripts/run-broker-console.sh` starts the foreground Broker as `nexbridge-broker` while retaining the owner's terminal.

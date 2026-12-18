@@ -16,14 +16,30 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         (self.project / "package.json").write_text(
             '{"scripts":{"dev":"node server.js","build":"node build.js"}}'
         )
+        self.source_secret = self.project / "source-secret.txt"
+        self.source_secret.write_text("source must not be visible to the process", encoding="utf-8")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.npm = self.bin / "npm"
         self.npm.write_text(
-            "#!/usr/bin/python3\n"
-            "import sys, time\n"
-            "print('controlled package script', flush=True)\n"
-            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\n"
+            "#!/usr/bin/python3\\n"
+            "import os, sys, time\\n"
+            "from pathlib import Path\\n"
+            "source = Path(" + repr(str(self.source_secret)) + ")\\n"
+            "try:\\n"
+            " source.read_text(encoding='utf-8')\\n"
+            " print('source-readable', flush=True)\\n"
+            "except PermissionError:\\n"
+            " print('source-denied', flush=True)\\n"
+            "snapshot = Path(os.environ['NEXBRIDGE_SNAPSHOT_PATH'])\\n"
+            "try:\\n"
+            " (snapshot / 'package.json').write_text('tampered', encoding='utf-8')\\n"
+            " print('snapshot-writable', flush=True)\\n"
+            "except PermissionError:\\n"
+            " print('snapshot-write-denied', flush=True)\\n"
+            "Path('workspace-output.txt').write_text('workspace-ok', encoding='utf-8')\\n"
+            "print('workspace-write-ok', flush=True)\\n"
+            "if len(sys.argv) > 2 and sys.argv[2] == 'dev': time.sleep(10)\\n"
         )
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
@@ -76,6 +92,31 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.assertEqual(result["script"], "dev")
         self.assertEqual(result["package_manager"], "npm")
         self.assertTrue(result["process_id"])
+        self.assertRegex(result["snapshot_sha256"], r"^[0-9a-f]{64}$")
+        import time
+        deadline = time.monotonic() + 5
+        lines = []
+        while time.monotonic() < deadline:
+            output = self.controller.read(
+                project_path=str(self.project),
+                process_id=result["process_id"],
+            )
+            lines = [item["line"] for item in output["lines"]]
+            if "workspace-write-ok" in lines:
+                break
+            time.sleep(0.02)
+        self.assertIn("source-denied", lines)
+        self.assertIn("snapshot-write-denied", lines)
+        self.assertIn("workspace-write-ok", lines)
+        snapshot_manifest = self.snapshot_store / result["snapshot_sha256"] / "package.json"
+        self.assertEqual(
+            snapshot_manifest.read_text(encoding="utf-8"),
+            '{"scripts":{"dev":"node server.js","build":"node build.js"}}',
+        )
+        self.assertEqual(
+            self.source_secret.read_text(encoding="utf-8"),
+            "source must not be visible to the process",
+        )
 
     def test_start_rejects_approval_for_different_argv(self):
         request, grant = self.approval(

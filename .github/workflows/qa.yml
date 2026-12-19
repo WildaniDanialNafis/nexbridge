@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nexbridge-qa-${{ github.event.pull_request.number || github.ref }}
@@ -54,6 +54,16 @@ jobs:
 
       - name: Refresh patched transitive dependency graph
         run: npm install --package-lock-only --ignore-scripts
+
+      - name: Commit refreshed dependency lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: refresh dependency lockfile"
+            git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
+          fi
 
       - name: Install audited dependency tree
         run: npm ci --strict-allow-scripts

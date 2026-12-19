@@ -122,6 +122,17 @@ assert_no_symlink_components() {
   done
 }
 
+preflight_directory_target() {
+  local path="$1" allowed_owner="$2"
+  assert_no_symlink_components "$path"
+  if [[ -e "$path" ]]; then
+    [[ -d "$path" ]] || fail "Target path exists but is not a directory: $path."
+    local current_owner
+    current_owner="$(stat -c '%U' -- "$path")"
+    [[ "$current_owner" == "$allowed_owner" || "$current_owner" == "root" ]] || fail "Refusing to change non-root directory ownership: $path."
+  fi
+}
+
 ensure_directory() {
   local path="$1" owner="$2" group="$3" mode="$4"
   mode="${mode#0}"
@@ -151,6 +162,13 @@ IFS=: read -r _ _ owner_uid owner_gid _ owner_home owner_shell <<<"$owner_entry"
 [[ "$owner_uid" =~ ^[1-9][0-9]*$ ]] || fail "Broker owner harus akun non-root."
 [[ "$owner_shell" != "$NOLOGIN" ]] || fail "Broker owner harus akun login interaktif."
 [[ "$owner_home" == /* && -d "$owner_home" ]] || fail "Home owner tidak valid."
+
+# Inspect every target before creating accounts/groups so a symlink or
+# unexpected pre-existing owner cannot leave a partially provisioned host.
+preflight_directory_target /etc/nexbridge root
+preflight_directory_target /srv/nexbridge root
+preflight_directory_target /srv/nexbridge/projects "$OWNER_USER"
+preflight_directory_target /var/lib/nexbridge-project-metadata root
 
 ensure_group "$APPROVAL_GROUP"
 ensure_group "$PROJECT_READ_GROUP"

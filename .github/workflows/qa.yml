@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
+        with:
+          # This repository uses SHA-256 Git objects. Check out the PR head
+          # directly instead of the synthetic pull/merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v5

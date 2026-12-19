@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/deploy-cloudflare-staging.yml"
       - ".github/workflows/validate-staging-relay.yml"
+      - ".github/workflows/promote-cloudflare-production.yml"
       - "worker/wrangler.toml"
 
 permissions:
@@ -49,7 +50,8 @@ jobs:
         run: |
           "$RUNNER_TEMP/actionlint" -color \
             .github/workflows/deploy-cloudflare-staging.yml \
-            .github/workflows/validate-staging-relay.yml
+            .github/workflows/validate-staging-relay.yml \
+            .github/workflows/promote-cloudflare-production.yml
 
       - name: Verify isolated Relay deployment configuration
         run: |
@@ -58,6 +60,7 @@ jobs:
 
           workflow = Path(".github/workflows/deploy-cloudflare-staging.yml").read_text()
           relay = Path("worker/wrangler.toml").read_text()
+          production = Path(".github/workflows/promote-cloudflare-production.yml").read_text()
 
           required = [
               "command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false",
@@ -79,4 +82,20 @@ jobs:
           print("PASS: Relay deployment uses the explicit worker/wrangler.toml config.")
           print("PASS: Staging Relay naming and target gating are present.")
           print("PASS: Removed stale namespace rewrite assumptions.")
+
+          production_required = [
+              "environment: production",
+              "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
+              "Require a successful staging deployment for this exact SHA",
+              "Deploy isolated staging relay",
+              "Deploy isolated staging dashboard",
+              "nexbridge-production-promotion-evidence",
+              "confirm_production",
+          ]
+          for item in production_required:
+              if item not in production:
+                  raise SystemExit(f"Missing production promotion guard: {item}")
+          if "REQUIRE_ACCESS_IDENTITY:false" in production:
+              raise SystemExit("Production workflow must not disable Access identity.")
+          print("PASS: Production promotion is gated by exact-SHA staging proof and production Access configuration.")
           PY

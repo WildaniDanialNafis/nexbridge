@@ -2,6 +2,22 @@
 
 NexBridge menghubungkan dashboard web pada HP/desktop dengan Python Agent di laptop Ubuntu. Dashboard mengelola proyek lokal di `~/Downloads`, package scripts, proses development, repository Git, dan Bash command blocks yang ditempel langsung dari HP.
 
+## Personal Cloud mode (Cloudflare Dashboard + local Ubuntu Agent)
+
+The Personal architecture hosts the Dashboard and WebSocket relay on Cloudflare while the Python Agent, project files, Git credentials, and command execution remain on your Ubuntu computer. The Agent connects outbound over WSS; do not expose local ports 3001 or 8787 to the internet.
+
+After configuring the Cloudflare Access applications and the owner-only `agent/.env` for the remote relay, start only the local Agent:
+
+```bash
+npm run start:agent:remote
+```
+
+This command requires a WSS relay URL, the Agent bearer token, a Cloudflare Access Agent Service Token, and `NEXBRIDGE_ACCESS_REQUIRED=true`. It does not start the local Worker or Dashboard, and it does not enable the unsandboxed development mode. Keep the terminal open for local command approvals.
+
+Architecture and setup: [docs/PERSONAL_CLOUD_ARCHITECTURE.md](docs/PERSONAL_CLOUD_ARCHITECTURE.md).
+
+The production deployment workflow remains fail-closed until the remote-access security checklist is independently verified. A successful Cloudflare deployment alone does not make local command execution production-safe.
+
 ## Dashboard-only troubleshooting mode
 
 If the Ubuntu host cannot start the Agent sandbox, you can still inspect the dashboard without starting the Agent:

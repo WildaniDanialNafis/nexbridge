@@ -121,7 +121,7 @@ jobs:
           print(f"PASS: staging source SHA exactly matches {os.environ['SOURCE_SHA']}.")
           staging_url = run.get("html_url", "")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"staging_run_url={staging_url}\\n")
+              output.write("staging_run_url=" + staging_url + chr(10))
           print(f"STAGING_RUN_URL={staging_url}")
           PY
 

@@ -83,7 +83,9 @@ jobs:
 
           production_required = [
               "environment: production",
-              "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
+              "Verify the existing Relay endpoint is reachable before promotion",
+              "Verify public Dashboard and Relay health after deployment",
+              "WebSocket roles remain protected by NexBridge bearer-token authentication.",
               "nexbridge-dashboard.wildani25520010.workers.dev",
               "nexbridge-relay.wildani25520010.workers.dev",
               "Require successful release-candidate QA for this exact SHA",
@@ -99,6 +101,9 @@ jobs:
                   raise SystemExit(f"Missing production promotion guard: {item}")
 
           forbidden_production = [
+              "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
+              "Cloudflare Access login",
+              "ACCESS_REQUIRED",
               "nexbridge-dashboard-staging",
               "nexbridge-relay-staging",
               "Deploy isolated staging relay",

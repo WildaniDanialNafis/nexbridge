@@ -91,11 +91,15 @@ jobs:
               "Deploy isolated staging dashboard",
               "nexbridge-production-promotion-evidence",
               "confirm_production",
+              'command: deploy --config wrangler.toml',
+              '[[ "$location" == *"/cdn-cgi/access/login/"* ]]',
           ]
           for item in production_required:
               if item not in production:
                   raise SystemExit(f"Missing production promotion guard: {item}")
           if "REQUIRE_ACCESS_IDENTITY:false" in production:
               raise SystemExit("Production workflow must not disable Access identity.")
+          if "command: deploy --config worker/wrangler.toml" in production:
+              raise SystemExit("Relay deploy config path is invalid from workingDirectory: worker.")
           print("PASS: Production promotion is gated by exact-SHA staging proof and production Access configuration.")
           PY

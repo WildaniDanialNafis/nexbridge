@@ -187,16 +187,16 @@ project_read_gid="$(group_gid "$PROJECT_READ_GROUP")"
 project_write_gid="$(group_gid "$PROJECT_WRITE_GROUP")"
 [[ "$owner_uid" != "$agent_uid" && "$owner_uid" != "$executor_uid" && "$agent_uid" != "$executor_uid" ]] || fail "Owner, Agent, dan Executor wajib memiliki UID berbeda."
 
+ensure_directory /etc/nexbridge root "$APPROVAL_GROUP" 0750
+ensure_directory /srv/nexbridge root root 0755
+ensure_directory /srv/nexbridge/projects "$OWNER_USER" "$PROJECT_READ_GROUP" 0750
+ensure_directory /var/lib/nexbridge-project-metadata root "$AGENT_USER" 0550
+
 if [[ "$MODE" == "apply" ]]; then
   loginctl enable-linger "$EXECUTOR_USER"
 fi
 linger="$(loginctl show-user "$EXECUTOR_USER" --property=Linger --value 2>/dev/null || true)"
 [[ "$linger" == "yes" ]] || fail "Linger Executor belum aktif; jalankan --apply."
-
-ensure_directory /etc/nexbridge root "$APPROVAL_GROUP" 0750
-ensure_directory /srv/nexbridge root root 0755
-ensure_directory /srv/nexbridge/projects "$OWNER_USER" "$PROJECT_READ_GROUP" 0750
-ensure_directory /var/lib/nexbridge-project-metadata root "$AGENT_USER" 0550
 
 info ""
 info "Dedicated service identity bootstrap: PASS"

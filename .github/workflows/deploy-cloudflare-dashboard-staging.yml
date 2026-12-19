@@ -31,10 +31,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
           set -euo pipefail
           [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
-          for name in DASHBOARD_HOSTNAME CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BRIDGE_WS_URL BRIDGE_DEVICE_ID; do
+          for name in DASHBOARD_HOSTNAME CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BRIDGE_WS_URL BRIDGE_DEVICE_ID DASHBOARD_TOKEN; do
             [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
           done
           [ "$DASHBOARD_HOSTNAME" = "nexbridge-dashboard-staging.wildani25520010.workers.dev" ] || {
@@ -86,6 +87,7 @@ jobs:
         env:
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: npx opennextjs-cloudflare build
 
       - name: Analyze Worker startup before upload
@@ -100,6 +102,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: npx opennextjs-cloudflare deploy
 
       - name: Preserve startup CPU profiles

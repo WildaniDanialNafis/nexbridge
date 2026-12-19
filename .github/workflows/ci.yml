@@ -1,6 +1,6 @@
 name: NexBridge CI
 
-# Security hardening branches use the same complete QA and Cloudflare validation.
+# Security hardening and staging deployment branches use the same complete QA.
 
 on:
   pull_request:
@@ -17,6 +17,7 @@ on:
       - security/production-execution-no-go-gate
       - security/production-no-go-regression
       - security/package-script-content-binding
+      - security/dedicated-service-identity-provisioning
   push:
     branches:
       - main

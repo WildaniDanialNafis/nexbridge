@@ -22,6 +22,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
         with:
+          # Check out the PR head branch directly. GitHub's synthetic merge ref
+          # is not fetchable in this SHA-256 repository.
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+        with:
           # This repository uses SHA-256 Git objects. Check out the PR head
           # directly instead of the synthetic pull/merge ref.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}

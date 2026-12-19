@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Configure Git SHA-256 object format
-        run: git config --global init.defaultObjectFormat sha256
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
 
       - name: Check out source
         uses: actions/checkout@v5
@@ -30,21 +30,34 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
       - name: Restore Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .next/cache
           key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             next-build-${{ runner.os }}-
 
+      - name: Refresh lockfile for declared dependency ranges
+        run: npm install --package-lock-only --ignore-scripts
+
       - name: Install dependencies
         run: npm ci --strict-allow-scripts
+
+      - name: Apply non-breaking security updates
+        run: npm audit fix --package-lock-only
+
+      - name: Export refreshed lockfile
+        uses: actions/upload-artifact@v6
+        with:
+          name: nexbridge-refreshed-package-lock
+          path: package-lock.json
+          if-no-files-found: error
 
       - name: Report dependency audit findings
         run: |

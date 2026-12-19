@@ -119,7 +119,7 @@ jobs:
           writeFileSync(path, JSON.stringify({
             AGENT_TOKEN: process.env.AGENT_TOKEN,
             DASHBOARD_TOKEN: process.env.DASHBOARD_TOKEN,
-          }) + "\\n", { mode: 0o600 });
+          }) + "\n", { mode: 0o600 });
           NODE
           npx --yes wrangler@4.176.0 secret bulk "$secret_file" --config worker/wrangler.toml
 

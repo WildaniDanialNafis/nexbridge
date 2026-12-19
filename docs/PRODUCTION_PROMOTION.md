@@ -16,8 +16,8 @@ Add these **Environment variables**:
 
 | Name | Value |
 |---|---|
-| `NEXBRIDGE_PRODUCTION_DASHBOARD_HOSTNAME` | Production Dashboard hostname only, without scheme or path |
-| `NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME` | Production Relay hostname only, without scheme or path |
+| `NEXBRIDGE_PRODUCTION_DASHBOARD_HOSTNAME` | `nexbridge-dashboard.wildani25520010.workers.dev` |
+| `NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME` | `nexbridge-relay.wildani25520010.workers.dev` |
 | `NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED` | `true` |
 
 Add these **Environment secrets**:
@@ -31,7 +31,7 @@ Add these **Environment secrets**:
 | `NEXT_PUBLIC_BRIDGE_WS_URL` | Exact production Relay URL, `wss://<production-relay-hostname>` |
 | `NEXT_PUBLIC_BRIDGE_DEVICE_ID` | Production device ID, normally `ubuntu-main` |
 
-These values belong to the `production` Environment. Do not copy staging token values into production. The workflow reads secrets only after the production Environment approval gate.
+The two production hostname variables must use the exact values shown above; the workflow rejects other hostnames. These values belong to the `production` Environment. Do not copy staging token values into production. The workflow reads secrets only after the production Environment approval gate.
 
 ### 2. Cloudflare Access
 

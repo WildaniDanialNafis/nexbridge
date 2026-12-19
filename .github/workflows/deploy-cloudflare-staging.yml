@@ -94,7 +94,7 @@ jobs:
           path.write_text(text)
           PY
 
-      - name: Deploy relay and configure Agent credentials
+      - name: Deploy isolated staging Relay
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -102,12 +102,26 @@ jobs:
           wranglerVersion: "4.176.0"
           workingDirectory: worker
           command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false
-          secrets: |
-            AGENT_TOKEN
-            DASHBOARD_TOKEN
+
+      - name: Configure credentials on the staging Relay Worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
           DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -euo pipefail
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          node --input-type=module - "$secret_file" <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const [path] = process.argv.slice(2);
+          writeFileSync(path, JSON.stringify({
+            AGENT_TOKEN: process.env.AGENT_TOKEN,
+            DASHBOARD_TOKEN: process.env.DASHBOARD_TOKEN,
+          }) + "\n", { mode: 0o600 });
+          NODE
+          npx --yes wrangler@4.176.0 secret bulk "$secret_file" --config worker/wrangler.toml
 
   deploy-dashboard:
     name: Deploy isolated staging dashboard

@@ -145,7 +145,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -161,7 +161,6 @@ jobs:
           text = path.read_text()
           replacements = {
               '"name": "nexbridge-dashboard"': '"name": "nexbridge-dashboard-staging"',
-              '"namespace_id": "638245"': '"namespace_id": "638246"',
           }
           for old, new in replacements.items():
               if text.count(old) != 1:

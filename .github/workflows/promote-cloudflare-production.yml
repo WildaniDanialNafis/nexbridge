@@ -133,6 +133,11 @@ jobs:
             302|303|307|308|401|403) echo "PASS: unauthenticated Dashboard request is blocked by Access (HTTP $code)." ;;
             *) echo "::error::Dashboard Access check failed: expected redirect/401/403, received HTTP $code."; exit 1 ;;
           esac
+          relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
+          case "$relay_code" in
+            200|404) echo "PASS: Relay hostname is not behind an interactive Access login (HTTP $relay_code)." ;;
+            *) echo "::error::Relay must remain reachable by the Agent bearer-token WSS client; received HTTP $relay_code."; exit 1 ;;
+          esac
 
       - name: Download the exact validated source commit
         run: |

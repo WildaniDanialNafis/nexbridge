@@ -53,8 +53,17 @@ jobs:
           [ "$ACCESS_REQUIRED" = "true" ] || { echo "::error::NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED must be true."; exit 1; }
           case "$DASHBOARD_HOSTNAME" in https://*|http://*|*/*) echo "::error::Dashboard hostname must contain only a hostname."; exit 1 ;; esac
           case "$RELAY_HOSTNAME" in https://*|http://*|*/*) echo "::error::Relay hostname must contain only a hostname."; exit 1 ;; esac
-          case "$DASHBOARD_HOSTNAME" in *staging*) echo "::error::Production Dashboard hostname must not contain 'staging'."; exit 1 ;; esac
-          case "$RELAY_HOSTNAME" in *staging*) echo "::error::Production Relay hostname must not contain 'staging'."; exit 1 ;; esac
+          [ "$DASHBOARD_HOSTNAME" = "nexbridge-dashboard.wildani25520010.workers.dev" ] || {
+            echo "::error::Production Dashboard hostname must match the intended production Worker."; exit 1;
+          }
+          [ "$RELAY_HOSTNAME" = "nexbridge-relay.wildani25520010.workers.dev" ] || {
+            echo "::error::Production Relay hostname must match the intended production Worker."; exit 1;
+          }
+          DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard.}"
+          RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay.}"
+          [ "$DASHBOARD_SUFFIX" = "$RELAY_SUFFIX" ] && [[ "$DASHBOARD_SUFFIX" == *.workers.dev ]] || {
+            echo "::error::Production Dashboard and Relay must use the same Cloudflare workers.dev account subdomain."; exit 1;
+          }
           [ "$BRIDGE_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME."; exit 1; }
           [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::Production AGENT_TOKEN must contain at least 32 characters."; exit 1; }
           [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::Production DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }

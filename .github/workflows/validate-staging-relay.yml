@@ -86,6 +86,11 @@ jobs:
           production_required = [
               "environment: production",
               "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
+              'nexbridge-dashboard.wildani25520010.workers.dev',
+              'nexbridge-relay.wildani25520010.workers.dev',
+              'DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard.}"',
+              'RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay.}"',
+              '[[ "$DASHBOARD_SUFFIX" == *.workers.dev ]]',
               "Require a successful staging deployment for this exact SHA",
               "Deploy isolated staging relay",
               "Deploy isolated staging dashboard",

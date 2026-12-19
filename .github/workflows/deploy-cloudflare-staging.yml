@@ -97,19 +97,17 @@ jobs:
           PY
 
       - name: Deploy relay and configure Agent credentials
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.176.0"
-          workingDirectory: worker
-          command: deploy --var REQUIRE_ACCESS_IDENTITY:false
-          secrets: |
-            AGENT_TOKEN
-            DASHBOARD_TOKEN
+        working-directory: worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
           DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.176.0 --config wrangler.toml deploy --var REQUIRE_ACCESS_IDENTITY:false
+          printf '%s' "$AGENT_TOKEN" | npx --yes wrangler@4.176.0 --config wrangler.toml secret put AGENT_TOKEN
+          printf '%s' "$DASHBOARD_TOKEN" | npx --yes wrangler@4.176.0 --config wrangler.toml secret put DASHBOARD_TOKEN
 
   deploy-dashboard:
     name: Deploy isolated staging dashboard
@@ -133,7 +131,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm

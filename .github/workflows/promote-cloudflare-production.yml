@@ -128,11 +128,18 @@ jobs:
       - name: Verify Cloudflare Access protects the production Dashboard
         run: |
           set -euo pipefail
-          code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          headers="$(mktemp)"
+          trap 'rm -f "$headers"' EXIT
+          code="$(curl --silent --show-error --dump-header "$headers" --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          location="$(awk 'BEGIN { IGNORECASE=1 } /^location:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print }' "$headers" | tail -n 1)"
           case "$code" in
-            302|303|307|308|401|403) echo "PASS: unauthenticated Dashboard request is blocked by Access (HTTP $code)." ;;
-            *) echo "::error::Dashboard Access check failed: expected redirect/401/403, received HTTP $code."; exit 1 ;;
+            302|303|307|308) ;;
+            *) echo "::error::Dashboard must redirect unauthenticated users to Cloudflare Access; received HTTP $code."; exit 1 ;;
           esac
+          [[ "$location" == *"/cdn-cgi/access/login/"* ]] || { echo "::error::Dashboard redirect is not a Cloudflare Access login URL."; exit 1; }
+          echo "PASS: unauthenticated Dashboard request redirects to Cloudflare Access identity login."
+          rm -f "$headers"
+          trap - EXIT
           relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
           case "$relay_code" in
             200|404) echo "PASS: Relay hostname is not behind an interactive Access login (HTTP $relay_code)." ;;
@@ -208,11 +215,18 @@ jobs:
         id: postflight
         run: |
           set -euo pipefail
-          dashboard_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          headers="$(mktemp)"
+          trap 'rm -f "$headers"' EXIT
+          dashboard_code="$(curl --silent --show-error --dump-header "$headers" --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          location="$(awk 'BEGIN { IGNORECASE=1 } /^location:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print }' "$headers" | tail -n 1)"
           case "$dashboard_code" in
-            302|303|307|308|401|403) echo "PASS: production Dashboard remains Access-protected (HTTP $dashboard_code)." ;;
-            *) echo "::error::Production Dashboard Access verification failed (HTTP $dashboard_code)."; exit 1 ;;
+            302|303|307|308) ;;
+            *) echo "::error::Production Dashboard must redirect unauthenticated users to Cloudflare Access; received HTTP $dashboard_code."; exit 1 ;;
           esac
+          [[ "$location" == *"/cdn-cgi/access/login/"* ]] || { echo "::error::Production Dashboard redirect is not a Cloudflare Access login URL."; exit 1; }
+          echo "PASS: production Dashboard redirects unauthenticated users to Cloudflare Access identity login."
+          rm -f "$headers"
+          trap - EXIT
           relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
           [ "$relay_code" = "200" ] || { echo "::error::Production Relay health check failed (HTTP $relay_code)."; exit 1; }
           echo "PASS: production Relay health endpoint returned HTTP 200."

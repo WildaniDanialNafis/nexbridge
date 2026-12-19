@@ -15,6 +15,7 @@
     "test:agent": "bash scripts/test-agent.sh",
     "qa:local": "npm run verify:install && npm run lint && npm run build && npm run test:bridge && npm run test:worker && npm run test:agent",
     "start:lan": "npm run verify:install:lan && bash scripts/start-lan.sh",
+    "start:lan:dev": "npm run verify:install:lan && NEXBRIDGE_DEV_MODE=1 bash scripts/start-lan.sh",
     "setup:lan": "bash scripts/setup-lan.sh",
     "verify:install": "node scripts/verify-install.mjs",
     "test:worker": "node --check worker/src/index.js && node --check worker-entry.js && node --test scripts/worker-room.test.mjs scripts/dashboard-http-rate-limit.test.mjs && python3 -c \"import json; json.load(open('wrangler.jsonc')); import tomllib; tomllib.load(open('worker/wrangler.toml', 'rb')); print('Wrangler configs: PASS')\"",

@@ -54,9 +54,16 @@ Copy the first output into `AGENT_TOKEN` and the second into `DASHBOARD_TOKEN`. 
 
 The previous Access-related variables (`NEXBRIDGE_STAGING_ACCESS_READY`, `NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS`, and `NEXBRIDGE_STAGING_ACCESS_AGENT_SERVICE_TOKEN_ID`) are not used by this token-authenticated staging workflow. They can remain unused; do not set an Access readiness flag.
 
-## 2. Create a Cloudflare API token
+## 2. Prepare the two staging Workers and a scoped API token
 
-In the Cloudflare dashboard, open **My Profile → API Tokens → Create Token**. Use a Workers deployment template or a custom token with the minimum account-scoped permissions required to deploy Workers and manage the associated Durable Object bindings and rate-limit namespaces. Do not use the Global API Key.
+For least privilege, create the two Worker names once in the Cloudflare dashboard before using GitHub Actions:
+
+1. Open **Workers & Pages → Create → Worker**.
+2. Create a simple placeholder Worker named `nexbridge-relay-staging`.
+3. Repeat for `nexbridge-dashboard-staging`.
+4. Confirm both appear under Workers & Pages. The first GitHub deployment will replace their code with the NexBridge build.
+
+Then open **My Profile → API Tokens → Create Token** (or the account-owned API token area if your account uses that interface). Create a token with the **Workers Editor** role scoped to only these two existing Workers. Cloudflare's current granular permissions require product-level Workers Admin to create new Workers; pre-creating the two placeholders allows the deployment token to use the narrower per-Worker Editor scope. Do not use the Global API Key.
 
 Save the token directly as the GitHub Environment secret `CLOUDFLARE_API_TOKEN`. Do not paste it into ChatGPT or repository files.
 

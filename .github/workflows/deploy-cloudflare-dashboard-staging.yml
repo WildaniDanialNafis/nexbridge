@@ -1,0 +1,114 @@
+name: Deploy NexBridge Dashboard Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: I understand this deploys only the isolated staging Dashboard Worker
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-dashboard-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-dashboard:
+    name: Build, inspect startup, and deploy Dashboard
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 35
+    steps:
+      - name: Validate staging configuration
+        env:
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
+          for name in DASHBOARD_HOSTNAME CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BRIDGE_WS_URL BRIDGE_DEVICE_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
+          done
+          [ "$DASHBOARD_HOSTNAME" = "nexbridge-dashboard-staging.wildani25520010.workers.dev" ] || {
+            echo "::error::Dashboard hostname does not match the configured staging Worker."; exit 1;
+          }
+          case "$BRIDGE_WS_URL" in wss://nexbridge-relay-staging.*.workers.dev) ;; *)
+            echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must point to the staging Relay."; exit 1 ;;
+          esac
+
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Isolate staging Dashboard Worker
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("wrangler.jsonc")
+          content = path.read_text()
+          replacements = {
+              '"name": "nexbridge-dashboard"': '"name": "nexbridge-dashboard-staging"',
+          }
+          for old, new in replacements.items():
+              if content.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in {path}")
+              content = content.replace(old, new)
+          path.write_text(content)
+          PY
+
+      - name: Build OpenNext Worker
+        env:
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+        run: npx opennextjs-cloudflare build
+
+      - name: Analyze Worker startup before upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler@4.176.0 check startup --config wrangler.jsonc
+
+      - name: Deploy staging Dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+        run: npx opennextjs-cloudflare deploy
+
+      - name: Preserve startup CPU profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexbridge-dashboard-startup-profile
+          path: |
+            .wrangler/tmp/**/*.cpuprofile
+            .wrangler/tmp/**/worker.cpuprofile
+          if-no-files-found: warn
+          retention-days: 7

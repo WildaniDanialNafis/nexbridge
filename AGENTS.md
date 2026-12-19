@@ -12,6 +12,18 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Next.js upgrade reminders
 
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+Upgrade reminders emitted by the project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## NexBridge baseline protection (mandatory)
+
+Before any code, configuration, workflow, or infrastructure change, read:
+- [Golden Baseline](GOLDEN_BASELINE.md)
+- [Baseline Protection](docs/BASELINE_PROTECTION.md)
+- [Change Control](docs/CHANGE_CONTROL.md)
+- [Feature Compatibility Contract](docs/FEATURE_COMPATIBILITY.md)
+- [Regression Test Plan](docs/REGRESSION_TEST_PLAN.md)
+- [AI Agent Rules](docs/AI_AGENT_RULES.md)
+
+The Product Owner's explicit approval is required before changing protected behavior, protocols, security/approval boundaries, deployment architecture, or removing a working feature. Documentation does not authorize a merge or deployment. Preserve user work and report test evidence with PASS / FAIL / BLOCKED / NOT RUN.

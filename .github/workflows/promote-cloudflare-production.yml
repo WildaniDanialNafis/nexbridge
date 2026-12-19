@@ -1,0 +1,293 @@
+name: Promote NexBridge Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_run_id:
+        description: Successful staging workflow run ID for this exact main commit
+        required: true
+        type: string
+      confirm_production:
+        description: I approve deploying this validated commit to production
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: nexbridge-production-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Verify staging and promote exact SHA
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    env:
+      CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_PRODUCTION_DASHBOARD_HOSTNAME }}
+      RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME }}
+      ACCESS_REQUIRED: ${{ vars.NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+      DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require main, explicit approval, and isolated production configuration
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Production promotion may only run from main."; exit 1; }
+          [ "$CONFIRM_PRODUCTION" = "true" ] || { echo "::error::Set confirm_production=true."; exit 1; }
+          [[ "$STAGING_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::staging_run_id must be a numeric GitHub Actions run ID."; exit 1; }
+          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME ACCESS_REQUIRED CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID AGENT_TOKEN DASHBOARD_TOKEN BRIDGE_WS_URL DEVICE_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is required in the production Environment."; exit 1; }
+          done
+          [ "$ACCESS_REQUIRED" = "true" ] || { echo "::error::NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED must be true."; exit 1; }
+          case "$DASHBOARD_HOSTNAME" in https://*|http://*|*/*) echo "::error::Dashboard hostname must contain only a hostname."; exit 1 ;; esac
+          case "$RELAY_HOSTNAME" in https://*|http://*|*/*) echo "::error::Relay hostname must contain only a hostname."; exit 1 ;; esac
+          [ "$DASHBOARD_HOSTNAME" = "nexbridge-dashboard.wildani25520010.workers.dev" ] || {
+            echo "::error::Production Dashboard hostname must match the intended production Worker."; exit 1;
+          }
+          [ "$RELAY_HOSTNAME" = "nexbridge-relay.wildani25520010.workers.dev" ] || {
+            echo "::error::Production Relay hostname must match the intended production Worker."; exit 1;
+          }
+          DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard.}"
+          RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay.}"
+          [ "$DASHBOARD_SUFFIX" = "$RELAY_SUFFIX" ] && [[ "$DASHBOARD_SUFFIX" == *.workers.dev ]] || {
+            echo "::error::Production Dashboard and Relay must use the same Cloudflare workers.dev account subdomain."; exit 1;
+          }
+          [ "$BRIDGE_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME."; exit 1; }
+          [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::Production AGENT_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::Production DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Production Agent and Dashboard tokens must be different."; exit 1; }
+          echo "PASS: main ref, explicit confirmation, and production-only configuration."
+
+      - name: Require a successful staging deployment for this exact SHA
+        id: verify_staging
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          repository = os.environ["REPOSITORY"]
+          run_id = os.environ["STAGING_RUN_ID"]
+          token = os.environ["GH_TOKEN"]
+          base = f"https://api.github.com/repos/{repository}"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {token}",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def get(path):
+              request = urllib.request.Request(f"{base}{path}", headers=headers)
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          run = get(f"/actions/runs/{run_id}")
+          expected = {
+              "head_sha": os.environ["SOURCE_SHA"],
+              "head_branch": "main",
+              "path": ".github/workflows/deploy-cloudflare-staging.yml",
+              "event": "workflow_dispatch",
+              "status": "completed",
+              "conclusion": "success",
+          }
+          for key, value in expected.items():
+              if run.get(key) != value:
+                  raise SystemExit(
+                      f"FAIL: staging run {key}={run.get(key)!r}; expected {value!r}."
+                  )
+
+          jobs = get(f"/actions/runs/{run_id}/jobs?per_page=100").get("jobs", [])
+          required = {
+              "Validate staging configuration",
+              "Deploy isolated staging relay",
+              "Deploy isolated staging dashboard",
+          }
+          found = {job["name"]: job.get("conclusion") for job in jobs}
+          missing = required - found.keys()
+          failed = {name: found.get(name) for name in required if found.get(name) != "success"}
+          if missing or failed:
+              raise SystemExit(
+                  f"FAIL: staging jobs missing={sorted(missing)}, not successful={failed}."
+              )
+
+          print(f"PASS: staging run {run_id} deployed Relay and Dashboard.")
+          print(f"PASS: staging source SHA exactly matches {os.environ['SOURCE_SHA']}.")
+          staging_url = run.get("html_url", "")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("staging_run_url=" + staging_url + chr(10))
+          print(f"STAGING_RUN_URL={staging_url}")
+          PY
+
+      - name: Verify Cloudflare Access protects the production Dashboard
+        run: |
+          set -euo pipefail
+          headers="$(mktemp)"
+          trap 'rm -f "$headers"' EXIT
+          code="$(curl --silent --show-error --dump-header "$headers" --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          location="$(awk 'BEGIN { IGNORECASE=1 } /^location:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print }' "$headers" | tail -n 1)"
+          case "$code" in
+            302|303|307|308) ;;
+            *) echo "::error::Dashboard must redirect unauthenticated users to Cloudflare Access; received HTTP $code."; exit 1 ;;
+          esac
+          [[ "$location" == *"/cdn-cgi/access/login/"* ]] || { echo "::error::Dashboard redirect is not a Cloudflare Access login URL."; exit 1; }
+          echo "PASS: unauthenticated Dashboard request redirects to Cloudflare Access identity login."
+          rm -f "$headers"
+          trap - EXIT
+          relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
+          case "$relay_code" in
+            200|404) echo "PASS: Relay hostname is not behind an interactive Access login (HTTP $relay_code)." ;;
+            *) echo "::error::Relay must remain reachable by the Agent bearer-token WSS client; received HTTP $relay_code."; exit 1 ;;
+          esac
+
+      - name: Download the exact validated source commit
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Dashboard and inspect Worker startup before deployment
+        env:
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx opennextjs-cloudflare build
+          npx wrangler@4.176.0 check startup --config wrangler.jsonc
+
+      - name: Deploy production Relay
+        id: deploy_relay
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.176.0"
+          workingDirectory: worker
+          command: deploy --config wrangler.toml
+
+      - name: Configure production Relay credentials
+        id: configure_relay
+        run: |
+          set -euo pipefail
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          node --input-type=module - "$secret_file" <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const [path] = process.argv.slice(2);
+          writeFileSync(path, JSON.stringify({
+            AGENT_TOKEN: process.env.AGENT_TOKEN,
+            DASHBOARD_TOKEN: process.env.DASHBOARD_TOKEN,
+          }) + "\n", { mode: 0o600 });
+          NODE
+          npx --yes wrangler@4.176.0 secret bulk "$secret_file" --config worker/wrangler.toml
+
+      - name: Deploy production Dashboard
+        id: deploy_dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: npx opennextjs-cloudflare deploy
+
+      - name: Verify production Access and Relay health
+        id: postflight
+        run: |
+          set -euo pipefail
+          headers="$(mktemp)"
+          trap 'rm -f "$headers"' EXIT
+          dashboard_code="$(curl --silent --show-error --dump-header "$headers" --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$DASHBOARD_HOSTNAME/")"
+          location="$(awk 'BEGIN { IGNORECASE=1 } /^location:/ { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print }' "$headers" | tail -n 1)"
+          case "$dashboard_code" in
+            302|303|307|308) ;;
+            *) echo "::error::Production Dashboard must redirect unauthenticated users to Cloudflare Access; received HTTP $dashboard_code."; exit 1 ;;
+          esac
+          [[ "$location" == *"/cdn-cgi/access/login/"* ]] || { echo "::error::Production Dashboard redirect is not a Cloudflare Access login URL."; exit 1; }
+          echo "PASS: production Dashboard redirects unauthenticated users to Cloudflare Access identity login."
+          rm -f "$headers"
+          trap - EXIT
+          relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
+          [ "$relay_code" = "200" ] || { echo "::error::Production Relay health check failed (HTTP $relay_code)."; exit 1; }
+          echo "PASS: production Relay health endpoint returned HTTP 200."
+
+      - name: Write promotion evidence
+        if: always()
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          STAGING_RUN_URL: ${{ steps.verify_staging.outputs.staging_run_url }}
+          RELAY_OUTCOME: ${{ steps.deploy_relay.outcome }}
+          RELAY_SECRET_OUTCOME: ${{ steps.configure_relay.outcome }}
+          DASHBOARD_OUTCOME: ${{ steps.deploy_dashboard.outcome }}
+          POSTFLIGHT_OUTCOME: ${{ steps.postflight.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+
+          evidence = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "source_sha": os.environ["SOURCE_SHA"],
+              "staging_run_id": os.environ["STAGING_RUN_ID"],
+              "staging_run_url": os.environ.get("STAGING_RUN_URL", ""),
+              "production_run_id": os.environ["GITHUB_RUN_ID"],
+              "production_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+              "dashboard_hostname": os.environ["DASHBOARD_HOSTNAME"],
+              "relay_hostname": os.environ["RELAY_HOSTNAME"],
+              "relay_deployment": os.environ.get("RELAY_OUTCOME", "not-run"),
+              "relay_secret_configuration": os.environ.get("RELAY_SECRET_OUTCOME", "not-run"),
+              "dashboard_deployment": os.environ.get("DASHBOARD_OUTCOME", "not-run"),
+              "postflight": os.environ.get("POSTFLIGHT_OUTCOME", "not-run"),
+          }
+          with open("promotion-evidence.json", "w", encoding="utf-8") as file:
+              json.dump(evidence, file, indent=2)
+              file.write("\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## NexBridge production promotion evidence\n\n")
+              summary.write(f"- Source SHA: `{evidence['source_sha']}`\n")
+              summary.write(f"- Staging run: `{evidence['staging_run_id']}`\n")
+              summary.write(f"- Production run: `{evidence['production_run_id']}`\n")
+              summary.write(f"- Relay deployment: **{evidence['relay_deployment']}**\n")
+              summary.write(f"- Dashboard deployment: **{evidence['dashboard_deployment']}**\n")
+              summary.write(f"- Postflight: **{evidence['postflight']}**\n")
+          PY
+
+      - name: Upload promotion evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexbridge-production-promotion-evidence
+          path: promotion-evidence.json
+          if-no-files-found: warn
+          retention-days: 90

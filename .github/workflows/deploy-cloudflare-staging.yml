@@ -33,32 +33,29 @@ jobs:
       - name: Require explicit staging confirmation and configuration
         env:
           CONFIRM_STAGING: ${{ inputs.confirm_staging }}
-          ACCESS_READY: ${{ vars.NEXBRIDGE_STAGING_ACCESS_READY }}
           DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
           RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_RELAY_HOSTNAME }}
-          ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS }}
-          AGENT_SERVICE_TOKEN_ID: ${{ vars.NEXBRIDGE_STAGING_ACCESS_AGENT_SERVICE_TOKEN_ID }}
           RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
           ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
           set -euo pipefail
           [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
-          [ "$ACCESS_READY" = "true" ] || { echo "::error::Configure and test hostname-based Cloudflare Access for both staging Workers, then set NEXBRIDGE_STAGING_ACCESS_READY=true."; exit 1; }
-          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME ALLOWED_EMAILS AGENT_SERVICE_TOKEN_ID RELAY_WS_URL DEVICE_ID ACCOUNT_ID API_TOKEN AGENT_TOKEN; do
+          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME RELAY_WS_URL DEVICE_ID ACCOUNT_ID API_TOKEN AGENT_TOKEN DASHBOARD_TOKEN; do
             [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
           done
           case "$DASHBOARD_HOSTNAME" in https://*|http://*|*/*) echo "::error::Dashboard hostname must not include scheme or path."; exit 1 ;; esac
           case "$RELAY_HOSTNAME" in https://*|http://*|*/*) echo "::error::Relay hostname must not include scheme or path."; exit 1 ;; esac
           [ "$RELAY_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_STAGING_RELAY_HOSTNAME."; exit 1; }
-          python3 - "$ALLOWED_EMAILS" <<'PY'
-          import re, sys
-          values = [item.strip().lower() for item in sys.argv[1].split(",") if item.strip()]
-          if not values or any(not re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,255}", value) for value in values):
-              raise SystemExit("::error::NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS must contain valid comma-separated email addresses.")
-          PY
+          [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::AGENT_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Agent and Dashboard tokens must be different."; exit 1; }
+          DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard-staging.}"
+          RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay-staging.}"
+          [ "$DASHBOARD_SUFFIX" = "$RELAY_SUFFIX" ] && [[ "$DASHBOARD_SUFFIX" == *.workers.dev ]] || { echo "::error::Dashboard and Relay hostnames must use this account's same workers.dev subdomain."; exit 1; }
 
   deploy-relay:
     name: Deploy isolated staging relay
@@ -106,9 +103,10 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.176.0"
           workingDirectory: worker
-          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:${{ vars.NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS }} --var ACCESS_AGENT_SERVICE_TOKEN_ID:${{ vars.NEXBRIDGE_STAGING_ACCESS_AGENT_SERVICE_TOKEN_ID }}
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:false
           secrets: |
             AGENT_TOKEN
+            DASHBOARD_TOKEN
         env:
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
 
@@ -165,5 +163,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
           NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
-          NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED: "true"
         run: npm run cf:web:deploy

@@ -1,0 +1,82 @@
+name: Validate staging Relay deployment workflow
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/deploy-cloudflare-staging.yml"
+      - ".github/workflows/validate-staging-relay.yml"
+      - "worker/wrangler.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-staging-relay-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-relay-workflow:
+    name: Validate Relay staging workflow
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download pull request head source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Install pinned actionlint
+        run: |
+          set -euo pipefail
+          version="1.7.7"
+          archive="actionlint_${version}_linux_amd64.tar.gz"
+          base="https://github.com/rhysd/actionlint/releases/download/v${version}"
+          curl --fail --location --silent --show-error "${base}/${archive}" --output "$RUNNER_TEMP/${archive}"
+          curl --fail --location --silent --show-error "${base}/actionlint_${version}_checksums.txt" --output "$RUNNER_TEMP/actionlint_checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " ${archive}$" actionlint_checksums.txt | sha256sum --check --status)
+          tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP" actionlint
+
+      - name: Lint GitHub Actions workflow
+        run: |
+          "$RUNNER_TEMP/actionlint" -color \
+            .github/workflows/deploy-cloudflare-staging.yml \
+            .github/workflows/validate-staging-relay.yml
+
+      - name: Verify isolated Relay deployment configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/deploy-cloudflare-staging.yml").read_text()
+          relay = Path("worker/wrangler.toml").read_text()
+
+          required = [
+              "command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false",
+              "target == 'relay' || inputs.target == 'both'",
+              'name = "nexbridge-relay-staging"',
+          ]
+          for item in required:
+              if item not in workflow and item not in relay:
+                  raise SystemExit(f"Missing required staging Relay configuration: {item}")
+
+          forbidden = [
+              'namespace_id = "638241"',
+              'namespace_id = "638243"',
+          ]
+          for item in forbidden:
+              if item in workflow:
+                  raise SystemExit(f"Stale namespace rewrite remains in workflow: {item}")
+
+          print("PASS: Relay deployment uses the explicit worker/wrangler.toml config.")
+          print("PASS: Staging Relay naming and target gating are present.")
+          print("PASS: Removed stale namespace rewrite assumptions.")
+          PY

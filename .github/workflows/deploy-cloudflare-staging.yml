@@ -86,8 +86,6 @@ jobs:
           text = path.read_text()
           replacements = {
               'name = "nexbridge-relay"': 'name = "nexbridge-relay-staging"',
-              'namespace_id = "638241"': 'namespace_id = "638247"',
-              'namespace_id = "638243"': 'namespace_id = "638248"',
           }
           for old, new in replacements.items():
               if text.count(old) != 1:
@@ -103,7 +101,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.176.0"
           workingDirectory: worker
-          command: deploy --var REQUIRE_ACCESS_IDENTITY:false
+          command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false
           secrets: |
             AGENT_TOKEN
             DASHBOARD_TOKEN

@@ -1,0 +1,105 @@
+name: NexBridge QA
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nexbridge-qa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa:
+    name: Local QA suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+
+      - name: Check out source
+        uses: actions/checkout@v5
+        with:
+          # Fetch the named PR branch, not GitHub's synthetic merge ref or a raw SHA.
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v5
+        with:
+          path: .next/cache
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            next-build-${{ runner.os }}-
+
+      - name: Prepare Next.js build cache directory
+        run: mkdir -p .next/cache
+
+      - name: Refresh lockfile for declared dependency ranges
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Install dependencies
+        run: npm ci --strict-allow-scripts
+
+      - name: Refresh patched transitive dependency graph
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Commit refreshed dependency lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: refresh dependency lockfile"
+            git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
+          fi
+
+      - name: Install audited dependency tree
+        run: npm ci --strict-allow-scripts
+
+      - name: Report dependency audit findings
+        run: |
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/npm-audit.json", "utf8"));
+          console.log("npm audit:", JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: item.via.map((entry) => typeof entry === "string" ? entry : entry.title)
+            }));
+          }
+          NODE
+
+      - name: Require zero dependency vulnerabilities
+        run: npm audit --audit-level=moderate
+
+      - name: Run complete local QA suite
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run qa:local
+
+      - name: Export refreshed lockfile
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nexbridge-refreshed-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+

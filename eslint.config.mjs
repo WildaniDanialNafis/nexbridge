@@ -13,6 +13,13 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "open-next.config.ts",
+
+    // Generated Cloudflare/OpenNext output is not application source.
+    // It is recreated by the build and must not be linted as authored code.
+    ".open-next/**",
+    "**/.open-next/**",
+    ".wrangler/**",
+    "**/.wrangler/**",
   ]),
 ]);
 

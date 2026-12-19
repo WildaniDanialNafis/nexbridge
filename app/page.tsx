@@ -78,9 +78,7 @@ type BridgeMessage = {
 
 const CONFIGURED_WS_URL = process.env.NEXT_PUBLIC_BRIDGE_WS_URL ?? "";
 const DEVICE_ID = process.env.NEXT_PUBLIC_BRIDGE_DEVICE_ID ?? "ubuntu-main";
-const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN ?? "";
 const ACCESS_AUTH_ENABLED = process.env.NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED === "true";
-const DASHBOARD_AUTH_CONFIGURED = ACCESS_AUTH_ENABLED || Boolean(DASHBOARD_TOKEN);
 
 function scriptCommand(project: Project, script: string) {
   return `${project.package_manager} run ${script}`;
@@ -96,7 +94,9 @@ function statusText(status: ManagedProcess["status"]) {
 
 export default function Home() {
   const socket = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<"connecting" | "online" | "offline">(CONFIGURED_WS_URL && DASHBOARD_AUTH_CONFIGURED ? "connecting" : "offline");
+  const [dashboardToken, setDashboardToken] = useState("");
+  const [dashboardTokenInput, setDashboardTokenInput] = useState("");
+  const [status, setStatus] = useState<"connecting" | "online" | "offline">(CONFIGURED_WS_URL && ACCESS_AUTH_ENABLED ? "connecting" : "offline");
   const [folders, setFolders] = useState<Folder[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [processes, setProcesses] = useState<ManagedProcess[]>([]);
@@ -104,7 +104,7 @@ export default function Home() {
   const [folderName, setFolderName] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(
-    CONFIGURED_WS_URL && DASHBOARD_AUTH_CONFIGURED ? null : { kind: "error", text: "Konfigurasi dashboard belum lengkap. Jalankan npm run setup:lan, lalu restart NexBridge." },
+    CONFIGURED_WS_URL ? null : { kind: "error", text: "Konfigurasi relay belum lengkap. Periksa NEXT_PUBLIC_BRIDGE_WS_URL." },
   );
   const [lastUpdated, setLastUpdated] = useState("");
   const [activeTab, setActiveTab] = useState<"projects" | "processes" | "folders" | "git" | "console">("projects");
@@ -132,7 +132,7 @@ export default function Home() {
 
   useEffect(() => {
     const wsUrl = resolveWebSocketUrl(CONFIGURED_WS_URL, typeof window === "undefined" ? undefined : window.location);
-    if (!wsUrl || !DASHBOARD_AUTH_CONFIGURED) return;
+    if (!wsUrl || (!ACCESS_AUTH_ENABLED && !dashboardToken)) return;
 
     let retry: ReturnType<typeof setTimeout> | undefined;
     let handshakeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -144,7 +144,7 @@ export default function Home() {
       setStatus("connecting");
       let ws: WebSocket;
       try {
-        const tokenQuery = ACCESS_AUTH_ENABLED ? "" : `&token=${encodeURIComponent(DASHBOARD_TOKEN)}`;
+        const tokenQuery = ACCESS_AUTH_ENABLED ? "" : `&token=${encodeURIComponent(dashboardToken)}`;
         const endpoint = `${wsUrl}/ws/${encodeURIComponent(DEVICE_ID)}?role=dashboard${tokenQuery}`;
         ws = new WebSocket(endpoint);
       } catch {
@@ -297,8 +297,14 @@ export default function Home() {
         if (socket.current === ws) socket.current = null;
         if (!disposed) {
           setStatus("offline");
-          setNotice({ kind: "error", text: event.code === 1000 ? "Koneksi NexBridge ditutup." : `Koneksi relay terputus (kode ${event.code}). Mencoba menghubungkan ulang…` });
-          retry = setTimeout(connect, 3000);
+          if (!ACCESS_AUTH_ENABLED && event.code === 1006) {
+            setDashboardToken("");
+            setDashboardTokenInput("");
+            setNotice({ kind: "error", text: "Koneksi ditolak atau relay tidak terjangkau. Periksa token Dashboard dan status Relay." });
+          } else {
+            setNotice({ kind: "error", text: event.code === 1000 ? "Koneksi NexBridge ditutup." : `Koneksi relay terputus (kode ${event.code}). Mencoba menghubungkan ulang…` });
+            retry = setTimeout(connect, 3000);
+          }
         }
       };
 
@@ -319,7 +325,7 @@ export default function Home() {
       socket.current?.close();
       socket.current = null;
     };
-  }, [send]);
+  }, [send, dashboardToken]);
 
   const sortedProcesses = useMemo(() => [...processes].sort((a, b) => b.started_at.localeCompare(a.started_at)), [processes]);
   const latestTerminalProcess = sortedProcesses.find((item) => (item.kind === "terminal" || item.kind === "shell") && item.project === selectedProject) ?? null;
@@ -430,6 +436,34 @@ Pastikan repository dan branch sudah benar.`)) return;
     refreshAll();
   };
 
+  if (CONFIGURED_WS_URL && !ACCESS_AUTH_ENABLED && !dashboardToken) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-card" aria-labelledby="dashboard-login-title">
+          <div className="brand auth-brand"><span className="brand-mark">N</span><span>Nex<span className="brand-light">Bridge</span><small>REMOTE DEVELOPMENT</small></span></div>
+          <div className="eyebrow">PRIVATE STAGING WORKSPACE</div>
+          <h1 id="dashboard-login-title">Dashboard login</h1>
+          <p>Masukkan Dashboard token yang dibuat khusus untuk staging. Token tidak disimpan di browser dan tidak ditanam ke dalam bundle publik.</p>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            const value = dashboardTokenInput.trim();
+            if (value.length < 32) {
+              setNotice({ kind: "error", text: "Token harus memiliki minimal 32 karakter." });
+              return;
+            }
+            setNotice(null);
+            setDashboardToken(value);
+          }}>
+            <label htmlFor="dashboard-token">Dashboard token</label>
+            <input id="dashboard-token" type="password" value={dashboardTokenInput} onChange={(event) => setDashboardTokenInput(event.target.value)} placeholder="Tempel token staging" autoComplete="current-password" minLength={32} required />
+            {notice && <div className="auth-error" role="alert">{notice.text}</div>}
+            <button className="primary-button" type="submit">Connect to NexBridge →</button>
+          </form>
+          <div className="auth-footnote">Akses privat berbasis token · Agent tetap memerlukan autentikasi terpisah.</div>
+        </section>
+      </main>
+    );
+  }
   return (
     <main className="app-shell">
       <aside className="sidebar">

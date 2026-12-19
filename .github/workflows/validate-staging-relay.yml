@@ -21,11 +21,18 @@ jobs:
     name: Validate Relay staging workflow
     runs-on: ubuntu-latest
     steps:
-      - name: Check out pull request head commit
-        uses: actions/checkout@v4
-        with:
-          # Avoid the synthetic pull/<number>/merge ref; fetch the real PR head commit.
-          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Download pull request head source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
 
       - name: Lint GitHub Actions workflow
         uses: rhysd/actionlint@v1.7.7

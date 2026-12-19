@@ -1035,12 +1035,23 @@ async def run() -> None:
     access_required = os.environ.get("NEXBRIDGE_ACCESS_REQUIRED", "false").strip().lower() == "true"
     access_headers = build_relay_headers(token, access_client_id, access_client_secret, access_required)
     root = allowed_directory()
-    await verify_sandbox(root)
+    development_mode = os.environ.get("NEXBRIDGE_DEV_MODE", "").strip() == "1"
+    if development_mode:
+        print("WARNING: NEXBRIDGE DEVELOPMENT MODE — commands run as your Linux user WITHOUT the systemd filesystem sandbox.")
+        print("Use only trusted projects. Local terminal approval remains required for each operation.")
+    else:
+        await verify_sandbox(root)
     if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
         raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
-    manager = ProcessManager(root, audit_log=AuditLog.default(), require_local_approval=True, sandbox_required=True)
+    manager = ProcessManager(
+        root,
+        audit_log=AuditLog.default(),
+        require_local_approval=True,
+        sandbox_required=not development_mode,
+    )
     print(f"NexBridge Agent starting. Project root: {root}")
+    print(f"Execution mode: {'DEVELOPMENT (unsandboxed)' if development_mode else 'systemd sandbox'}")
     print(f"Cloudflare Access service authentication: {'enabled' if access_client_id else 'local-token mode'}")
     print("Project access is restricted to immediate child folders containing package.json.")
     try:

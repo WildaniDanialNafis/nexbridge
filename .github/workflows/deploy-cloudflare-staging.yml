@@ -59,7 +59,7 @@ jobs:
           {
             echo "## NexBridge release-candidate validation"
             echo
-            echo "- Source SHA: `$SOURCE_SHA`"
+            echo "- Source SHA: $SOURCE_SHA"
             echo "- Result: **$VALIDATION_OUTCOME**"
             echo "- Cloudflare deployment: **not performed**"
           } >> "$GITHUB_STEP_SUMMARY"

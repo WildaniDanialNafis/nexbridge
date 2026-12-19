@@ -74,7 +74,6 @@ jobs:
           content = path.read_text()
           replacements = {
               '"name": "nexbridge-dashboard"': '"name": "nexbridge-dashboard-staging"',
-              '"namespace_id": "638245"': '"namespace_id": "638246"',
           }
           for old, new in replacements.items():
               if content.count(old) != 1:

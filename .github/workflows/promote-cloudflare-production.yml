@@ -62,6 +62,7 @@ jobs:
           echo "PASS: main ref, explicit confirmation, and production-only configuration."
 
       - name: Require a successful staging deployment for this exact SHA
+        id: verify_staging
         env:
           REPOSITORY: ${{ github.repository }}
           SOURCE_SHA: ${{ github.sha }}
@@ -118,7 +119,10 @@ jobs:
 
           print(f"PASS: staging run {run_id} deployed Relay and Dashboard.")
           print(f"PASS: staging source SHA exactly matches {os.environ['SOURCE_SHA']}.")
-          print(f"STAGING_RUN_URL={run.get('html_url', '')}")
+          staging_url = run.get("html_url", "")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"staging_run_url={staging_url}\\n")
+          print(f"STAGING_RUN_URL={staging_url}")
           PY
 
       - name: Verify Cloudflare Access protects the production Dashboard
@@ -212,7 +216,7 @@ jobs:
         if: always()
         env:
           SOURCE_SHA: ${{ github.sha }}
-          STAGING_RUN_URL: ${{ inputs.staging_run_id }}
+          STAGING_RUN_URL: ${{ steps.verify_staging.outputs.staging_run_url }}
           RELAY_OUTCOME: ${{ steps.deploy_relay.outcome }}
           RELAY_SECRET_OUTCOME: ${{ steps.configure_relay.outcome }}
           DASHBOARD_OUTCOME: ${{ steps.deploy_dashboard.outcome }}
@@ -227,6 +231,7 @@ jobs:
               "repository": os.environ["GITHUB_REPOSITORY"],
               "source_sha": os.environ["SOURCE_SHA"],
               "staging_run_id": os.environ["STAGING_RUN_ID"],
+              "staging_run_url": os.environ.get("STAGING_RUN_URL", ""),
               "production_run_id": os.environ["GITHUB_RUN_ID"],
               "production_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "recorded_at_utc": datetime.now(timezone.utc).isoformat(),

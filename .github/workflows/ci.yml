@@ -20,6 +20,7 @@ on:
   push:
     branches:
       - main
+      - security/dedicated-service-identity-provisioning
   workflow_dispatch:
 
 permissions:

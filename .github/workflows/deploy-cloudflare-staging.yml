@@ -1,0 +1,169 @@
+name: Deploy NexBridge Staging to Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Staging Worker to deploy
+        required: true
+        type: choice
+        options:
+          - relay
+          - dashboard
+          - both
+      confirm_staging:
+        description: I understand this deploys isolated staging Workers
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-cloudflare-staging
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate staging configuration
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Require explicit staging confirmation and configuration
+        env:
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+          ACCESS_READY: ${{ vars.NEXBRIDGE_STAGING_ACCESS_READY }}
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
+          RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_RELAY_HOSTNAME }}
+          ALLOWED_EMAILS: ${{ vars.NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS }}
+          AGENT_SERVICE_TOKEN_ID: ${{ vars.NEXBRIDGE_STAGING_ACCESS_AGENT_SERVICE_TOKEN_ID }}
+          RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
+          [ "$ACCESS_READY" = "true" ] || { echo "::error::Configure and test hostname-based Cloudflare Access for both staging Workers, then set NEXBRIDGE_STAGING_ACCESS_READY=true."; exit 1; }
+          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME ALLOWED_EMAILS AGENT_SERVICE_TOKEN_ID RELAY_WS_URL DEVICE_ID ACCOUNT_ID API_TOKEN AGENT_TOKEN; do
+            [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
+          done
+          case "$DASHBOARD_HOSTNAME" in https://*|http://*|*/*) echo "::error::Dashboard hostname must not include scheme or path."; exit 1 ;; esac
+          case "$RELAY_HOSTNAME" in https://*|http://*|*/*) echo "::error::Relay hostname must not include scheme or path."; exit 1 ;; esac
+          [ "$RELAY_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_STAGING_RELAY_HOSTNAME."; exit 1; }
+          python3 - "$ALLOWED_EMAILS" <<'PY'
+          import re, sys
+          values = [item.strip().lower() for item in sys.argv[1].split(",") if item.strip()]
+          if not values or any(not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,255}", value) for value in values):
+              raise SystemExit("::error::NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS must contain valid comma-separated email addresses.")
+          PY
+
+  deploy-relay:
+    name: Deploy isolated staging relay
+    needs: preflight
+    if: inputs.target == 'relay' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Isolate staging Worker name and rate-limit namespaces
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("worker/wrangler.toml")
+          text = path.read_text()
+          replacements = {
+              'name = "nexbridge-relay"': 'name = "nexbridge-relay-staging"',
+              'namespace_id = "638241"': 'namespace_id = "638247"',
+              'namespace_id = "638243"': 'namespace_id = "638248"',
+          }
+          for old, new in replacements.items():
+              if text.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in {path}")
+              text = text.replace(old, new)
+          path.write_text(text)
+          PY
+
+      - name: Deploy relay and configure Agent credentials
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.176.0"
+          workingDirectory: worker
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:true --var ACCESS_ALLOWED_EMAILS:${{ vars.NEXBRIDGE_STAGING_ACCESS_ALLOWED_EMAILS }} --var ACCESS_AGENT_SERVICE_TOKEN_ID:${{ vars.NEXBRIDGE_STAGING_ACCESS_AGENT_SERVICE_TOKEN_ID }}
+          secrets: |
+            AGENT_TOKEN
+        env:
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+
+  deploy-dashboard:
+    name: Deploy isolated staging dashboard
+    needs: preflight
+    if: inputs.target == 'dashboard' || inputs.target == 'both'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Isolate staging Worker name and rate-limit namespace
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("wrangler.jsonc")
+          text = path.read_text()
+          replacements = {
+              '"name": "nexbridge-dashboard"': '"name": "nexbridge-dashboard-staging"',
+              '"namespace_id": "638245"': '"namespace_id": "638246"',
+          }
+          for old, new in replacements.items():
+              if text.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in {path}")
+              text = text.replace(old, new)
+          path.write_text(text)
+          PY
+
+      - name: Build and deploy protected dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_ACCESS_REQUIRED: "true"
+        run: npm run cf:web:deploy

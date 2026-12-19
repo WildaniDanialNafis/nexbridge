@@ -43,6 +43,9 @@ jobs:
           restore-keys: |
             next-build-${{ runner.os }}-
 
+      - name: Prepare Next.js build cache directory
+        run: mkdir -p .next/cache
+
       - name: Refresh lockfile for declared dependency ranges
         run: npm install --package-lock-only --ignore-scripts
 

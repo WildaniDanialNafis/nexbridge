@@ -126,8 +126,8 @@ jobs:
           print(f"PASS: validated source SHA exactly matches {os.environ['SOURCE_SHA']}.")
           validation_url = run.get("html_url", "")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("validation_run_url=" + staging_url + chr(10))
-          print(f"VALIDATION_RUN_URL={staging_url}")
+              output.write("validation_run_url=" + validation_url + chr(10))
+          print(f"VALIDATION_RUN_URL={validation_url}")
           PY
 
       - name: Verify Cloudflare Access protects the production Dashboard

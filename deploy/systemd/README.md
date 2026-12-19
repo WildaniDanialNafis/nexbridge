@@ -1,6 +1,23 @@
 # Ubuntu Isolated Services — Runtime Templates
 
-Status: **review-only templates**. These files do not provision users/groups, grant projects, change ACLs, install units, start services, or make NexBridge production-ready. Do not install or activate them while the release gate is NO-GO.
+Status: **review-only templates**. The repository now includes `scripts/provision-linux-identities.sh` for a narrow, explicit account/group bootstrap. It has not been run on the host. Neither the helper nor these templates grant projects, create the metadata mirror entries/keys, install units, start services, or make NexBridge production-ready. Do not install or activate the templates while the release gate is NO-GO.
+
+## Identity bootstrap helper
+
+Review the helper and its scope in [Linux identity provisioning](../../docs/LINUX_IDENTITY_PROVISIONING.md). It uses a read-only check by default:
+
+```bash
+bash scripts/provision-linux-identities.sh --check --owner <owner-login>
+```
+
+Only after reviewing the script and confirming the owner login may the operator apply the limited account/group bootstrap:
+
+```bash
+sudo bash scripts/provision-linux-identities.sh --apply --owner <owner-login>
+bash scripts/provision-linux-identities.sh --check --owner <owner-login>
+```
+
+It creates only the Agent and Executor non-login users, the three groups described below, owner/Executor group membership, Executor linger, and the base directory skeleton. It does not grant any project, populate the metadata mirror, generate keys, create environment files, or install/enable/start a NexBridge unit. The owner must start a fresh login session after being added to `nexbridge-approval`. A successful bootstrap is not a production readiness result.
 
 ## Intended identities
 

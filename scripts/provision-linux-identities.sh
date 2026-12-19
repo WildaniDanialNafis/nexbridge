@@ -45,7 +45,7 @@ while (($#)); do
   esac
 done
 [[ -n "$OWNER_USER" ]] || OWNER_USER="${SUDO_USER:-$(id -un)}"
-[[ "$OWNER_USER" =~ ^[a-z_][a-z0-9_-]{0,31}\$?$ ]] || fail "Nama akun owner tidak valid."
+[[ "$OWNER_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "Nama akun owner tidak valid."
 if [[ "$MODE" == "apply" && "$EUID" -ne 0 ]]; then
   fail "--apply wajib dijalankan melalui sudo."
 fi
@@ -90,7 +90,11 @@ ensure_system_user() {
   [[ -n "$private_gid" && "$primary_gid" == "$private_gid" ]] || fail "User $name harus memiliki private primary group bernama sama."
   groups="$(user_groups "$name")"
   for group in $groups; do
-    [[ "$group" == "$name" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
+    if [[ "$name" == "$EXECUTOR_USER" ]]; then
+      [[ "$group" == "$name" || "$group" == "$PROJECT_READ_GROUP" || "$group" == "$PROJECT_WRITE_GROUP" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
+    else
+      [[ "$group" == "$name" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
+    fi
   done
   info "PASS identity: $name (uid=$uid)"
 }

@@ -135,7 +135,7 @@ def forward_process_request(
         raise ValueError("Envelope process IPC tidak valid.")
     address = str(socket_path)
     if address.startswith("@"):
-        address = "\\0" + address[1:]
+        address = "\0" + address[1:]
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(10)
         connection.connect(address)

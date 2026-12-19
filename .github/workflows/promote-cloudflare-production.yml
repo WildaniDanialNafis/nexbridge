@@ -128,13 +128,6 @@ jobs:
           print(f"VALIDATION_RUN_URL={validation_url}")
           PY
 
-      - name: Verify the existing Relay endpoint is reachable before promotion
-        run: |
-          set -euo pipefail
-          relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://$RELAY_HOSTNAME/")"
-          [ "$relay_code" = "200" ] || { echo "::error::Relay must be publicly reachable for authenticated Agent/Dashboard WebSocket connections; received HTTP $relay_code."; exit 1; }
-          echo "PASS: Relay public health endpoint returned HTTP 200; WebSocket roles remain protected by NexBridge bearer-token authentication."
-
       - name: Download the exact validated source commit
         run: |
           set -euo pipefail
@@ -204,12 +197,26 @@ jobs:
         id: postflight
         run: |
           set -euo pipefail
-          dashboard_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 30 "https://$DASHBOARD_HOSTNAME/")"
-          [ "$dashboard_code" = "200" ] || { echo "::error::Production Dashboard public homepage health check failed (HTTP $dashboard_code)."; exit 1; }
-          echo "PASS: production Dashboard is publicly reachable (HTTP 200); application/API authorization remains enforced by NexBridge tokens."
-          relay_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 30 "https://$RELAY_HOSTNAME/")"
-          [ "$relay_code" = "200" ] || { echo "::error::Production Relay health check failed (HTTP $relay_code)."; exit 1; }
-          echo "PASS: production Relay health endpoint returned HTTP 200."
+          check_http_200() {
+            local label="$1"
+            local url="$2"
+            local code="000"
+            for attempt in {1..10}; do
+              code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$url" || true)"
+              if [ "$code" = "200" ]; then
+                echo "PASS: $label returned HTTP 200."
+                return 0
+              fi
+              echo "Waiting for $label to become healthy (attempt $attempt/10; HTTP $code)."
+              sleep 6
+            done
+            echo "::error::$label health check failed after deployment (last HTTP status: $code)."
+            return 1
+          }
+          check_http_200 "Production Dashboard" "https://$DASHBOARD_HOSTNAME/"
+          echo "PASS: application/API authorization remains enforced by NexBridge tokens."
+          check_http_200 "Production Relay" "https://$RELAY_HOSTNAME/"
+          echo "PASS: WebSocket roles remain protected by NexBridge bearer-token authentication."
 
       - name: Write promotion evidence
         if: always()

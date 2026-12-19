@@ -160,7 +160,7 @@ owner_entry="$(user_entry "$OWNER_USER")"
 [[ -n "$owner_entry" ]] || fail "Akun owner tidak ditemukan: $OWNER_USER."
 IFS=: read -r _ _ owner_uid owner_gid _ owner_home owner_shell <<<"$owner_entry"
 [[ "$owner_uid" =~ ^[1-9][0-9]*$ ]] || fail "Broker owner harus akun non-root."
-[[ "$owner_shell" != "$NOLOGIN" ]] || fail "Broker owner harus akun login interaktif."
+[[ "$owner_shell" != "$NOLOGIN" && "$owner_shell" != "/bin/false" && -x "$owner_shell" ]] || fail "Broker owner harus memiliki shell login interaktif yang valid."
 [[ "$owner_home" == /* && -d "$owner_home" ]] || fail "Home owner tidak valid."
 
 # Inspect every target before creating accounts/groups so a symlink or

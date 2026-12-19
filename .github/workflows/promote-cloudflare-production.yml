@@ -119,12 +119,12 @@ jobs:
           failed = {name: found.get(name) for name in required if found.get(name) != "success"}
           if missing or failed:
               raise SystemExit(
-                  f"FAIL: staging jobs missing={sorted(missing)}, not successful={failed}."
+                  f"FAIL: release validation jobs missing={sorted(missing)}, not successful={failed}."
               )
 
           print(f"PASS: release validation run {run_id} completed successfully.")
-          print(f"PASS: staging source SHA exactly matches {os.environ['SOURCE_SHA']}.")
-          staging_url = run.get("html_url", "")
+          print(f"PASS: validated source SHA exactly matches {os.environ['SOURCE_SHA']}.")
+          validation_url = run.get("html_url", "")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("validation_run_url=" + staging_url + chr(10))
           print(f"VALIDATION_RUN_URL={staging_url}")

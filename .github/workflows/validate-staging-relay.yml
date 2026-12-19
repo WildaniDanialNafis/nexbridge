@@ -34,10 +34,22 @@ jobs:
             --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
           tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
 
+      - name: Install pinned actionlint
+        run: |
+          set -euo pipefail
+          version="1.7.7"
+          archive="actionlint_${version}_linux_amd64.tar.gz"
+          base="https://github.com/rhysd/actionlint/releases/download/v${version}"
+          curl --fail --location --silent --show-error "${base}/${archive}" --output "$RUNNER_TEMP/${archive}"
+          curl --fail --location --silent --show-error "${base}/actionlint_${version}_checksums.txt" --output "$RUNNER_TEMP/actionlint_checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " ${archive}$" actionlint_checksums.txt | sha256sum --check --status)
+          tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP" actionlint
+
       - name: Lint GitHub Actions workflow
-        uses: rhysd/actionlint@v1.7.7
-        with:
-          args: -color .github/workflows/deploy-cloudflare-staging.yml .github/workflows/validate-staging-relay.yml
+        run: |
+          "$RUNNER_TEMP/actionlint" -color \
+            .github/workflows/deploy-cloudflare-staging.yml \
+            .github/workflows/validate-staging-relay.yml
 
       - name: Verify isolated Relay deployment configuration
         run: |

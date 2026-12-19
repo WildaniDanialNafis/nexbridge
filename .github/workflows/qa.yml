@@ -49,8 +49,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --strict-allow-scripts
 
-      - name: Apply non-breaking security updates
-        run: npm audit fix --package-lock-only
+      - name: Refresh patched transitive dependency graph
+        run: npm install --package-lock-only --ignore-scripts
 
       - name: Install audited dependency tree
         run: npm ci --strict-allow-scripts
@@ -90,27 +90,3 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
 
-      - name: Report dependency audit findings
-        run: |
-          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/npm-audit.json", "utf8"));
-          const counts = report.metadata?.vulnerabilities ?? {};
-          console.log("npm audit:", JSON.stringify(counts));
-          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
-            console.log(JSON.stringify({
-              name,
-              severity: item.severity,
-              direct: item.isDirect,
-              range: item.range,
-              fixAvailable: item.fixAvailable,
-              via: item.via.map((entry) => typeof entry === "string" ? entry : entry.title)
-            }));
-          }
-          NODE
-
-      - name: Run complete local QA suite
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run qa:local

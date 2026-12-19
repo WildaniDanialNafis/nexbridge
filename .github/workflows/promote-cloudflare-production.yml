@@ -3,8 +3,8 @@ name: Promote NexBridge Production
 on:
   workflow_dispatch:
     inputs:
-      staging_run_id:
-        description: Successful staging workflow run ID for this exact main commit
+      validation_run_id:
+        description: Successful release-candidate QA workflow run ID for this exact main commit
         required: true
         type: string
       confirm_production:
@@ -23,13 +23,13 @@ concurrency:
 
 jobs:
   promote:
-    name: Verify staging and promote exact SHA
+    name: Verify release validation and promote exact SHA
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
     env:
       CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
-      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      VALIDATION_RUN_ID: ${{ inputs.validation_run_id }}
       DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_PRODUCTION_DASHBOARD_HOSTNAME }}
       RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_PRODUCTION_RELAY_HOSTNAME }}
       ACCESS_REQUIRED: ${{ vars.NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED }}
@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Production promotion may only run from main."; exit 1; }
           [ "$CONFIRM_PRODUCTION" = "true" ] || { echo "::error::Set confirm_production=true."; exit 1; }
-          [[ "$STAGING_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::staging_run_id must be a numeric GitHub Actions run ID."; exit 1; }
+          [[ "$VALIDATION_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::validation_run_id must be a numeric GitHub Actions run ID."; exit 1; }
           for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME ACCESS_REQUIRED CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID AGENT_TOKEN DASHBOARD_TOKEN BRIDGE_WS_URL DEVICE_ID; do
             [ -n "${!name}" ] || { echo "::error::$name is required in the production Environment."; exit 1; }
           done
@@ -70,7 +70,7 @@ jobs:
           [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Production Agent and Dashboard tokens must be different."; exit 1; }
           echo "PASS: main ref, explicit confirmation, and production-only configuration."
 
-      - name: Require a successful staging deployment for this exact SHA
+      - name: Require successful release-candidate QA for this exact SHA
         id: verify_staging
         env:
           REPOSITORY: ${{ github.repository }}
@@ -83,7 +83,7 @@ jobs:
           import urllib.request
 
           repository = os.environ["REPOSITORY"]
-          run_id = os.environ["STAGING_RUN_ID"]
+          run_id = os.environ["VALIDATION_RUN_ID"]
           token = os.environ["GH_TOKEN"]
           base = f"https://api.github.com/repos/{repository}"
           headers = {
@@ -109,15 +109,11 @@ jobs:
           for key, value in expected.items():
               if run.get(key) != value:
                   raise SystemExit(
-                      f"FAIL: staging run {key}={run.get(key)!r}; expected {value!r}."
+                      f"FAIL: release validation run {key}={run.get(key)!r}; expected {value!r}."
                   )
 
           jobs = get(f"/actions/runs/{run_id}/jobs?per_page=100").get("jobs", [])
-          required = {
-              "Validate staging configuration",
-              "Deploy isolated staging relay",
-              "Deploy isolated staging dashboard",
-          }
+          required = {"Validate release candidate"}
           found = {job["name"]: job.get("conclusion") for job in jobs}
           missing = required - found.keys()
           failed = {name: found.get(name) for name in required if found.get(name) != "success"}
@@ -126,12 +122,12 @@ jobs:
                   f"FAIL: staging jobs missing={sorted(missing)}, not successful={failed}."
               )
 
-          print(f"PASS: staging run {run_id} deployed Relay and Dashboard.")
+          print(f"PASS: release validation run {run_id} completed successfully.")
           print(f"PASS: staging source SHA exactly matches {os.environ['SOURCE_SHA']}.")
           staging_url = run.get("html_url", "")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("staging_run_url=" + staging_url + chr(10))
-          print(f"STAGING_RUN_URL={staging_url}")
+              output.write("validation_run_url=" + staging_url + chr(10))
+          print(f"VALIDATION_RUN_URL={staging_url}")
           PY
 
       - name: Verify Cloudflare Access protects the production Dashboard
@@ -244,7 +240,7 @@ jobs:
         if: always()
         env:
           SOURCE_SHA: ${{ github.sha }}
-          STAGING_RUN_URL: ${{ steps.verify_staging.outputs.staging_run_url }}
+          VALIDATION_RUN_URL: ${{ steps.verify_staging.outputs.validation_run_url }}
           RELAY_OUTCOME: ${{ steps.deploy_relay.outcome }}
           RELAY_SECRET_OUTCOME: ${{ steps.configure_relay.outcome }}
           DASHBOARD_OUTCOME: ${{ steps.deploy_dashboard.outcome }}
@@ -258,8 +254,8 @@ jobs:
           evidence = {
               "repository": os.environ["GITHUB_REPOSITORY"],
               "source_sha": os.environ["SOURCE_SHA"],
-              "staging_run_id": os.environ["STAGING_RUN_ID"],
-              "staging_run_url": os.environ.get("STAGING_RUN_URL", ""),
+              "validation_run_id": os.environ["VALIDATION_RUN_ID"],
+              "validation_run_url": os.environ.get("VALIDATION_RUN_URL", ""),
               "production_run_id": os.environ["GITHUB_RUN_ID"],
               "production_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -276,7 +272,7 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## NexBridge production promotion evidence\n\n")
               summary.write(f"- Source SHA: `{evidence['source_sha']}`\n")
-              summary.write(f"- Staging run: `{evidence['staging_run_id']}`\n")
+              summary.write(f"- Release validation run: `{evidence['validation_run_id']}`\n")
               summary.write(f"- Production run: `{evidence['production_run_id']}`\n")
               summary.write(f"- Relay deployment: **{evidence['relay_deployment']}**\n")
               summary.write(f"- Dashboard deployment: **{evidence['dashboard_deployment']}**\n")

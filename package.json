@@ -40,5 +40,9 @@
   "engines": {
     "node": ">=20.9.0"
   },
-  "type": "module"
+  "type": "module",
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261216.1": true
+  }
 }

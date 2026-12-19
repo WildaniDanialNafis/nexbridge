@@ -44,5 +44,9 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261216.1": true
+  },
+  "overrides": {
+    "terser": "5.51.3",
+    "formdata-node": "6.0.3"
   }
 }

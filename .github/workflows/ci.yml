@@ -22,6 +22,7 @@ on:
     branches:
       - main
       - security/dedicated-service-identity-provisioning
+      - deploy/cloudflare-staging
   workflow_dispatch:
 
 permissions:

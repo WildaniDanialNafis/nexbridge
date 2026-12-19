@@ -6,7 +6,7 @@ import { checkDashboardHttpRateLimit } from "./worker/dashboard-http-rate-limit.
 
 export { DOQueueHandler, DOShardedTagCache };
 
-const dashboardWorker = {
+const worker = {
   async fetch(request, env, ctx) {
     const rateLimitResponse = await checkDashboardHttpRateLimit(request, env);
     if (rateLimitResponse) return rateLimitResponse;
@@ -15,4 +15,4 @@ const dashboardWorker = {
   },
 };
 
-export default dashboardWorker;
+export default worker;

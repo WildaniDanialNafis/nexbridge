@@ -21,8 +21,11 @@ jobs:
     name: Validate Relay staging workflow
     runs-on: ubuntu-latest
     steps:
-      - name: Check out pull request
+      - name: Check out pull request head commit
         uses: actions/checkout@v4
+        with:
+          # Avoid the synthetic pull/<number>/merge ref; fetch the real PR head commit.
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Lint GitHub Actions workflow
         uses: rhysd/actionlint@v1.7.7

@@ -83,8 +83,9 @@ jobs:
 
           production_required = [
               "environment: production",
-              "Verify the existing Relay endpoint is reachable before promotion",
               "Verify public Dashboard and Relay health after deployment",
+              "Waiting for $label to become healthy",
+              "Production Relay",
               "WebSocket roles remain protected by NexBridge bearer-token authentication.",
               "nexbridge-dashboard.wildani25520010.workers.dev",
               "nexbridge-relay.wildani25520010.workers.dev",
@@ -102,6 +103,7 @@ jobs:
 
           forbidden_production = [
               "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
+              "Verify the existing Relay endpoint is reachable before promotion",
               "Cloudflare Access login",
               "ACCESS_REQUIRED",
               "nexbridge-dashboard-staging",

@@ -1,18 +1,10 @@
-name: Deploy NexBridge Staging to Cloudflare
+name: Validate NexBridge Release Candidate
 
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: Staging Worker to deploy
-        required: true
-        type: choice
-        options:
-          - relay
-          - dashboard
-          - both
-      confirm_staging:
-        description: I understand this deploys isolated staging Workers
+      confirm_validation:
+        description: Run the full QA suite for the exact main commit before production promotion
         required: true
         type: boolean
         default: false
@@ -21,159 +13,53 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexbridge-cloudflare-staging
+  group: nexbridge-release-validation
   cancel-in-progress: false
 
 jobs:
-  preflight:
-    name: Validate staging configuration
+  validate:
+    name: Validate release candidate
     runs-on: ubuntu-latest
-    environment: staging
+    timeout-minutes: 45
     steps:
-      - name: Require explicit staging confirmation and configuration
+      - name: Require main and explicit validation confirmation
         env:
-          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
-          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
-          RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_RELAY_HOSTNAME }}
-          RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
-          DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
-          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
-          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          CONFIRM_VALIDATION: ${{ inputs.confirm_validation }}
         run: |
           set -euo pipefail
-          [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
-          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME RELAY_WS_URL DEVICE_ID ACCOUNT_ID API_TOKEN AGENT_TOKEN DASHBOARD_TOKEN; do
-            [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
-          done
-          case "$DASHBOARD_HOSTNAME" in https://*|http://*|*/*) echo "::error::Dashboard hostname must not include scheme or path."; exit 1 ;; esac
-          case "$RELAY_HOSTNAME" in https://*|http://*|*/*) echo "::error::Relay hostname must not include scheme or path."; exit 1 ;; esac
-          [ "$RELAY_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_STAGING_RELAY_HOSTNAME."; exit 1; }
-          [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::AGENT_TOKEN must contain at least 32 characters."; exit 1; }
-          [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }
-          [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Agent and Dashboard tokens must be different."; exit 1; }
-          DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard-staging.}"
-          RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay-staging.}"
-          [ "$DASHBOARD_SUFFIX" = "$RELAY_SUFFIX" ] && [[ "$DASHBOARD_SUFFIX" == *.workers.dev ]] || { echo "::error::Dashboard and Relay hostnames must use this account's same workers.dev subdomain."; exit 1; }
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Release validation must run from main."; exit 1; }
+          [ "$CONFIRM_VALIDATION" = "true" ] || { echo "::error::Set confirm_validation=true."; exit 1; }
+          echo "PASS: validation is running against the selected main commit."
 
-  deploy-relay:
-    name: Deploy isolated staging relay
-    needs: preflight
-    if: inputs.target == 'relay' || inputs.target == 'both'
-    runs-on: ubuntu-latest
-    environment: staging
-    timeout-minutes: 20
-    steps:
-      - name: Download source archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_REF: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --silent --show-error \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            --header "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
-            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
-          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
-
-      - name: Isolate staging Worker name and rate-limit namespaces
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("worker/wrangler.toml")
-          text = path.read_text()
-          replacements = {
-              'name = "nexbridge-relay"': 'name = "nexbridge-relay-staging"',
-          }
-          for old, new in replacements.items():
-              if text.count(old) != 1:
-                  raise SystemExit(f"Expected exactly one {old!r} in {path}")
-              text = text.replace(old, new)
-          path.write_text(text)
-          PY
-
-      - name: Deploy isolated staging Relay
-        uses: cloudflare/wrangler-action@v4
+      - name: Check out exact source commit
+        uses: actions/checkout@v5
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.176.0"
-          workingDirectory: worker
-          command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false
-
-      - name: Configure credentials on the staging Relay Worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
-          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-        run: |
-          set -euo pipefail
-          secret_file="$(mktemp)"
-          trap 'rm -f "$secret_file"' EXIT
-          node --input-type=module - "$secret_file" <<'NODE'
-          import { writeFileSync } from "node:fs";
-          const [path] = process.argv.slice(2);
-          writeFileSync(path, JSON.stringify({
-            AGENT_TOKEN: process.env.AGENT_TOKEN,
-            DASHBOARD_TOKEN: process.env.DASHBOARD_TOKEN,
-          }) + "\n", { mode: 0o600 });
-          NODE
-          npx --yes wrangler@4.176.0 secret bulk "$secret_file" --config worker/wrangler.toml
-
-  deploy-dashboard:
-    name: Deploy isolated staging dashboard
-    needs: preflight
-    if: inputs.target == 'dashboard' || inputs.target == 'both'
-    runs-on: ubuntu-latest
-    environment: staging
-    timeout-minutes: 30
-    steps:
-      - name: Download source archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_REF: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --silent --show-error \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            --header "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
-            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
-          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install locked dependencies
+        run: npm ci --strict-allow-scripts
 
-      - name: Isolate staging Worker name and rate-limit namespace
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("wrangler.jsonc")
-          text = path.read_text()
-          replacements = {
-              '"name": "nexbridge-dashboard"': '"name": "nexbridge-dashboard-staging"',
-          }
-          for old, new in replacements.items():
-              if text.count(old) != 1:
-                  raise SystemExit(f"Expected exactly one {old!r} in {path}")
-              text = text.replace(old, new)
-          path.write_text(text)
-          PY
-
-      - name: Build and deploy staging dashboard
+      - name: Run complete local QA suite
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
-          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
-          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-        run: npm run cf:web:deploy
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run qa:local
+
+      - name: Record validation evidence
+        if: always()
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          VALIDATION_OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "## NexBridge release-candidate validation"
+            echo
+            echo "- Source SHA: $SOURCE_SHA"
+            echo "- Result: **$VALIDATION_OUTCOME**"
+            echo "- Cloudflare deployment: **not performed**"
+          } >> "$GITHUB_STEP_SUMMARY"

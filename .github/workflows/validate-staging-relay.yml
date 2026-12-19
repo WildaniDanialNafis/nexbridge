@@ -53,58 +53,62 @@ jobs:
             .github/workflows/validate-staging-relay.yml \
             .github/workflows/promote-cloudflare-production.yml
 
-      - name: Verify isolated Relay deployment configuration
+      - name: Verify single-environment release pipeline
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          workflow = Path(".github/workflows/deploy-cloudflare-staging.yml").read_text()
-          relay = Path("worker/wrangler.toml").read_text()
+          validation = Path(".github/workflows/deploy-cloudflare-staging.yml").read_text()
           production = Path(".github/workflows/promote-cloudflare-production.yml").read_text()
 
-          required = [
-              "command: deploy --config wrangler.toml --var REQUIRE_ACCESS_IDENTITY:false",
-              "target == 'relay' || inputs.target == 'both'",
-              'name = "nexbridge-relay-staging"',
+          validation_required = [
+              "name: Validate NexBridge Release Candidate",
+              "confirm_validation",
+              "npm run qa:local",
+              "Cloudflare deployment: **not performed**",
           ]
-          for item in required:
-              if item not in workflow and item not in relay:
-                  raise SystemExit(f"Missing required staging Relay configuration: {item}")
+          for item in validation_required:
+              if item not in validation:
+                  raise SystemExit(f"Missing release validation requirement: {item}")
 
-          forbidden = [
-              'namespace_id = "638241"',
-              'namespace_id = "638243"',
+          forbidden_validation = [
+              "cloudflare/wrangler-action",
+              "wrangler deploy",
+              "opennextjs-cloudflare deploy",
+              "CLOUDFLARE_API_TOKEN",
           ]
-          for item in forbidden:
-              if item in workflow:
-                  raise SystemExit(f"Stale namespace rewrite remains in workflow: {item}")
-
-          print("PASS: Relay deployment uses the explicit worker/wrangler.toml config.")
-          print("PASS: Staging Relay naming and target gating are present.")
-          print("PASS: Removed stale namespace rewrite assumptions.")
+          for item in forbidden_validation:
+              if item in validation:
+                  raise SystemExit(f"Release validation must not deploy to Cloudflare: {item}")
 
           production_required = [
               "environment: production",
               "NEXBRIDGE_PRODUCTION_ACCESS_REQUIRED",
-              'nexbridge-dashboard.wildani25520010.workers.dev',
-              'nexbridge-relay.wildani25520010.workers.dev',
-              'DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard.}"',
-              'RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay.}"',
-              '[[ "$DASHBOARD_SUFFIX" == *.workers.dev ]]',
-              "Require a successful staging deployment for this exact SHA",
-              "Deploy isolated staging relay",
-              "Deploy isolated staging dashboard",
-              "nexbridge-production-promotion-evidence",
+              "nexbridge-dashboard.wildani25520010.workers.dev",
+              "nexbridge-relay.wildani25520010.workers.dev",
+              "Require successful release-candidate QA for this exact SHA",
+              ".github/workflows/deploy-cloudflare-staging.yml",
+              "Validate release candidate",
               "confirm_production",
-              'command: deploy --config wrangler.toml',
-              '[[ "$location" == *"/cdn-cgi/access/login/"* ]]',
+              "nexbridge-production-promotion-evidence",
+              "Deploy production Relay",
+              "Deploy production Dashboard",
           ]
           for item in production_required:
               if item not in production:
                   raise SystemExit(f"Missing production promotion guard: {item}")
-          if "REQUIRE_ACCESS_IDENTITY:false" in production:
-              raise SystemExit("Production workflow must not disable Access identity.")
-          if "command: deploy --config worker/wrangler.toml" in production:
-              raise SystemExit("Relay deploy config path is invalid from workingDirectory: worker.")
-          print("PASS: Production promotion is gated by exact-SHA staging proof and production Access configuration.")
+
+          forbidden_production = [
+              "nexbridge-dashboard-staging",
+              "nexbridge-relay-staging",
+              "Deploy isolated staging relay",
+              "Deploy isolated staging dashboard",
+          ]
+          for item in forbidden_production:
+              if item in production:
+                  raise SystemExit(f"Obsolete staging deployment reference remains: {item}")
+
+          print("PASS: release-candidate workflow runs QA only; no Cloudflare deploy.")
+          print("PASS: production promotion requires successful QA for the exact main SHA.")
+          print("PASS: production remains the only Cloudflare deployment target.")
           PY

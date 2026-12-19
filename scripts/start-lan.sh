@@ -29,9 +29,12 @@ trap cleanup INT TERM EXIT
 
 if [[ "${EUID}" -eq 0 ]]; then fail "Jangan jalankan NexBridge sebagai root. Gunakan akun Ubuntu biasa."; fi
 
-for cmd in node npm python3 git curl ss ip openssl bash systemd-run; do
+for cmd in node npm python3 git curl ss ip openssl bash; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Perintah '$cmd' belum terpasang."
 done
+if [[ "${NEXBRIDGE_DEV_MODE:-0}" != "1" ]]; then
+  command -v systemd-run >/dev/null 2>&1 || fail "Perintah systemd-run belum terpasang."
+fi
 [[ -x "$ROOT/node_modules/.bin/next" ]] || fail "Dependencies Node belum terpasang. Jalankan: npm install"
 [[ -x "$ROOT/node_modules/.bin/wrangler" ]] || fail "Wrangler belum terpasang. Jalankan: npm install"
 
@@ -106,7 +109,11 @@ if [[ "${#LAN_IP_ARRAY[@]}" -gt 1 ]]; then
     [[ "$address" == "$LAN_IP" ]] || printf '  http://%s:3001\n' "$address"
   done
 fi
-printf 'Execution : systemd transient user-service sandbox + local terminal approval\n'
+if [[ "${NEXBRIDGE_DEV_MODE:-0}" == "1" ]]; then
+  printf 'Execution : DEVELOPMENT MODE — direct local process + terminal approval (NO OS SANDBOX)\n'
+else
+  printf 'Execution : systemd transient user-service sandbox + local terminal approval\n'
+fi
 printf 'Projects  : package.json projects directly inside ~/Downloads\n'
 printf 'Directory : ~/Downloads\n'
 printf 'Log files : %s\n\n' "$LOG_DIR"
@@ -144,6 +151,9 @@ if [[ "$agent_ready" != "1" ]]; then
   fail "Python Agent belum terhubung ke Worker. Periksa token, URL, dan log di atas."
 fi
 printf '[OK] Python Agent terhubung ke Worker.\n'
+if [[ "${NEXBRIDGE_DEV_MODE:-0}" == "1" ]]; then
+  printf '[WARNING] DEVELOPMENT MODE aktif: perintah berjalan dengan hak akses user Linux.\n'
+fi
 
 # 3. Start Next.js with the actual LAN host allow-listed for dev resources.
 # Clear stale dev output so NEXT_PUBLIC token/URL values are recompiled from

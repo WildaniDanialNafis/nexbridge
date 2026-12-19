@@ -1,42 +1,56 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Creates only the dedicated Linux identities and empty, root-controlled
-# runtime directories. It never installs, enables, starts, or restarts units.
+# Bootstrap the identities/groups required by deploy/systemd templates.
+# This never installs, enables, starts, or restarts NexBridge service units.
 readonly AGENT_USER="nexbridge-agent"
-readonly BROKER_USER="nexbridge-broker"
 readonly EXECUTOR_USER="nexbridge-executor"
-readonly SHARED_GROUP="nexbridge-shared"
+readonly APPROVAL_GROUP="nexbridge-approval"
+readonly PROJECT_READ_GROUP="nexbridge-project-read"
+readonly PROJECT_WRITE_GROUP="nexbridge-project-write"
 readonly NOLOGIN="/usr/sbin/nologin"
 
 MODE="check"
+OWNER_USER=""
 usage() {
   cat <<'USAGE'
 Usage:
-  sudo bash scripts/provision-linux-identities.sh --apply
-  bash scripts/provision-linux-identities.sh --check
+  sudo bash scripts/provision-linux-identities.sh --apply --owner <linux-login>
+  bash scripts/provision-linux-identities.sh --check --owner <linux-login>
 
---check  Verify that identities and directory ownership already match.
---apply  Create missing system users/group and prepare empty runtime directories.
-         Existing identities with unexpected shells, groups, or homes are rejected.
-         This does not install/start services, create keys, or grant project access.
+--check  Read-only verification of users, groups, linger, and directory metadata.
+--apply  Create the Agent/Executor system users and required groups, add the
+         owner to nexbridge-approval, grant Executor project group membership,
+         enable Executor user-manager linger, and prepare empty directories.
+
+The owner login is the interactive Broker identity. No separate Broker account
+is created. No project ACLs, keys, metadata mirror entries, or service units
+are installed or started.
 USAGE
 }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 
-case "${1:---check}" in
-  --check) MODE="check" ;;
-  --apply) MODE="apply" ;;
-  --help|-h) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
-esac
-[[ $# -le 1 ]] || fail "Gunakan tepat satu opsi."
+while (($#)); do
+  case "$1" in
+    --check) MODE="check"; shift ;;
+    --apply) MODE="apply"; shift ;;
+    --owner)
+      (($# >= 2)) || fail "--owner membutuhkan nama akun."
+      OWNER_USER="$2"
+      shift 2
+      ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+[[ -n "$OWNER_USER" ]] || OWNER_USER="${SUDO_USER:-$(id -un)}"
+[[ "$OWNER_USER" =~ ^[a-z_][a-z0-9_-]{0,31}\$?$ ]] || fail "Nama akun owner tidak valid."
 if [[ "$MODE" == "apply" && "$EUID" -ne 0 ]]; then
   fail "--apply wajib dijalankan melalui sudo."
 fi
 [[ -x "$NOLOGIN" ]] || fail "Akun nologin tidak ditemukan: $NOLOGIN."
-for command in getent id stat install chown chmod groupadd useradd usermod; do
+for command in getent id stat install chown chmod groupadd useradd usermod loginctl; do
   command -v "$command" >/dev/null 2>&1 || fail "Perintah wajib tidak tersedia: $command."
 done
 
@@ -49,20 +63,20 @@ group_gid() {
 user_entry() { getent passwd "$1" || true; }
 user_groups() { id -nG "$1"; }
 
-ensure_shared_group() {
-  local gid
-  gid="$(group_gid "$SHARED_GROUP" || true)"
+ensure_group() {
+  local name="$1" gid
+  gid="$(group_gid "$name" || true)"
   if [[ -z "$gid" ]]; then
-    [[ "$MODE" == "apply" ]] || fail "Group $SHARED_GROUP belum ada; jalankan --apply."
-    groupadd --system "$SHARED_GROUP"
-    gid="$(group_gid "$SHARED_GROUP")"
+    [[ "$MODE" == "apply" ]] || fail "Group $name belum ada; jalankan --apply."
+    groupadd --system "$name"
+    gid="$(group_gid "$name")"
   fi
-  [[ "$gid" =~ ^[1-9][0-9]*$ ]] || fail "GID $SHARED_GROUP tidak valid."
+  [[ "$gid" =~ ^[1-9][0-9]*$ ]] || fail "GID $name tidak valid."
+  info "PASS group: $name (gid=$gid)"
 }
 
-ensure_user() {
-  local name="$1"
-  local entry uid primary_gid home shell
+ensure_system_user() {
+  local name="$1" entry uid primary_gid home shell private_gid groups group
   entry="$(user_entry "$name")"
   if [[ -z "$entry" ]]; then
     [[ "$MODE" == "apply" ]] || fail "User $name belum ada; jalankan --apply."
@@ -72,37 +86,30 @@ ensure_user() {
   IFS=: read -r _ _ uid primary_gid _ home shell <<<"$entry"
   [[ "$uid" =~ ^[1-9][0-9]*$ ]] || fail "UID $name harus non-root."
   [[ "$home" == "/nonexistent" && "$shell" == "$NOLOGIN" ]] || fail "User $name harus memakai home /nonexistent dan shell $NOLOGIN."
-  local private_gid
   private_gid="$(group_gid "$name" || true)"
   [[ -n "$private_gid" && "$primary_gid" == "$private_gid" ]] || fail "User $name harus memiliki private primary group bernama sama."
-
-  local groups group
   groups="$(user_groups "$name")"
   for group in $groups; do
-    if [[ "$group" != "$name" && "$group" != "$SHARED_GROUP" ]]; then
-      fail "User $name memiliki supplementary group tak diharapkan: $group."
-    fi
+    [[ "$group" == "$name" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
   done
-  if [[ "$name" == "$AGENT_USER" ]]; then
-    [[ " $groups " != *" $SHARED_GROUP "* ]] || fail "Agent tidak boleh menjadi anggota $SHARED_GROUP."
-  elif [[ " $groups " != *" $SHARED_GROUP "* ]]; then
-    if [[ "$MODE" == "apply" ]]; then
-      usermod --append --groups "$SHARED_GROUP" "$name"
-      groups="$(user_groups "$name")"
-    else
-      fail "User $name belum menjadi anggota $SHARED_GROUP; jalankan --apply."
-    fi
+  info "PASS identity: $name (uid=$uid)"
+}
+
+ensure_membership() {
+  local user="$1" group="$2" groups
+  groups="$(user_groups "$user")"
+  if [[ " $groups " != *" $group "* ]]; then
+    [[ "$MODE" == "apply" ]] || fail "User $user belum menjadi anggota $group; jalankan --apply."
+    usermod --append --groups "$group" "$user"
+    groups="$(user_groups "$user")"
   fi
-  [[ " $groups " == *" $name "* ]] || fail "Primary group $name tidak ditemukan pada membership user."
-  if [[ "$name" != "$AGENT_USER" ]]; then
-    [[ " $groups " == *" $SHARED_GROUP "* ]] || fail "User $name wajib menjadi anggota $SHARED_GROUP."
-  fi
-  info "PASS identity: $name (uid=$uid, groups=$groups)"
+  [[ " $groups " == *" $group "* ]] || fail "Membership $user:$group gagal."
+  info "PASS membership: $user -> $group"
 }
 
 assert_no_symlink_components() {
-  local path="$1" current="/"
-  local component
+  local path="$1" current="/" component
+  local -a parts
   IFS='/' read -r -a parts <<<"$path"
   for component in "${parts[@]}"; do
     [[ -n "$component" ]] || continue
@@ -120,12 +127,10 @@ ensure_directory() {
     install -d -o "$owner" -g "$group" -m "$mode" "$path"
   else
     [[ -d "$path" ]] || fail "Path bukan direktori: $path."
-    local actual
+    local actual current_owner
     actual="$(stat -c '%U:%G:%a' -- "$path")"
-    local expected="$owner:$group:$mode"
-    if [[ "$actual" != "$expected" ]]; then
-      [[ "$MODE" == "apply" ]] || fail "$path memiliki metadata $actual; diharapkan $expected."
-      local current_owner current_group
+    if [[ "$actual" != "$owner:$group:$mode" ]]; then
+      [[ "$MODE" == "apply" ]] || fail "$path memiliki metadata $actual; diharapkan $owner:$group:$mode."
       current_owner="$(stat -c '%U' -- "$path")"
       [[ "$current_owner" == "root" ]] || fail "Menolak mengambil alih direktori non-root: $path."
       chown "$owner:$group" -- "$path"
@@ -136,32 +141,52 @@ ensure_directory() {
   info "PASS directory: $path ($owner:$group $mode)"
 }
 
-ensure_shared_group
-ensure_user "$AGENT_USER"
-ensure_user "$BROKER_USER"
-ensure_user "$EXECUTOR_USER"
+owner_entry="$(user_entry "$OWNER_USER")"
+[[ -n "$owner_entry" ]] || fail "Akun owner tidak ditemukan: $OWNER_USER."
+IFS=: read -r _ _ owner_uid owner_gid _ owner_home owner_shell <<<"$owner_entry"
+[[ "$owner_uid" =~ ^[1-9][0-9]*$ ]] || fail "Broker owner harus akun non-root."
+[[ "$owner_shell" != "$NOLOGIN" ]] || fail "Broker owner harus akun login interaktif."
+[[ "$owner_home" == /* && -d "$owner_home" ]] || fail "Home owner tidak valid."
+
+ensure_group "$APPROVAL_GROUP"
+ensure_group "$PROJECT_READ_GROUP"
+ensure_group "$PROJECT_WRITE_GROUP"
+ensure_system_user "$AGENT_USER"
+ensure_system_user "$EXECUTOR_USER"
+
+ensure_membership "$OWNER_USER" "$APPROVAL_GROUP"
+ensure_membership "$EXECUTOR_USER" "$PROJECT_READ_GROUP"
+ensure_membership "$EXECUTOR_USER" "$PROJECT_WRITE_GROUP"
 
 agent_uid="$(id -u "$AGENT_USER")"
-broker_uid="$(id -u "$BROKER_USER")"
 executor_uid="$(id -u "$EXECUTOR_USER")"
-shared_gid="$(group_gid "$SHARED_GROUP")"
-[[ "$agent_uid" != "$broker_uid" && "$agent_uid" != "$executor_uid" && "$broker_uid" != "$executor_uid" ]] || fail "Ketiga service wajib memiliki UID berbeda."
-[[ "$agent_uid" -ne 0 && "$broker_uid" -ne 0 && "$executor_uid" -ne 0 ]] || fail "Service UID tidak boleh root."
+approval_gid="$(group_gid "$APPROVAL_GROUP")"
+project_read_gid="$(group_gid "$PROJECT_READ_GROUP")"
+project_write_gid="$(group_gid "$PROJECT_WRITE_GROUP")"
+[[ "$owner_uid" != "$agent_uid" && "$owner_uid" != "$executor_uid" && "$agent_uid" != "$executor_uid" ]] || fail "Owner, Agent, dan Executor wajib memiliki UID berbeda."
 
-ensure_directory /etc/nexbridge root "$SHARED_GROUP" 0750
-ensure_directory /var/lib/nexbridge root root 0755
-ensure_directory /var/lib/nexbridge/projects root root 0755
-ensure_directory /var/lib/nexbridge/cache root "$EXECUTOR_USER" 0770
+if [[ "$MODE" == "apply" ]]; then
+  loginctl enable-linger "$EXECUTOR_USER"
+fi
+linger="$(loginctl show-user "$EXECUTOR_USER" --property=Linger --value 2>/dev/null || true)"
+[[ "$linger" == "yes" ]] || fail "Linger Executor belum aktif; jalankan --apply."
+
+ensure_directory /etc/nexbridge root "$APPROVAL_GROUP" 0750
+ensure_directory /srv/nexbridge root root 0755
+ensure_directory /srv/nexbridge/projects "$OWNER_USER" "$PROJECT_READ_GROUP" 0750
+ensure_directory /var/lib/nexbridge-project-metadata root "$AGENT_USER" 0550
 
 info ""
-info "Dedicated service identities: PASS"
+info "Dedicated service identity bootstrap: PASS"
 info "NEXBRIDGE_AGENT_UID=$agent_uid"
-info "NEXBRIDGE_BROKER_UID=$broker_uid"
+info "NEXBRIDGE_BROKER_UID=$owner_uid"
 info "NEXBRIDGE_EXECUTOR_UID=$executor_uid"
-info "NEXBRIDGE_SHARED_GID=$shared_gid"
+info "NEXBRIDGE_APPROVAL_GID=$approval_gid"
+info "NEXBRIDGE_PROJECT_READ_GID=$project_read_gid"
+info "NEXBRIDGE_PROJECT_WRITE_GID=$project_write_gid"
 if [[ "$MODE" == "apply" ]]; then
-  info "Bootstrap selesai. Tidak ada unit systemd yang di-install, di-enable, atau di-start."
-  info "Belum ada project ACL, runtime key, atau runtime.env yang dibuat."
+  info "Bootstrap selesai. Executor user-manager linger aktif."
+  info "Tidak ada project ACL/mirror entry, key, environment file, atau unit NexBridge yang dibuat/diaktifkan."
 else
   info "Identity and directory preflight: PASS"
 fi

@@ -158,3 +158,32 @@ randomness alone is not an authorization boundary.
 
 Until these gates pass, the Executor systemd readiness condition remains
 fail-closed and production status remains **NO-GO**.
+
+
+## Dedicated runtime entrypoint (inactive)
+
+The repository now provides `python -m nexbridge_agent.service project-store`.
+Its configuration requires a dedicated non-root Project Store UID distinct from
+Broker and Executor, the configured `nexbridge-approval` socket GID, an
+explicit project allowlist, separate existing source and storage roots, and an
+absolute socket path outside those roots. Startup verifies the process UID,
+the named socket group, and that the Project Store account belongs to that
+socket group but not the legacy broad project read/write groups.
+
+The entrypoint constructs the existing Project Store and authenticated Unix
+socket server, then handles SIGTERM/SIGINT through the server stop mechanism.
+The storage root remains required to be private, service-owned, and mode 0700;
+the socket parent remains required to be service-owned, ACL-free, mode 0710,
+and traversable by the Broker group. No readiness marker is created.
+
+A future-only systemd template and placeholder environment example are
+documented under `deploy/systemd/`. They are explicitly not installable or
+enableable in this phase. The Project Store account, source grants, directories,
+unit files, and service process have not been provisioned on the host.
+
+The entrypoint does not widen the implemented operation set: only
+`snapshot.create` is enabled. Workspace creation/release, Executor workspace
+scoping, managed-process integration, publication, durable transaction
+recovery, and readiness signaling remain unimplemented. The Executor still
+has legacy direct-source access in its retired historical implementation and
+must remain disabled. Production remains **NO-GO**.

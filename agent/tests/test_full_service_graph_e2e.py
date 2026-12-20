@@ -63,6 +63,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.executor_socket_root = self.root / "executor-sockets"
         for directory in (self.source, self.store_root, self.store_socket_root, self.executor_socket_root):
             directory.mkdir(mode=0o700)
+        self.source.chmod(0o2770)
         self.store_socket_root.chmod(0o710)
         project = self.source / "demo"
         project.mkdir(mode=0o700)

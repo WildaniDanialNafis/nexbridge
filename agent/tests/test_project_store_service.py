@@ -90,7 +90,7 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
                 "payload": {"project_id": "not-granted"},
             })
             self.assertFalse(response["ok"])
-            self.assertIn("allowlist", response["error"])
+            self.assertEqual(response["error_code"], "not_authorized")
         finally:
             self.server.stop()
             thread.join(timeout=2)
@@ -105,7 +105,7 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
                 "payload": {"workspace_id": "workspace_identifier_123"},
             })
             self.assertFalse(response["ok"])
-            self.assertIn("not enabled", response["error"])
+            self.assertEqual(response["error_code"], "operation_unavailable")
         finally:
             self.server.stop()
             thread.join(timeout=2)

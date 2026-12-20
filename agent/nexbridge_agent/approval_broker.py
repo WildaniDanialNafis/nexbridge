@@ -10,9 +10,10 @@ from .approval_protocol import (
     ApprovalRequest,
     HMACGrantAuthority,
     SignedApprovalGrant,
+    WorkspaceApprovalRequest,
     command_digest,
 )
-from .project_store_client import SnapshotScript
+from .project_store_client import BoundWorkspace, SnapshotScript
 
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
@@ -180,3 +181,62 @@ class OwnerApprovalBroker:
         if not approved:
             raise PermissionError("Persetujuan pemilik ditolak.")
         return self.authority.issue(request)
+
+    async def approve_workspace(
+        self,
+        *,
+        request_id: str,
+        workspace: BoundWorkspace,
+        argv: list[str],
+        operator_email: str | None = None,
+        snapshot_script: SnapshotScript,
+    ) -> SignedApprovalGrant:
+        """Approve a package script using only an opaque workspace identity.
+
+        No source path or cwd is included in the request or signed grant.
+        """
+        if not isinstance(workspace, BoundWorkspace):
+            raise ValueError("Bound Project Store workspace identity is required.")
+        if not isinstance(snapshot_script, SnapshotScript):
+            raise ValueError("Immutable Project Store snapshot script is required.")
+        if (
+            workspace.project_id not in self.granted_projects
+            or snapshot_script.project_id != workspace.project_id
+            or snapshot_script.snapshot_id != workspace.snapshot_id
+            or snapshot_script.digest != workspace.digest
+            or snapshot_script.source_generation != workspace.source_generation
+            or snapshot_script.script_name != (argv[2] if isinstance(argv, list) and len(argv) == 3 else None)
+        ):
+            raise PermissionError("Workspace approval does not match the authorized Project Store snapshot.")
+        request = WorkspaceApprovalRequest.create(
+            request_id=request_id,
+            argv=argv,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            snapshot_digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            workspace_id=workspace.workspace_id,
+            package_manifest_sha256=snapshot_script.package_json_sha256,
+        )
+        display_script = json.dumps(snapshot_script.script_body, ensure_ascii=True)
+        rendered = (
+            f"argv: {_safe_argv_display(argv)}\\n"
+            f"package.json script ({snapshot_script.script_name}) dari snapshot {workspace.snapshot_id}: {display_script}\\n"
+            f"snapshot SHA-256: {workspace.digest}\\n"
+            f"source generation: {workspace.source_generation}\\n"
+            f"package.json SHA-256: {snapshot_script.package_json_sha256}\\n"
+            f"workspace ID: {workspace.workspace_id}\\n"
+            f"approval fingerprint: {request.command_sha256}"
+        )
+        if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:
+            raise ValueError("Detail workspace package script terlalu besar untuk prompt owner.")
+        approved = await self.prompt.approve(
+            project=workspace.project_id,
+            operation="package_script",
+            command=rendered,
+            operator=self._operator_label(operator_email),
+        )
+        if not approved:
+            raise PermissionError("Persetujuan pemilik ditolak.")
+        return self.authority.issue(request)
+

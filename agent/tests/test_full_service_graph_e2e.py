@@ -189,6 +189,48 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.executor_thread = self._start(self.executor_server, bind=True)
         self.broker_thread = self._start(self.broker_server, bind=True)
 
+    def test_e2e_006_broker_reconnect_restores_process_status_without_duplicate_start(self):
+        """TEST-ID: E2E-006"""
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-reconnect-start-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "e2e"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        self.broker_server.stop()
+        self.broker_thread.join(timeout=5)
+        self.broker_server = OwnerBrokerServer(
+            socket_name=self.broker_socket_name,
+            agent_uid=self.agent_uid,
+            executor_socket_name=str(self.executor_socket),
+            executor_uid=self.executor_uid,
+            granted_root=self.source,
+            granted_projects={"demo"},
+            prompt=_AutoApprove(),
+            authority=self.signer,
+            project_store_client=self.project_store_client,
+            state_dir=self.root / "broker-state",
+        )
+        self.broker_thread = self._start(self.broker_server, bind=True)
+        observed = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id="full-service-e2e-reconnect-read-0001",
+            project="demo",
+            process_id=process_id,
+            after_sequence=0,
+        ))
+        self.assertTrue(observed.get("ok"), observed)
+        self.assertEqual(observed.get("process_id"), process_id)
+        self.assertEqual(observed.get("status"), "completed")
+
     def test_e2e_005_stop_targets_the_exact_process_and_returns_final_output(self):
         """TEST-ID: E2E-005"""
         (self.source / "demo" / "package.json").write_text(

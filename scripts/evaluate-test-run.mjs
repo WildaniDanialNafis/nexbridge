@@ -97,6 +97,29 @@ export async function evaluateTestRun(bundlePath) {
   if (expectedJobs.size !== jobNames.length || [...expectedJobs].some(name => !jobNames.includes(name))) {
     fail("job_results must cover the exact CI job inventory required by the selected Test IDs.");
   }
+  if (!Array.isArray(bundle.collections)) fail("collections must contain one test-discovery manifest for every mapped CI job.");
+  const collectionJobs = bundle.collections.map(item => item.job);
+  if (new Set(collectionJobs).size !== collectionJobs.length ||
+      collectionJobs.length !== expectedJobs.size ||
+      [...expectedJobs].some(name => !collectionJobs.includes(name))) {
+    fail("Collection manifests must cover the exact canonical CI job inventory.");
+  }
+  const collectionManifests = new Map();
+  for (const item of bundle.collections) {
+    const file = await verifiedFile(root, item.path, item.sha256, "Test collection manifest");
+    const manifest = JSON.parse(await readFile(file.absolutePath, "utf8"));
+    if (manifest.schema_version !== 1 ||
+        manifest.repository !== bundle.repository ||
+        manifest.candidate_sha !== bundle.candidate_sha ||
+        String(manifest.workflow_run_id) !== String(bundle.workflow.run_id) ||
+        String(manifest.run_attempt) !== String(bundle.workflow.attempt) ||
+        manifest.environment_id !== bundle.environment.id ||
+        manifest.job !== item.job ||
+        !Array.isArray(manifest.collected_tests)) {
+      fail("Test collection manifest identity or structure is invalid for job " + item.job + ".");
+    }
+    collectionManifests.set(item.job, { manifest, file });
+  }
   const testResults = [];
   const evidence = [];
   for (const result of bundle.results) {
@@ -134,6 +157,18 @@ export async function evaluateTestRun(bundlePath) {
 
       const jobOutcome = bundle.job_results.find(item => item.job === mapping.ci_job);
       if (!jobOutcome) fail(result.test_id + " mapping has no corresponding CI job result.");
+      const collection = collectionManifests.get(mapping.ci_job);
+      if (!collection) fail(result.test_id + " mapping has no test collection manifest.");
+      const collected = collection.manifest.collected_tests.filter(item =>
+        item.test_id === result.test_id && item.mapping_id === mapping.mapping_id
+      );
+      if (collected.length > 1) fail(result.test_id + " mapping appears more than once in the test collection manifest.");
+      if (collected.length === 1 &&
+          (collected[0].test_path !== mapping.test_path ||
+           collected[0].selector !== mapping.test_selector ||
+           collected[0].command !== mapping.command)) {
+        fail(result.test_id + " collected selector differs from its canonical registry mapping.");
+      }
       if (mapping.evidence_format !== "junit") fail(result.test_id + " uses an unsupported evidence format for this evaluator.");
       let report;
       try {
@@ -152,9 +187,15 @@ export async function evaluateTestRun(bundlePath) {
       if (matching.length > 1) fail(result.test_id + " resolves to duplicate JUnit testcases for one canonical mapping.");
       let status = mappingResult.status;
       let reason = "Mapping execution did not PASS.";
-      if (jobOutcome.status !== "success") {
+      if (jobOutcome.status === "failure") {
         status = "FAIL";
-        reason = "Owning CI job did not complete successfully (" + jobOutcome.status + ").";
+        reason = "Owning CI job failed.";
+      } else if (jobOutcome.status === "cancelled" || jobOutcome.status === "skipped") {
+        status = "NOT RUN";
+        reason = "Owning CI job did not execute to completion (" + jobOutcome.status + ").";
+      } else if (collected.length === 0) {
+        status = "NOT RUN";
+        reason = "Canonical test selector was not discovered by the owning CI job.";
       } else if (matching.length === 0) {
         status = "NOT RUN";
         reason = "No JUnit testcase matches the canonical Test ID and report_identity.";
@@ -166,7 +207,7 @@ export async function evaluateTestRun(bundlePath) {
       } else if (status === "PASS") reason = "Registry mapping, assertion, JUnit testcase and SHA-bound evidence all verified.";
       if (!["PASS", "FAIL", "BLOCKED", "NOT RUN", "INVALID"].includes(status)) fail(result.test_id + " has an unknown mapping status.");
       mappingResults.push({ mapping_id: mapping.mapping_id, status, reason, selector: mappingResult.selector, job: mappingResult.job });
-      evidence.push({ test_id: result.test_id, mapping_id: mapping.mapping_id, selector: mappingResult.selector, job: mappingResult.job, report: { path: report.path, sha256: report.sha256 } });
+      evidence.push({ test_id: result.test_id, mapping_id: mapping.mapping_id, selector: mappingResult.selector, job: mappingResult.job, collection_manifest: { path: collection.file.path, sha256: collection.file.sha256 }, report: { path: report.path, sha256: report.sha256 } });
     }
     testResults.push({
       test_id: result.test_id,

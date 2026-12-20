@@ -57,17 +57,26 @@ export async function evaluateTestRun(bundlePath) {
 
   const registryFile = await verifiedFile(root, bundle.registry?.path, bundle.registry?.sha256, "Registry");
   const registry = JSON.parse(await readFile(registryFile.absolutePath, "utf8"));
-  if (registry.schema_version !== 1 || registry.registry_version !== bundle.registry.version || !Array.isArray(registry.tests)) {
-    fail("Registry schema/version is invalid or does not match the decision bundle.");
+  if (registry.schema_version !== 1 || registry.registry_version !== bundle.registry.version ||
+      !Array.isArray(registry.tests) || !Array.isArray(registry.scopes)) {
+    fail("Registry schema/version/scopes are invalid or do not match the decision bundle.");
   }
   if (!Array.isArray(bundle.required_test_ids) || bundle.required_test_ids.length === 0) fail("A non-empty required_test_ids inventory is required.");
   const required = bundle.required_test_ids;
   if (new Set(required).size !== required.length || required.some(id => !/^[A-Z][A-Z0-9]*-\d{3}$/.test(id))) {
     fail("Required Test IDs must be valid and unique.");
   }
+  const scope = registry.scopes.find(item => item.scope_id === bundle.scope_id);
+  if (!scope) fail("Decision scope is not declared in the canonical registry.");
+  if (JSON.stringify(required) !== JSON.stringify(scope.required_test_ids)) {
+    fail("Scope inventory mismatch: required_test_ids must exactly match the canonical registry scope.");
+  }
   const registryIds = registry.tests.map(item => item.test_id);
   if (new Set(registryIds).size !== registryIds.length) fail("Registry contains duplicate Test IDs.");
   const missingRegistry = required.filter(id => !registryIds.includes(id));
+  if (required.some(id => registry.tests.find(item => item.test_id === id)?.required_for_test_go !== true)) {
+    fail("Every Test ID in a TEST-RUN scope must be marked required_for_test_go in the canonical registry.");
+  }
   if (missingRegistry.length) fail("Required Test IDs absent from registry: " + missingRegistry.join(", "));
 
   if (!Array.isArray(bundle.job_results)) fail("job_results must declare the outcome of every mapped CI job.");

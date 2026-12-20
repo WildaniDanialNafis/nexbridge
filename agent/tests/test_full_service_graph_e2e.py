@@ -21,7 +21,7 @@ from nexbridge_agent.executor_service import ExecutorUnixServer
 from nexbridge_agent.project_store import ProjectStore
 from nexbridge_agent.project_store_client import ProjectStoreClient
 from nexbridge_agent.project_store_service import ProjectStoreUnixServer
-from nexbridge_agent.unix_ipc import PeerCredentials
+from nexbridge_agent.unix_ipc import PeerCredentials, receive_json, send_json
 from nexbridge_agent.workspace_executor_service import WorkspaceExecutorRequestHandler
 from nexbridge_agent.workspace_package_controller import WorkspacePackageScriptController
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable

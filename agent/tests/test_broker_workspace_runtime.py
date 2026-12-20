@@ -137,7 +137,7 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
         self.assertEqual(rpc["workspace_id"], self.store.workspace.workspace_id)
         self.assertFalse({"project_path", "cwd"} & set(rpc))
 
-    def test_stop_uses_workspace_bound_one_time_grant_and_clears_stopped_mapping(self):
+    def test_stop_uses_workspace_bound_one_time_grant_and_retains_history_mapping(self):
         process_id = "process_1234567890123456"
         self.broker._workspace_by_process_id[process_id] = self.store.workspace
         with patch(
@@ -154,7 +154,7 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(execute.await_args.kwargs["rpc"]["workspace_id"], self.store.workspace.workspace_id)
         self.assertIsNotNone(execute.await_args.kwargs["grant"])
-        self.assertNotIn(process_id, self.broker._workspace_by_process_id)
+        self.assertEqual(self.broker._workspace_by_process_id[process_id], self.store.workspace)
 
     def test_unknown_or_cross_project_process_fails_closed(self):
         with self.assertRaises(PermissionError):

@@ -6,7 +6,7 @@ const registryPath = "docs/PRODUCTION_READINESS_TEST_REGISTRY.json";
 const matrix = await readFile(matrixPath, "utf8");
 const registry = JSON.parse(await readFile(registryPath, "utf8"));
 const matrixBlob = execFileSync("git", ["hash-object", matrixPath], { encoding: "utf8" }).trim();
-const rows = [...matrix.matchAll(/^\\|\\s*([A-Z][A-Z0-9]*-\\d{3})\\s*\\|\\s*(Critical|High|Medium|Low)\\s*\\|\\s*([^|]+)\\|/gm)]
+const rows = [...matrix.matchAll(/^\|\s*([A-Z][A-Z0-9]*-\d{3})\s*\|\s*(Critical|High|Medium|Low)\s*\|\s*([^|]+)\|/gm)]
   .map(match => ({ test_id: match[1], priority: match[2], requirement: match[3].trim() }));
 const failures = [];
 if (registry.schema_version !== 1) failures.push("Unsupported registry schema_version.");

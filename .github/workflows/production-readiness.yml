@@ -64,6 +64,7 @@ jobs:
         id: coverage-diagnostics
         continue-on-error: true
         run: |
+          set +e
           node scripts/validate-production-readiness-architecture.mjs > production-coverage-diagnostics.txt 2>&1
           result=$?
           cat production-coverage-diagnostics.txt
@@ -75,6 +76,7 @@ jobs:
         id: registry-diagnostics
         continue-on-error: true
         run: |
+          set +e
           node scripts/validate-test-registry.mjs > registry-coverage-diagnostics.txt 2>&1
           result=$?
           cat registry-coverage-diagnostics.txt

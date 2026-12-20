@@ -135,7 +135,12 @@ def apply_workspace_landlock(
             for raw_path in runtime_paths:
                 if not isinstance(raw_path, str) or not raw_path.startswith("/"):
                     raise ValueError("Runtime allowlist paths must be absolute.")
-                resolved = Path(raw_path).resolve(strict=True)
+                try:
+                    resolved = Path(raw_path).resolve(strict=True)
+                except FileNotFoundError:
+                    # Some supported Linux layouts omit optional aliases such
+                    # as /lib64. An absent allowlist entry grants no access.
+                    continue
                 runtime_fd = os.open(
                     resolved,
                     getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0),

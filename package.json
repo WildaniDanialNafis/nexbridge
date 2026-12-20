@@ -20,7 +20,7 @@
     "test:worker": "node --check worker/src/index.js && node --test scripts/worker-room.test.mjs && python3 -c \"import tomllib; tomllib.load(open('worker/wrangler.toml', 'rb')); print('Wrangler TOML: PASS')\"",
     "verify:install:lan": "node scripts/verify-install.mjs --lan",
     "test:dashboard:browser": "playwright test",
-    "test:worker:runtime": "node --test tests/worker-runtime.test.mjs"
+    "test:worker:runtime": "mkdir -p test-results && node --test --test-reporter=junit --test-reporter-destination=test-results/worker-runtime-junit.xml tests/worker-runtime.test.mjs"
   },
   "dependencies": {
     "next": "16.5.3",

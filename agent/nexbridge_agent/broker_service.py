@@ -290,6 +290,11 @@ class OwnerBrokerServer:
             except BaseException:
                 self._abort_unstarted_workspace(workspace)
                 raise
+            if isinstance(result, dict) and result.get("ok") is False:
+                diagnostic = result.get("diagnostic")
+                detail = ": " + diagnostic if isinstance(diagnostic, str) and diagnostic else ""
+                error_code = result.get("error", "unknown")
+                raise RuntimeError("Executor rejected workspace process start (" + str(error_code) + ")" + detail)
             process_id = result.get("process_id") if isinstance(result, dict) else None
             if (
                 not isinstance(result, dict)

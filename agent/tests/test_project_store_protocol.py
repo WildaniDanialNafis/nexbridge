@@ -74,8 +74,28 @@ class ProjectStoreProtocolTest(unittest.TestCase):
                 **value, "payload": {**value["payload"], "digest": "../bad"},
             })
 
+    def test_validates_snapshot_script_inspection_request(self):
+        value = {
+            "version": 1,
+            "request_id": "inspect-script-01",
+            "operation": "snapshot.inspect_script",
+            "payload": {
+                "project_id": "demo",
+                "snapshot_id": "snapshot_identifier_123",
+                "digest": "a" * 64,
+                "source_generation": "b" * 64,
+                "script_name": "build",
+            },
+        }
+        self.assertEqual(ProjectStoreRequest.parse(value).operation, "snapshot.inspect_script")
+        with self.assertRaisesRegex(ValueError, "script name"):
+            ProjectStoreRequest.parse({
+                **value, "payload": {**value["payload"], "script_name": "../build"},
+            })
+
     def test_authorizes_only_expected_service_identity_per_operation(self):
         authorize_project_store_peer("snapshot.create", 992, broker_uid=992, executor_uid=993)
+        authorize_project_store_peer("snapshot.inspect_script", 992, broker_uid=992, executor_uid=993)
         authorize_project_store_peer("publication.publish", 993, broker_uid=992, executor_uid=993)
         authorize_project_store_peer("publication.status", 992, broker_uid=992, executor_uid=993)
         authorize_project_store_peer("publication.status", 993, broker_uid=992, executor_uid=993)

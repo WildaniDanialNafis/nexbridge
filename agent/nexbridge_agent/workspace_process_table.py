@@ -98,9 +98,6 @@ class WorkspaceProcessTable:
             return self._public(record)
 
     def _append(self, record: _WorkspaceRecord, line: str) -> None:
-        if len(line) > _MAX_LINE_CHARS:
-            marker = " … [line truncated]"
-            line = line[: _MAX_LINE_CHARS - len(marker)] + marker
         with record.lock:
             record.output.append((record.next_sequence, line))
             record.next_sequence += 1

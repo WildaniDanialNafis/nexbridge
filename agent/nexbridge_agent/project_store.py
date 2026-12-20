@@ -874,14 +874,14 @@ class ProjectStore:
             before = os.stat(workspace_id, dir_fd=parent_fd, follow_symlinks=False)
             if not stat.S_ISDIR(before.st_mode):
                 raise ProjectStoreError("Workspace is not a real directory.")
-            descriptor = os.open(
+            workspace_fd = os.open(
                 workspace_id,
                 os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
                 dir_fd=parent_fd,
             )
         finally:
             os.close(parent_fd)
-        info = os.fstat(descriptor)
+        info = os.fstat(workspace_fd)
         if (
             not stat.S_ISDIR(info.st_mode)
             or (info.st_dev, info.st_ino) != (before.st_dev, before.st_ino)
@@ -889,24 +889,24 @@ class ProjectStore:
             or info.st_gid != self.workspace_gid
             or stat.S_IMODE(info.st_mode) != 0o770
         ):
-            os.close(descriptor)
+            os.close(workspace_fd)
             raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
         try:
             if record["state"] == "created":
                 updated = dict(record)
                 updated["state"] = "opened"
                 temporary = self.workspace_records_root / f".{workspace_id}.{secrets.token_hex(8)}.tmp"
-                descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                record_write_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                 try:
                     encoded = json.dumps(updated, sort_keys=True, separators=(",", ":")).encode("utf-8")
                     view = memoryview(encoded)
                     while view:
-                        written = os.write(descriptor, view)
+                        written = os.write(record_write_fd, view)
                         view = view[written:]
-                    os.fsync(descriptor)
-                    os.fchmod(descriptor, 0o400)
+                    os.fsync(record_write_fd)
+                    os.fchmod(record_write_fd, 0o400)
                 finally:
-                    os.close(descriptor)
+                    os.close(record_write_fd)
                 os.replace(temporary, record_path)
                 records_fd = os.open(self.workspace_records_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
                 try:
@@ -915,9 +915,9 @@ class ProjectStore:
                     os.close(records_fd)
     
         except Exception:
-            os.close(descriptor)
+            os.close(workspace_fd)
             raise
-        return descriptor
+        return workspace_fd
 
     def _release_bound_workspace_unlocked(self, *, workspace_id: str, executor_uid: int) -> bool:
         """Release only a workspace assigned to the authenticated Executor UID."""

@@ -45,7 +45,19 @@ run_step "ESLint with zero warnings" npx eslint . --max-warnings=0
 run_step "Next.js production build and TypeScript validation" npm run build
 run_step "Bridge regression" npm run test:bridge
 run_step "Worker unit/configuration tests" npm run test:worker
-run_step "Python Agent and Broker/Store/Executor regression" npm run test:agent
+PYTHON_BIN="python3"
+if [[ -x "$ROOT/agent/.venv/bin/python" ]]; then
+  PYTHON_BIN="$ROOT/agent/.venv/bin/python"
+fi
+if "$PYTHON_BIN" -c 'import pytest, cryptography' >/dev/null 2>&1; then
+  run_step "Python Agent pytest discovery" env PYTHONPATH=agent "$PYTHON_BIN" -W error -m pytest agent/tests --collect-only -q
+  mkdir -p test-results
+  run_step "Python Agent pytest execution" env PYTHONPATH=agent "$PYTHON_BIN" -W error -m pytest agent/tests -q --junitxml=test-results/agent-local-junit.xml
+  run_step "Python Agent warning-strict compilation" "$PYTHON_BIN" -W error -m compileall -q agent/nexbridge_agent agent/tests
+else
+  block_step "pytest/cryptography are unavailable in $PYTHON_BIN. Install agent/requirements.txt and pytest in agent/.venv before rerunning."
+fi
+run_step "Python Agent unittest compatibility suite" npm run test:agent
 run_step "Cloudflare Worker local-runtime integration" npm run test:worker:runtime
 
 if node --input-type=module -e 'await import("@playwright/test")' >/dev/null 2>&1; then

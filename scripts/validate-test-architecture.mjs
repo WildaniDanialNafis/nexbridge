@@ -21,7 +21,7 @@ const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
 const requiredJobs = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes(`  ${job}:`));
-const gateNeeds = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime"];
+const gateNeeds = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes(`      - ${job}`));
 const hostIds = Array.from({ length: 10 }, (_, index) => `HOST-${String(index + 1).padStart(3, "0")}`);
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
@@ -40,6 +40,9 @@ for (const harness of harnesses) {
 }
 const e2eGapDocumented = architecture.includes("full service-graph E2E") &&
   architecture.includes("remains required");
+const ledgerWired = workflow.includes("actions/download-artifact@v6") &&
+  workflow.includes("actions/upload-artifact@v6") &&
+  workflow.includes("scripts/build-readiness-ledger.mjs");
 
 const problems = [];
 if (ids.length === 0) problems.push("No Test IDs found in the matrix.");
@@ -50,13 +53,15 @@ if (missingJobs.length) problems.push(`Missing CI jobs: ${missingJobs.join(", ")
 if (missingGateDependencies.length) problems.push(`Readiness gate omits jobs: ${missingGateDependencies.join(", ")}`);
 if (missingHostCases.length) problems.push(`Host runbook cases missing: ${missingHostCases.join(", ")}`);
 if (missingHarnesses.length) problems.push(`Harness paths missing: ${missingHarnesses.join(", ")}`);
-if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");\nif (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
+if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");
+if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
 
 console.log(`Test architecture inventory: ${ids.length} unique Test IDs`);
 console.log(`Layers: ${requiredLayers.join(", ")}`);
 console.log(`CI gate dependencies: ${gateNeeds.join(", ")}`);
 console.log(`Host runbook cases: ${hostIds.length}`);
-console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");\nconsole.log("Commit-bound per-Test-ID evidence ledger: wired into CI");
+console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");
+console.log("Commit-bound per-Test-ID evidence ledger: wired into CI");
 if (problems.length) {
   for (const problem of problems) console.error(`FAIL: ${problem}`);
   process.exitCode = 1;

@@ -130,3 +130,10 @@ The binding decision rules are defined in [PRODUCTION_READINESS_GO_CONTRACT.md](
 The registry is bound to the exact Git blob identity of the canonical matrix. `scripts/validate-test-registry.mjs` checks matrix/registry parity, duplicate and unknown IDs, priority/requirement drift, mandatory mapping presence, stable selectors, assertion identity, layer, environment, CI job, evidence format, and host-procedure declaration. CI runs this validator as an independent architecture-validation step.
 
 The initial registry deliberately records all 141 requirements as `not_implemented` with no mappings. This is an honest baseline, not fabricated coverage. Consequently, registry validation is expected to fail until every mandatory requirement is mapped to a verified executable test or controlled host procedure. The failure is intentional and fail-closed; it must not be bypassed to obtain a green workflow.
+
+
+## CI outcome separation and unmapped execution inventory
+
+The architecture-validation job has two responsibilities with different semantics. Registry schema integrity is blocking: malformed registry structure must fail the job. Production coverage completeness is diagnostic: missing harnesses or requirement mappings are recorded in a dedicated artifact and surfaced as warnings, while the commit-bound evidence ledger remains the authoritative Production GO/NO-GO gate. This prevents an expected incomplete-coverage state from being conflated with a broken TEST-RUN decision engine.
+
+The evidence ledger also preserves every JUnit testcase that lacks an explicit canonical Test ID under `unmapped_testcases`, including report, suite, testcase name and observed outcome. These executions are useful for coverage triage but never count toward any Test ID, never become PASS by inference, and keep the production decision NO-GO until a verified mapping is added.

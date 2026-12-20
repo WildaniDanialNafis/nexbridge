@@ -241,8 +241,10 @@ class ProjectStoreUnixServer:
             response = self._error_response(request_id, "invalid_request")
         except NotImplementedError:
             response = self._error_response(request_id, "operation_unavailable")
-        except ProjectStoreError:
+        except ProjectStoreError as exc:
             response = self._error_response(request_id, "snapshot_rejected")
+            if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") == "1":
+                response["diagnostic"] = str(exc)
         except (OSError, ConnectionError, TimeoutError) as exc:
             if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") != "1":
                 return

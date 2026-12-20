@@ -560,3 +560,61 @@ class ExecutorCommandSandbox:
         finally:
             for marker in markers:
                 marker.unlink(missing_ok=True)
+
+
+def load_public_grant_key(
+    path: Path,
+    *,
+    expected_owner_uid: int = 0,
+    expected_gid: int = 0,
+) -> bytes:
+    """Load a root-published Ed25519 public key without following links."""
+    key_path = Path(path)
+    if not key_path.is_absolute() or key_path.is_symlink():
+        raise PermissionError("Grant public key path must be absolute and must not be a symlink.")
+    parent_path = key_path.parent
+    try:
+        parent = parent_path.lstat()
+        metadata = key_path.lstat()
+    except OSError as exc:
+        raise PermissionError("Grant public key is unavailable.") from exc
+    reject_extended_acl(parent_path, "grant-public-key directory")
+    reject_extended_acl(key_path, "grant public key")
+    if (
+        not stat.S_ISDIR(parent.st_mode)
+        or parent.st_uid != expected_owner_uid
+        or parent.st_gid != expected_gid
+        or stat.S_IMODE(parent.st_mode) != 0o755
+        or parent_path.resolve(strict=True) != parent_path
+        or not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_uid != expected_owner_uid
+        or metadata.st_gid != expected_gid
+        or stat.S_IMODE(metadata.st_mode) != 0o644
+        or metadata.st_nlink != 1
+        or metadata.st_size != 32
+    ):
+        raise PermissionError("Grant public key ownership or permissions are not secure.")
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(key_path, flags)
+    except OSError as exc:
+        raise PermissionError("Grant public key could not be opened safely.") from exc
+    try:
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_dev != metadata.st_dev
+            or opened.st_ino != metadata.st_ino
+            or opened.st_uid != expected_owner_uid
+            or opened.st_gid != expected_gid
+            or stat.S_IMODE(opened.st_mode) != 0o644
+            or opened.st_nlink != 1
+            or opened.st_size != 32
+        ):
+            raise PermissionError("Grant public key changed while opening.")
+        data = os.read(descriptor, 33)
+        if len(data) != 32:
+            raise PermissionError("Ed25519 public key must contain exactly 32 raw bytes.")
+        return data
+    finally:
+        os.close(descriptor)

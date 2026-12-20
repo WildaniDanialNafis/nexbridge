@@ -25,6 +25,16 @@ _CHUNK_SIZE = 1024 * 1024
 
 
 @dataclass(frozen=True)
+class Workspace:
+    workspace_id: str
+    project_id: str
+    snapshot_id: str
+    digest: str
+    source_generation: str
+    executor_uid: int
+
+
+@dataclass(frozen=True)
 class Snapshot:
     project_id: str
     snapshot_id: str
@@ -91,7 +101,8 @@ class ProjectStore:
         self.snapshots_root = self.store_root / "snapshots"
         self.workspaces_root = self.store_root / "workspaces"
         self.staging_root = self.store_root / "staging"
-        for directory in (self.snapshots_root, self.workspaces_root, self.staging_root):
+        self.workspace_records_root = self.store_root / "workspace-records"
+        for directory in (self.snapshots_root, self.workspaces_root, self.staging_root, self.workspace_records_root):
             directory.mkdir(mode=0o700, exist_ok=True)
             reject_extended_acl(directory, f"Project Store {directory.name} directory")
             info = directory.lstat()
@@ -622,6 +633,158 @@ class ProjectStore:
             if staging_created and staging.exists():
                 self._remove_staging(staging)
             raise
+
+    def create_bound_workspace(
+        self,
+        *,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        executor_uid: int,
+    ) -> Workspace:
+        """Materialize a workspace and persist its trusted ownership binding.
+
+        The returned object contains no filesystem path. The workspace remains
+        beneath the Project Store's private root until a separately verified
+        per-process access mechanism is implemented.
+        """
+        project_id = self._validate_project_id(project_id)
+        snapshot_id = self._validate_snapshot_id(snapshot_id)
+        if (
+            type(executor_uid) is not int
+            or executor_uid <= 0
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or not isinstance(source_generation, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", source_generation)
+        ):
+            raise ValueError("Workspace approval binding is invalid.")
+
+        snapshot_root = self.snapshots_root / snapshot_id
+        metadata_path = snapshot_root / "manifest.json"
+        try:
+            info = metadata_path.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o400
+            ):
+                raise ProjectStoreError("Snapshot metadata is not immutable.")
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ProjectStoreError("Approved snapshot metadata is unavailable.") from exc
+        if (
+            metadata.get("version") != 1
+            or metadata.get("project_id") != project_id
+            or metadata.get("snapshot_id") != snapshot_id
+            or metadata.get("digest") != digest
+            or metadata.get("source_generation") != source_generation
+        ):
+            raise ProjectStoreError("Workspace request does not match the approved snapshot.")
+
+        workspace_path = self.create_workspace(snapshot_id)
+        workspace_id = workspace_path.name
+        record = Workspace(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            snapshot_id=snapshot_id,
+            digest=digest,
+            source_generation=source_generation,
+            executor_uid=executor_uid,
+        )
+        record_path = self.workspace_records_root / f"{workspace_id}.json"
+        temporary_path = self.workspace_records_root / f".{workspace_id}.{secrets.token_hex(8)}.tmp"
+        payload = {
+            "version": 1,
+            "workspace_id": record.workspace_id,
+            "project_id": record.project_id,
+            "snapshot_id": record.snapshot_id,
+            "digest": record.digest,
+            "source_generation": record.source_generation,
+            "executor_uid": record.executor_uid,
+            "state": "active",
+        }
+        try:
+            descriptor = os.open(
+                temporary_path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+            try:
+                encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                view = memoryview(encoded)
+                while view:
+                    written = os.write(descriptor, view)
+                    view = view[written:]
+                os.fsync(descriptor)
+                os.fchmod(descriptor, 0o400)
+            finally:
+                os.close(descriptor)
+            os.rename(temporary_path, record_path)
+            records_fd = os.open(
+                self.workspace_records_root,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+            )
+            try:
+                os.fsync(records_fd)
+            finally:
+                os.close(records_fd)
+        except Exception:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
+            self._remove_staging(workspace_path)
+            raise
+        return record
+
+    def release_bound_workspace(self, *, workspace_id: str, executor_uid: int) -> bool:
+        """Release only a workspace assigned to the authenticated Executor UID."""
+        workspace_id = self._validate_snapshot_id(workspace_id)
+        if type(executor_uid) is not int or executor_uid <= 0:
+            raise ValueError("Workspace Executor identity is invalid.")
+        record_path = self.workspace_records_root / f"{workspace_id}.json"
+        try:
+            info = record_path.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o400
+            ):
+                raise ProjectStoreError("Workspace ownership record is not immutable.")
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+        if (
+            record.get("version") != 1
+            or record.get("workspace_id") != workspace_id
+            or record.get("state") != "active"
+            or type(record.get("executor_uid")) is not int
+        ):
+            raise ProjectStoreError("Workspace ownership record is invalid.")
+        if record["executor_uid"] != executor_uid:
+            raise PermissionError("Workspace is not assigned to this Executor identity.")
+
+        workspace_path = self.workspaces_root / workspace_id
+        if workspace_path.is_symlink():
+            raise ProjectStoreError("Workspace path is not a real directory.")
+        if workspace_path.exists():
+            if not workspace_path.is_dir():
+                raise ProjectStoreError("Workspace path is not a directory.")
+            self._remove_staging(workspace_path)
+        record_path.unlink()
+        records_fd = os.open(
+            self.workspace_records_root,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            os.fsync(records_fd)
+        finally:
+            os.close(records_fd)
+        return True
 
     def _copy_workspace(self, source_fd: int, destination_fd: int, device: int) -> None:
         for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):

@@ -30,13 +30,29 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
     def test_snapshot_is_content_addressed_and_read_only(self):
         snapshot = self.store.create_snapshot("demo")
         self.assertEqual(len(snapshot.digest), 64)
-        self.assertEqual(snapshot.source_generation, snapshot.digest)
+        self.assertEqual(len(snapshot.source_generation), 64)
+        self.assertNotEqual(snapshot.source_generation, snapshot.digest)
         snapshot_root = self.store.snapshots_root / snapshot.snapshot_id
         tree = snapshot_root / "tree"
         self.assertEqual(tree.stat().st_mode & 0o777, 0o555)
         self.assertEqual((tree / "package.json").stat().st_mode & 0o777, 0o444)
         self.assertEqual((tree / "run.sh").stat().st_mode & 0o777, 0o555)
         self.assertEqual(snapshot.file_count, 2)
+
+    def test_source_generation_is_stable_without_source_changes(self):
+        first = self.store.create_snapshot("demo")
+        second = self.store.create_snapshot("demo")
+        self.assertEqual(first.digest, second.digest)
+        self.assertEqual(first.source_generation, second.source_generation)
+
+    def test_source_generation_detects_aba_content_restoration(self):
+        original = (self.project / "package.json").read_text(encoding="utf-8")
+        first = self.store.create_snapshot("demo")
+        (self.project / "package.json").write_text('{"temporary":true}', encoding="utf-8")
+        (self.project / "package.json").write_text(original, encoding="utf-8")
+        second = self.store.create_snapshot("demo")
+        self.assertEqual(first.digest, second.digest)
+        self.assertNotEqual(first.source_generation, second.source_generation)
 
     def test_workspace_is_distinct_and_writable(self):
         snapshot = self.store.create_snapshot("demo")

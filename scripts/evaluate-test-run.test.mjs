@@ -245,6 +245,8 @@ test("a registry entry without implemented mapping cannot produce GO", async t =
   });
   await writeFile(path.join(paths.evidence, "registry.json"), registry);
   paths.bundle.registry.sha256 = digest(registry);
+  paths.bundle.job_results = [];
+  paths.bundle.collections = [];
   await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
   const result = run(paths.bundlePath);
   assert.notEqual(result.status, 0);

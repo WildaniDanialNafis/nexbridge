@@ -95,7 +95,7 @@ class ProjectStoreClientTest(unittest.TestCase):
             self.assertEqual(workspace.snapshot_id, snapshot.snapshot_id)
             with self.assertRaisesRegex(
                 PermissionError,
-                "workspace open \(not_authorized\)",
+                r"workspace open \(not_authorized\)",
             ):
                 client.open_workspace(workspace)
         finally:

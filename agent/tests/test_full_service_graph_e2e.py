@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import socket
 import tempfile
 import threading
@@ -75,6 +76,11 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             }}),
             encoding="utf-8",
         )
+        subprocess.run(["git", "init", "--quiet", str(project)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(project), "config", "user.name", "NexBridge E2E"], check=True)
+        subprocess.run(["git", "-C", str(project), "config", "user.email", "e2e@example.test"], check=True)
+        subprocess.run(["git", "-C", str(project), "add", "package.json"], check=True)
+        subprocess.run(["git", "-C", str(project), "commit", "--quiet", "-m", "initial"], check=True)
 
         self.executor_uid = os.getuid()
         self.broker_uid = self.executor_uid + 10001
@@ -194,19 +200,88 @@ class FullServiceGraphE2ETest(unittest.TestCase):
 
     def test_e2e_008_git_status_and_mutation_use_an_approved_workspace_route(self):
         """TEST-ID: E2E-008"""
+        project = self.source / "demo"
+        (project / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "e2e": "node -e \"console.log('full-service-graph-e2e-ok')\"",
+                "long": "node -e \"require('fs').writeFileSync('README.md','approved git mutation\\n'); setTimeout(() => console.log('long-process-finished'), 30000)\"",
+            }}),
+            encoding="utf-8",
+        )
         self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-git-start-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "long"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        deadline = time.monotonic() + 5
+        while not (workspace_path / "README.md").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue((workspace_path / "README.md").is_file())
+
         from nexbridge_agent.broker_service import _abstract_address
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(5)
+            connection.settimeout(10)
             connection.connect(_abstract_address(self.broker_socket_name))
             send_json(connection, {
                 "action": "git_status",
                 "request_id": "full-service-e2e-git-status-0001",
                 "project": "demo",
+                "process_id": process_id,
             })
-            result = receive_json(connection)
-        self.assertTrue(result.get("ok"), result)
-        self.assertIn("status", result)
+            status_before = receive_json(connection)
+        self.assertTrue(status_before.get("ok"), status_before)
+        self.assertIn("?? README.md", status_before.get("output", ""))
+
+        git_path = shutil.which("git")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(10)
+            connection.connect(_abstract_address(self.broker_socket_name))
+            send_json(connection, {
+                "action": "git_mutation",
+                "request_id": "full-service-e2e-git-add-0001",
+                "project": "demo",
+                "process_id": process_id,
+                "argv": [str(git_path), "add", "--", "README.md"],
+                "operator_email": "e2e@example.test",
+            })
+            mutation = receive_json(connection)
+        self.assertTrue(mutation.get("ok"), mutation)
+        self.assertEqual(mutation.get("exit_code"), 0, mutation)
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(10)
+            connection.connect(_abstract_address(self.broker_socket_name))
+            send_json(connection, {
+                "action": "git_status",
+                "request_id": "full-service-e2e-git-status-0002",
+                "project": "demo",
+                "process_id": process_id,
+            })
+            status_after = receive_json(connection)
+        self.assertTrue(status_after.get("ok"), status_after)
+        self.assertIn("A  README.md", status_after.get("output", ""))
+
+        stopped = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="stop",
+            request_id="full-service-e2e-git-stop-0001",
+            project="demo",
+            process_id=process_id,
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(stopped.get("ok"), stopped)
+        self.assertEqual(stopped.get("publication_status"), "published")
+        self.assertTrue((project / "README.md").is_file())
 
     def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
         """TEST-ID: E2E-009"""

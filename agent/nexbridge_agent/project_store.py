@@ -216,7 +216,7 @@ class ProjectStore:
                     raise ProjectStoreError("Snapshot path length limit exceeded.")
                 metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
                 if metadata.st_dev != device:
-                    raise ProjectStoreError("Snapshot rejects mount crossings.")
+                    raise ProjectStoreError("Snapshot rejects cross-device entries.")
                 if stat.S_ISDIR(metadata.st_mode):
                     child_fd = os.open(
                         name,
@@ -337,8 +337,8 @@ class ProjectStore:
         snapshot_id = secrets.token_urlsafe(18).replace("-", "_")
         staging = self.staging_root / f"snapshot-{snapshot_id}"
         final = self.snapshots_root / snapshot_id
-        staging.mkdir(mode=0o700)
         try:
+            staging.mkdir(mode=0o700)
             before_entries, before_bytes = self._scan(source_fd, device)
             before_manifest = self._manifest(before_entries)
             tree = staging / "tree"

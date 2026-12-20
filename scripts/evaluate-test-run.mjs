@@ -155,12 +155,70 @@ export async function evaluateTestRun(bundlePath) {
     const mappingResults = [];
     for (const mappingResult of result.mappings) {
       const mapping = registryEntry.mappings.find(item => item.mapping_id === mappingResult.mapping_id);
-      if (!mapping || mapping.kind !== "automated") fail(result.test_id + " has no matching automated registry mapping.");
+      if (!mapping) fail(result.test_id + " has no matching canonical registry mapping.");
+      if (mapping.layer !== mappingResult.layer || mapping.environment !== bundle.environment.id) {
+        fail(result.test_id + " execution environment/layer differs from its canonical registry mapping.");
+      }
+      if (mapping.kind === "host_procedure") {
+        if (!mapping.requires_target_host || mapping.evidence_format !== "host-attestation" ||
+            mapping.procedure !== mappingResult.procedure || mapping.ci_job !== mappingResult.job) {
+          fail(result.test_id + " host procedure identity differs from its canonical registry mapping.");
+        }
+        const attestationFile = await verifiedFile(root, mappingResult.attestation?.path, mappingResult.attestation?.sha256, result.test_id + " host attestation");
+        const attestation = JSON.parse(await readFile(attestationFile.absolutePath, "utf8"));
+        if (attestation.schema_version !== 1 ||
+            attestation.repository !== bundle.repository ||
+            attestation.candidate_sha !== bundle.candidate_sha ||
+            attestation.scope_id !== bundle.scope_id ||
+            String(attestation.workflow_run_id) !== String(bundle.workflow.run_id) ||
+            String(attestation.run_attempt) !== String(bundle.workflow.attempt) ||
+            attestation.environment_id !== bundle.environment.id ||
+            attestation.test_id !== result.test_id ||
+            attestation.mapping_id !== mapping.mapping_id ||
+            attestation.procedure !== mapping.procedure) {
+          fail(result.test_id + " host attestation identity does not match the decision bundle and registry.");
+        }
+        if (!["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(attestation.status)) {
+          fail(result.test_id + " host attestation has an unsupported status.");
+        }
+        const target = attestation.target_host;
+        if (!target || !target.hostname || !target.os || !target.architecture) {
+          fail(result.test_id + " host attestation lacks target host identity.");
+        }
+        if (!attestation.started_at || !attestation.completed_at ||
+            Number.isNaN(Date.parse(attestation.started_at)) ||
+            Number.isNaN(Date.parse(attestation.completed_at)) ||
+            Date.parse(attestation.completed_at) < Date.parse(attestation.started_at)) {
+          fail(result.test_id + " host attestation has invalid execution timestamps.");
+        }
+        if (attestation.status === "PASS" || attestation.status === "FAIL") {
+          if (!Array.isArray(attestation.evidence) || attestation.evidence.length === 0) {
+            fail(result.test_id + " host attestation requires supporting evidence for PASS/FAIL.");
+          }
+        } else if (typeof attestation.reason !== "string" || !attestation.reason) {
+          fail(result.test_id + " blocked/not-run host attestation requires a reason.");
+        }
+        const verifiedHostEvidence = [];
+        for (const item of attestation.evidence ?? []) {
+          const verified = await verifiedFile(root, item.path, item.sha256, result.test_id + " host evidence");
+          verifiedHostEvidence.push({ path: verified.path, sha256: verified.sha256 });
+        }
+        mappingResults.push({
+          mapping_id: mapping.mapping_id, status: attestation.status,
+          reason: attestation.reason ?? "Target-host procedure attestation verified.",
+          job: mapping.ci_job,
+        });
+        evidence.push({
+          test_id: result.test_id, mapping_id: mapping.mapping_id,
+          attestation: { path: attestationFile.path, sha256: attestationFile.sha256 },
+          host_evidence: verifiedHostEvidence,
+        });
+        continue;
+      }
+      if (mapping.kind !== "automated") fail(result.test_id + " uses an unsupported mapping kind.");
       if (mapping.test_selector !== mappingResult.selector ||
           mapping.test_path !== mappingResult.test_path ||
           mapping.ci_job !== mappingResult.job ||
-          mapping.layer !== mappingResult.layer ||
-          mapping.environment !== bundle.environment.id ||
           mapping.command !== mappingResult.command ||
           mapping.report_path !== mappingResult.report?.path) {
         fail(result.test_id + " execution identity differs from its canonical registry mapping.");

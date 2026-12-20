@@ -261,6 +261,7 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
 
     def test_process_workspace_mapping_is_restored_after_broker_restart(self):
         process_id = "process_3234567890123456"
+        self.broker._persist_workspace_mapping(process_id, self.store.workspace)
         self.broker._workspace_by_process_id[process_id] = self.store.workspace
         restarted = self._restarted_broker()
         self.assertEqual(

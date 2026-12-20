@@ -72,11 +72,11 @@ def _package_script_prompt(
         raise PermissionError("Fingerprint approval tidak cocok dengan package.json snapshot.")
     display_script = json.dumps(snapshot_script.script_body, ensure_ascii=True)
     rendered = (
-        f"argv: {_safe_argv_display(argv)}\\n"
-        f"package.json script ({argv[2]}) dari snapshot {snapshot_script.snapshot_id}: {display_script}\\n"
-        f"snapshot SHA-256: {snapshot_script.digest}\\n"
-        f"source generation: {snapshot_script.source_generation}\\n"
-        f"package.json SHA-256: {snapshot_script.package_json_sha256}\\n"
+        f"argv: {_safe_argv_display(argv)}\n"
+        f"package.json script ({argv[2]}) dari snapshot {snapshot_script.snapshot_id}: {display_script}\n"
+        f"snapshot SHA-256: {snapshot_script.digest}\n"
+        f"source generation: {snapshot_script.source_generation}\n"
+        f"package.json SHA-256: {snapshot_script.package_json_sha256}\n"
         f"approval fingerprint: {request.command_sha256}"
     )
     if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:

@@ -56,6 +56,7 @@ const reportFiles = parsedReports.reportFiles;
 const reportCases = parsedReports.reportCases;
 
 const reportJobs = new Map();
+const collectionRecordsByJob = new Map();
 if (args.includes("--require-manifests")) {
   const expectedManifests = {
     "python-agent-evidence.json": { job: "python-agent", report: "agent-pytest-results.xml" },
@@ -101,6 +102,53 @@ if (args.includes("--require-manifests")) {
         manifest.reports.length !== 1 ||
         manifest.reports[0] !== expectedManifests[name].report) {
       throw new Error("Report provenance manifest does not match its expected job/report contract: " + name);
+    }
+    if (manifest.collection_manifest !== undefined) {
+      const collectionRef = manifest.collection_manifest;
+      if (!collectionRef || typeof collectionRef.path !== "string" ||
+          typeof collectionRef.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(collectionRef.sha256)) {
+        throw new Error("Collection manifest reference is invalid: " + name);
+      }
+      const collectionPath = collectionRef.path;
+      if (path.isAbsolute(collectionPath) || collectionPath.split(/[\\\\/]/).includes("..")) {
+        throw new Error("Collection manifest path is unsafe: " + name);
+      }
+      const fullCollectionPath = path.resolve(reportsRoot, collectionPath);
+      const rootPath = path.resolve(reportsRoot) + path.sep;
+      if (!fullCollectionPath.startsWith(rootPath)) throw new Error("Collection manifest escapes the report directory: " + name);
+      let collectionBytes;
+      try { collectionBytes = await readFile(fullCollectionPath); }
+      catch { throw new Error("Declared collection manifest is missing: " + collectionPath); }
+      if (createHash("sha256").update(collectionBytes).digest("hex") !== collectionRef.sha256) {
+        throw new Error("Collection manifest content digest does not match provenance: " + collectionPath);
+      }
+      const collection = JSON.parse(collectionBytes.toString("utf8"));
+      if (collection.schema_version !== 1 ||
+          collection.repository !== manifest.repository ||
+          collection.candidate_sha !== manifest.candidate_sha ||
+          collection.workflow !== manifest.workflow ||
+          collection.workflow_sha !== manifest.workflow_sha ||
+          String(collection.run_id) !== String(manifest.run_id) ||
+          String(collection.run_attempt) !== String(manifest.run_attempt) ||
+          collection.job !== manifest.job ||
+          !Array.isArray(collection.collected_tests)) {
+        throw new Error("Collection manifest identity or structure is invalid: " + collectionPath);
+      }
+      const seenCollectionKeys = new Set();
+      for (const collected of collection.collected_tests) {
+        const key = collected.test_id + "::" + collected.mapping_id;
+        if (seenCollectionKeys.has(key)) throw new Error("Collection manifest contains duplicate mapping identities: " + collectionPath);
+        seenCollectionKeys.add(key);
+        const canonical = registryById.get(collected.test_id)?.mappings?.find(item => item.mapping_id === collected.mapping_id);
+        if (!canonical || canonical.kind !== "automated" ||
+            canonical.ci_job !== manifest.job ||
+            canonical.test_path !== collected.test_path ||
+            canonical.test_selector !== collected.selector ||
+            canonical.command !== collected.command) {
+          throw new Error("Collection manifest contains a non-canonical selector: " + collectionPath);
+        }
+      }
+      collectionRecordsByJob.set(manifest.job, new Set([...seenCollectionKeys]));
     }
     manifests.push(manifest);
   }
@@ -170,7 +218,9 @@ function mappedCasesFor(testId) {
       item.identity === mapping.report_identity
     );
     if (matches.length > 1) throw new Error("Duplicate JUnit testcase evidence for canonical mapping: " + mapping.mapping_id);
-    return { mapping, testcase: matches[0] ?? null };
+    const collectedKeys = collectionRecordsByJob.get(mapping.ci_job);
+    const collectionVerified = collectedKeys?.has(testId + "::" + mapping.mapping_id) ?? false;
+    return { mapping, testcase: matches[0] ?? null, collectionVerified };
   });
 }
 
@@ -225,16 +275,19 @@ const entries = rows.map((row) => {
     const missing = mapped.filter(item => !item.testcase);
     const failures = mapped.filter(item => item.testcase?.failed);
     const skipped = mapped.filter(item => item.testcase?.skipped);
+    const uncollected = mapped.filter(item => !item.collectionVerified);
     evidence = [...new Set(mapped.filter(item => item.testcase).map(item => item.testcase.file))];
     if (failures.length) {
       status = "FAIL";
       reason = "At least one exact canonical mapping produced a JUnit failure or error.";
-    } else if (missing.length || skipped.length) {
+    } else if (missing.length || skipped.length || uncollected.length) {
       status = "NOT RUN";
-      reason = "Every canonical mapping must have exactly one matching, non-skipped JUnit testcase.";
+      reason = uncollected.length
+        ? "A matching JUnit testcase is insufficient: every canonical selector must also appear in the SHA-bound CI test-collection manifest."
+        : "Every canonical mapping must have exactly one matching, non-skipped JUnit testcase.";
     } else {
       status = "PASS";
-      reason = "Every canonical automated mapping matched its exact report path and JUnit identity and passed.";
+      reason = "Every canonical mapping matched its SHA-bound collection manifest, exact report path and JUnit identity and passed.";
     }
   }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };

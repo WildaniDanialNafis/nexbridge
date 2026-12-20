@@ -563,15 +563,15 @@ class HMACGrantAuthority:
 
 
 class Ed25519GrantSigner(HMACGrantAuthority):
-    _SIGNATURE_SIZE = 64
-
     """Broker-only Ed25519 grant issuer; private key material never leaves Broker."""
+
+    _SIGNATURE_SIZE = 64
 
     def __init__(self, private_key_bytes: bytes, executor_instance_id: str, *, clock=time.time):
         if not isinstance(private_key_bytes, bytes) or len(private_key_bytes) != 32:
             raise ValueError("Ed25519 private key must be exactly 32 raw bytes.")
         self._private_key = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
-        super().__init__(b"nexbridge-ed25519-signer-placeholder-key", executor_instance_id, clock=clock)
+        super().__init__(secrets.token_bytes(32), executor_instance_id, clock=clock)
 
     def _sign_payload(self, payload: bytes) -> bytes:
         return self._private_key.sign(payload)
@@ -584,15 +584,15 @@ class Ed25519GrantSigner(HMACGrantAuthority):
 
 
 class Ed25519GrantVerifier(HMACGrantAuthority):
-    _SIGNATURE_SIZE = 64
-
     """Executor-only Ed25519 verifier; it contains no signing private key."""
+
+    _SIGNATURE_SIZE = 64
 
     def __init__(self, public_key_bytes: bytes, executor_instance_id: str, *, clock=time.time, consumed_store_path: Path | None = None):
         if not isinstance(public_key_bytes, bytes) or len(public_key_bytes) != 32:
             raise ValueError("Ed25519 public key must be exactly 32 raw bytes.")
         self._public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
-        super().__init__(b"nexbridge-ed25519-verifier-placeholder-key", executor_instance_id, clock=clock, consumed_store_path=consumed_store_path)
+        super().__init__(secrets.token_bytes(32), executor_instance_id, clock=clock, consumed_store_path=consumed_store_path)
 
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
         raise RuntimeError("Executor verification authority cannot issue approval grants.")

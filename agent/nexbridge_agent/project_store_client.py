@@ -253,7 +253,9 @@ class ProjectStoreClient:
                 or not isinstance(response.get("result"), dict)
             ):
                 code = response.get("error_code") if isinstance(response, dict) else None
-                raise PermissionError(f"Project Store rejected workspace open ({code or 'invalid response'}).")
+                diagnostic = response.get("diagnostic") if isinstance(response, dict) else None
+                detail = ": " + diagnostic if isinstance(diagnostic, str) and diagnostic else ""
+                raise PermissionError("Project Store rejected workspace open (" + str(code or "invalid response") + ")" + detail + ".")
             expected = {
                 "workspace_id": workspace.workspace_id,
                 "project_id": workspace.project_id,

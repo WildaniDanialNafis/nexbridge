@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import stat
@@ -105,6 +106,48 @@ class AuditLogTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 os.fstat(opened[0])
 
+
+    def test_rejects_corrupt_existing_journal_before_append(self):
+        """TEST-ID: REC-011"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            path.write_text('{"event":"valid"}\\n{"event":\\n', encoding="utf-8")
+            before = path.read_bytes()
+            with self.assertRaises((ValueError, OSError)):
+                AuditLog(path).record("must_not_append")
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_disk_full_write_failure_is_propagated_and_descriptor_closed(self):
+        """TEST-ID: REC-011"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            opened = []
+            original_open = os.open
+
+            def tracked_open(*args, **kwargs):
+                descriptor = original_open(*args, **kwargs)
+                opened.append(descriptor)
+                return descriptor
+
+            with patch("nexbridge_agent.audit.os.open", side_effect=tracked_open), patch(
+                "nexbridge_agent.audit.os.write",
+                side_effect=OSError(errno.ENOSPC, "No space left on device"),
+            ):
+                with self.assertRaises(OSError) as error:
+                    AuditLog(path).record("disk_full")
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            self.assertEqual(len(opened), 1)
+            with self.assertRaises(OSError):
+                os.fstat(opened[0])
+
+    def test_permission_denied_audit_storage_fails_closed(self):
+        """TEST-ID: REC-011"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            with patch("nexbridge_agent.audit.os.open", side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    AuditLog(path).record("permission_denied")
+            self.assertFalse(path.exists())
 
 if __name__ == "__main__":
     unittest.main()

@@ -93,5 +93,51 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
                 os.close(workspace_fd)
 
 
+    def test_os_004_untrusted_child_runs_without_root_privileges(self) -> None:
+        """TEST-ID: OS-004"""
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory(prefix="nexbridge-os-privilege-") as root:
+            workspace = Path(root) / "workspace"
+            workspace.mkdir()
+            workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            repository_root = Path(__file__).resolve().parents[2]
+            environment = dict(os.environ)
+            environment["PYTHONPATH"] = str(repository_root / "agent")
+            environment["PYTHONNOUSERSITE"] = "1"
+            try:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "nexbridge_agent.workspace_exec",
+                        str(workspace_fd),
+                        "--",
+                        sys.executable,
+                        "-c",
+                        "import os; print(os.geteuid())",
+                    ],
+                    cwd=repository_root,
+                    env=environment,
+                    pass_fds=(workspace_fd,),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+            finally:
+                os.close(workspace_fd)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        child_euid = int(result.stdout.strip())
+        self.assertNotEqual(child_euid, 0, "Untrusted child executed with root privileges")
+        self.assertEqual(
+            child_euid,
+            os.geteuid(),
+            "Untrusted child identity differs from the dedicated Executor service identity",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

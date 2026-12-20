@@ -246,6 +246,19 @@ class ProjectStoreClient:
             }
             if response["result"] != expected or descriptor is None:
                 raise PermissionError("Project Store workspace descriptor identity is invalid.")
+            metadata = os.fstat(descriptor)
+            if (
+                not __import__("stat").S_ISDIR(metadata.st_mode)
+                or metadata.st_uid != workspace.executor_uid
+            ):
+                raise PermissionError("Project Store workspace descriptor is not an Executor-owned directory.")
+            flags = __import__("fcntl").fcntl(descriptor, __import__("fcntl").F_GETFD)
+            if not flags & __import__("fcntl").FD_CLOEXEC:
+                __import__("fcntl").fcntl(
+                    descriptor,
+                    __import__("fcntl").F_SETFD,
+                    flags | __import__("fcntl").FD_CLOEXEC,
+                )
             return descriptor
         except Exception:
             if descriptor is not None:

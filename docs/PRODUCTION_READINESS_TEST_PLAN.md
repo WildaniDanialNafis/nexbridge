@@ -35,7 +35,7 @@ Every test case and every CI job must use exactly one state:
 
 A skipped test is not PASS. A test that only checks source text is not proof of runtime behavior. Build success is not integration success.
 
-Each evidence record includes test ID, commit SHA, workflow/run URL or host report, environment, command, actual result, and timestamp.
+Each evidence record includes test ID, commit SHA, workflow/run URL or host report, environment, command, actual result, and timestamp. The CI evidence-ledger job aggregates JUnit artifacts and host acceptance evidence into a commit-bound JSON ledger. A test must explicitly include its stable Test ID in the JUnit testcase name or classname; untagged tests remain NOT RUN. HOST-* results require a separate evidence file whose candidate SHA exactly matches the ledger candidate.
 
 ## 4. Readiness gates
 
@@ -169,4 +169,4 @@ These blockers must be converted into executable tests and implementation scopes
 
 ## 10. Evidence ledger
 
-Use `docs/PRODUCTION_READINESS_TEST_MATRIX.md` as the canonical Test ID inventory. Record actual executions in the PR and CI run, not by pre-filling PASS in this plan.
+Use `docs/PRODUCTION_READINESS_TEST_MATRIX.md` as the canonical Test ID inventory. `scripts/build-readiness-ledger.mjs` creates one status row for every ID from the actual JUnit artifacts and optional target-host evidence. It never infers PASS from a related filename, source inspection, green job, skipped test or stale host report. Record actual executions in the PR and CI run, not by pre-filling PASS in this plan.

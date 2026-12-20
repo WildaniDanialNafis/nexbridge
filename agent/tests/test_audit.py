@@ -2,7 +2,9 @@ import json
 import os
 import stat
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from nexbridge_agent.audit import AuditLog
@@ -38,6 +40,70 @@ class AuditLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
                 AuditLog(Path(temp) / "audit.jsonl").record("")
+
+
+    def test_rejects_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "audit.jsonl").write_text("untouched", encoding="utf-8")
+            link = root / "linked"
+            link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                AuditLog(link / "audit.jsonl").record("blocked")
+            self.assertEqual((outside / "audit.jsonl").read_text(encoding="utf-8"), "untouched")
+
+    def test_repairs_existing_log_permissions_before_append(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            path.write_text("", encoding="utf-8")
+            path.chmod(0o644)
+            AuditLog(path).record("permission_repair")
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_concurrent_records_remain_complete_json_lines(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            audit = AuditLog(path)
+            failures = []
+            def write_records(worker):
+                try:
+                    for index in range(25):
+                        audit.record("concurrent", worker=worker, index=index, payload="x" * 2048)
+                except Exception as exc:
+                    failures.append(exc)
+            threads = [threading.Thread(target=write_records, args=(worker,)) for worker in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(failures, [])
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 200)
+            records = [json.loads(line) for line in lines]
+            self.assertEqual(len({(item["worker"], item["index"]) for item in records}), 200)
+
+    def test_closes_descriptor_when_write_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.jsonl"
+            opened = []
+            original_open = os.open
+            def tracked_open(*args, **kwargs):
+                descriptor = original_open(*args, **kwargs)
+                opened.append(descriptor)
+                return descriptor
+            with patch("nexbridge_agent.audit.os.open", side_effect=tracked_open), patch(
+                "nexbridge_agent.audit.os.write", return_value=0
+            ):
+                with self.assertRaisesRegex(OSError, "Could not write"):
+                    AuditLog(path).record("write_failure")
+            self.assertEqual(len(opened), 1)
+            with self.assertRaises(OSError):
+                os.fstat(opened[0])
 
 
 if __name__ == "__main__":

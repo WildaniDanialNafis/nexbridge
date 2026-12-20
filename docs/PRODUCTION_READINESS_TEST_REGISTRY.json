@@ -30,7 +30,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "base-003-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_base_003_dashboard_cannot_bypass_local_approval",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_003_dashboard_cannot_bypass_local_approval"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -67,7 +78,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "base-005-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_base_005_package_script_requires_bound_manifest_approval",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_005_package_script_requires_bound_manifest_approval"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -77,7 +99,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "base-006-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_base_006_git_operations_require_exact_argv_approval",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_006_git_operations_require_exact_argv_approval"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -950,7 +983,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "auth-009-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_009_local_approval_rejects_stale_challenge",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_009_local_approval_rejects_stale_challenge"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -960,7 +1004,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "auth-010-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_010_audit_write_failure_closes_descriptor",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_010_audit_write_failure_closes_descriptor"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -970,7 +1025,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "auth-011-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_011_audit_records_are_private_jsonl",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_011_audit_records_are_private_jsonl"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1155,7 +1221,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "proc-008-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_008_one_shot_client_cannot_use_managed_process_lifecycle",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_008_one_shot_client_cannot_use_managed_process_lifecycle"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1165,7 +1242,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "proc-009-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_009_invalid_process_runtime_limits_fail_closed",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_009_invalid_process_runtime_limits_fail_closed"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1175,7 +1263,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "proc-010-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_010_concurrent_audit_records_remain_complete",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_010_concurrent_audit_records_remain_complete"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1195,7 +1294,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "proc-012-behavior",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_012_stop_grant_cannot_be_reused",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_012_stop_grant_cannot_be_reused"
+        }
+      ],
       "required_for_test_go": true
     },
     {

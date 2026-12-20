@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { once } from "node:events";
 import { createRequestId, resolveWebSocketUrl } from "../lib/bridge-utils.mjs";
+import { selectLanAddresses } from "../lib/lan-address.mjs";
 
 const port = 8791;
 const base = `http://127.0.0.1:${port}`;
@@ -171,7 +172,7 @@ test("RELAY-001 Worker rejects invalid credentials before WebSocket upgrade", as
   assert.equal(status, 401);
 });
 
-test("Worker runtime authenticates both roles and routes messages through Durable Object", async () => {
+test("BASE-002 Worker runtime authenticates both roles and routes messages through Durable Object", async () => {
   const agent = connect("agent", agentToken);
   const agentConnected = nextMessage(agent, value => value.type === "connected");
   await agentConnected;
@@ -370,4 +371,48 @@ test("RELAY-002 connection role and device identity cannot be spoofed by message
   agentB.close();
   dashboardA.close();
   dashboardB.close();
+});
+
+
+test("BASE-001 Dashboard requests and Agent responses complete a same-device Worker round trip", async () => {
+  const agent = connect("agent", agentToken, "baseline-round-trip");
+  await nextMessage(agent, value => value.type === "connected");
+  const dashboard = connect("dashboard", dashboardToken, "baseline-round-trip");
+  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+
+  const request = nextMessage(
+    agent,
+    value => value.type === "list_projects" && value.request_id === "baseline-round-trip-request",
+  );
+  dashboard.send(JSON.stringify({ type: "list_projects", request_id: "baseline-round-trip-request" }));
+  await request;
+  const response = nextMessage(
+    dashboard,
+    value => value.type === "projects_list" && value.request_id === "baseline-round-trip-request",
+  );
+  agent.send(JSON.stringify({
+    type: "projects_list",
+    request_id: "baseline-round-trip-request",
+    projects: [],
+  }));
+  await response;
+  agent.close();
+  dashboard.close();
+});
+
+test("BASE-007 LAN selection prefers active physical Wi-Fi and rejects inactive overrides", () => {
+  const entries = [
+    { name: "docker0", address: "172.17.0.1", physical: false, wireless: false },
+    { name: "eth0", address: "192.0.2.20", physical: true, wireless: false },
+    { name: "wlan0", address: "192.0.2.30", physical: true, wireless: true },
+    { name: "wlan1", address: "192.0.2.31", physical: true, wireless: true, active: false },
+  ];
+  assert.deepEqual(
+    selectLanAddresses(entries, { iface: "eth0", src: "192.0.2.20" }),
+    ["192.0.2.30", "192.0.2.20"],
+  );
+  assert.throws(
+    () => selectLanAddresses(entries, {}, "192.0.2.31"),
+    /bukan alamat IPv4 aktif/,
+  );
 });

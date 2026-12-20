@@ -3328,9 +3328,26 @@
       "priority": "Critical",
       "requirement": "Approval denial or timeout prevents Executor launch and is observable by Dashboard",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-004-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_004_approval_denial_prevents_executor_launch_and_aborts_workspace",
+          "assertion_id": "e2e-004.approval-denial-aborts-unopened-workspace",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_004_approval_denial_prevents_executor_launch_and_aborts_workspace",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3338,9 +3355,26 @@
       "priority": "Critical",
       "requirement": "Stop targets only the authorized process/workspace and final output/exit status return correctly",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-005-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_005_stop_targets_the_exact_process_and_returns_final_output",
+          "assertion_id": "e2e-005.stop-exact-process-final-status",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_005_stop_targets_the_exact_process_and_returns_final_output",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3348,9 +3382,26 @@
       "priority": "High",
       "requirement": "Agent or Relay reconnect restores status and refreshes without duplicate process events",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-006-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_006_broker_reconnect_restores_process_status_without_duplicate_start",
+          "assertion_id": "e2e-006.broker-reconnect-restores-process",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_006_broker_reconnect_restores_process_status_without_duplicate_start",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3358,9 +3409,26 @@
       "priority": "High",
       "requirement": "Two devices remain isolated during concurrent requests and reconnects",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-007-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_007_two_device_brokers_cannot_read_each_others_workspace_processes",
+          "assertion_id": "e2e-007.device-workspace-isolation",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_007_two_device_brokers_cannot_read_each_others_workspace_processes",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3368,9 +3436,26 @@
       "priority": "High",
       "requirement": "Git status and approved Git mutation traverse the intended route and return accurate results",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-008-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_008_git_status_and_mutation_use_an_approved_workspace_route",
+          "assertion_id": "e2e-008.approved-git-status-mutation",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_008_git_status_and_mutation_use_an_approved_workspace_route",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3378,9 +3463,26 @@
       "priority": "High",
       "requirement": "Malformed, stale and replayed requests fail closed across component boundaries",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-009-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services",
+          "assertion_id": "e2e-009.malformed-stale-replay-fail-closed",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -3388,9 +3490,26 @@
       "priority": "Critical",
       "requirement": "Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "mappings": [
+        {
+          "mapping_id": "e2e-010-full-service-graph",
+          "kind": "automated",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_e2e_010_executor_restart_recovers_active_process_history_without_duplicate_execution",
+          "assertion_id": "e2e-010.executor-restart-recovers-process-history",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "ci_job": "full-service-graph-e2e",
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_010_executor_restart_recovers_active_process_history_without_duplicate_execution",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets and isolated service identities",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     }
   ],

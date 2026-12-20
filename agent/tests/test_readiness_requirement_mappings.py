@@ -400,3 +400,19 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "ProjectStoreUnixServerTest",
             "test_broker_cannot_open_executor_workspace_descriptor",
         )
+
+    def test_os_009_systemd_properties_are_applied_from_supported_contract(self) -> None:
+        """TEST-ID: OS-009"""
+        self._run_case(
+            "test_service_runtime",
+            "ServiceRuntimeConfigTest",
+            "test_systemd_scope_applies_required_properties",
+        )
+
+    def test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability(self) -> None:
+        """TEST-ID: OS-010"""
+        self._run_case(
+            "test_service_runtime",
+            "ServiceRuntimeConfigTest",
+            "test_systemd_sandbox_fails_closed_when_host_rejects_required_property",
+        )

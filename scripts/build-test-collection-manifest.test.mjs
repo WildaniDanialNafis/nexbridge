@@ -80,3 +80,12 @@ test("a mapping cannot claim a different command from the owning CI job", async 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Executed command differs from canonical mapping/);
 });
+
+
+test("duplicate selector records are rejected as ambiguous", async t => {
+  const paths = await fixture(t,
+    "tests/e2e/dashboard-relay.spec.ts › E2E-002 Dashboard folder refresh\\ntests/e2e/dashboard-relay.spec.ts › E2E-002 Dashboard folder refresh\\n");
+  const result = run(paths);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /appears more than once in discovery output/);
+});

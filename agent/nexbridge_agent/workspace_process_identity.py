@@ -33,8 +33,9 @@ class WorkspaceProcessIdentity:
         if (
             not isinstance(self.project_id, str)
             or not self.project_id
-            or len(self.project_id) > 128
+            or len(self.project_id) > 64
             or self.project_id in {".", ".."}
+            or not re.fullmatch(r"[A-Za-z0-9._-]+", self.project_id)
             or "/" in self.project_id
             or "\\" in self.project_id
             or "\x00" in self.project_id

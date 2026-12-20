@@ -7,7 +7,7 @@ if [[ ! -f .env ]]; then
   echo "Created agent/.env. Configure it, then run this script again."
   exit 1
 fi
-if ! .venv/bin/python -c 'import websockets' >/dev/null 2>&1; then
+if ! .venv/bin/python -c 'import websockets, cryptography' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements.txt
 fi
 set -a

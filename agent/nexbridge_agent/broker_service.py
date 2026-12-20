@@ -9,7 +9,7 @@ from typing import Any
 
 from .approval_broker import ApprovalPrompt, OwnerApprovalBroker
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, canonical_project_path
-from .project_store_client import ProjectStoreClient, SnapshotScript
+from .project_store_client import BoundWorkspace, ProjectStoreClient, SnapshotScript
 from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -74,6 +74,10 @@ class OwnerBrokerServer:
         self._stop = threading.Event()
         self._seen_request_ids: set[str] = set()
         self._seen_lock = threading.Lock()
+        # Volatile routing only: the Executor process table is also in-memory.
+        # Restart recovery/durable process history is deliberately a later stage.
+        self._workspace_by_process_id: dict[str, BoundWorkspace] = {}
+        self._workspace_lock = threading.RLock()
 
     def _validate_project(self, project_name: str) -> Path:
         if (
@@ -156,56 +160,67 @@ class OwnerBrokerServer:
         action = payload.get("action")
         if action not in {"start", "read", "list", "stop"}:
             raise ValueError("Broker process RPC action tidak dikenal.")
+        if self.project_store_client is None:
+            raise PermissionError("Workspace process lifecycle requires the authenticated Project Store.")
 
         if action == "start":
             required = {"action", "request_id", "project", "argv", "operator_email"}
             if set(payload) != required:
                 raise ValueError("Skema broker process start tidak valid.")
-            if not isinstance(payload["argv"], list) or not payload["argv"]:
-                raise ValueError("Argumen process start tidak valid.")
+            if (
+                not isinstance(payload["argv"], list)
+                or len(payload["argv"]) != 3
+                or any(not isinstance(value, str) for value in payload["argv"])
+            ):
+                raise ValueError("Argumen package script tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            project = self._validate_project(payload["project"])
+            self._validate_project(payload["project"])
             self._claim_request_id(payload["request_id"])
             snapshot_script = self._snapshot_script(payload["project"], payload["argv"])
-            grant = await self.broker.approve(
+            workspace = self.project_store_client.create_workspace(
+                snapshot_script,
+                executor_uid=self.executor_uid,
+            )
+            grant = await self.broker.approve_workspace(
                 request_id=payload["request_id"],
-                project_name=payload["project"],
-                operation="package_script",
+                workspace=workspace,
                 argv=payload["argv"],
                 operator_email=payload["operator_email"],
                 snapshot_script=snapshot_script,
             )
-            request = ApprovalRequest.create(
-                request_id=payload["request_id"],
-                project_path=project,
-                granted_root=self.granted_root,
-                operation="package_script",
-                argv=payload["argv"],
-                working_directory=project,
-                package_manifest_sha256=snapshot_script.package_json_sha256,
-                snapshot_id=snapshot_script.snapshot_id,
-                snapshot_digest=snapshot_script.digest,
-                source_generation=snapshot_script.source_generation,
-            )
             rpc = {
                 "action": "start",
-                "request_id": request.request_id,
-                "project_path": request.project_path,
-                "operation": request.operation,
+                "request_id": payload["request_id"],
+                "operation": "package_script",
                 "argv": payload["argv"],
-                "cwd": request.project_path,
-                "project_id": request.project_id,
-                "snapshot_id": request.snapshot_id,
-                "snapshot_digest": request.snapshot_digest,
-                "source_generation": request.source_generation,
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "snapshot_digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
+                "package_manifest_sha256": snapshot_script.package_json_sha256,
             }
-            return await execute_process_rpc(
+            result = await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),
                 executor_uid=self.executor_uid,
                 rpc=rpc,
                 grant=grant,
             )
+            process_id = result.get("process_id") if isinstance(result, dict) else None
+            if (
+                not isinstance(result, dict)
+                or result.get("ok") is not True
+                or not isinstance(process_id, str)
+                or not _PROCESS_ID.fullmatch(process_id)
+            ):
+                raise RuntimeError("Executor did not return a valid workspace process identity.")
+            with self._workspace_lock:
+                if process_id in self._workspace_by_process_id:
+                    raise RuntimeError("Executor returned a duplicate process ID.")
+                self._workspace_by_process_id[process_id] = workspace
+            return result
 
         if action == "stop":
             required = {"action", "request_id", "project", "process_id", "operator_email"}
@@ -216,65 +231,68 @@ class OwnerBrokerServer:
                 raise ValueError("Process ID broker tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            project = self._validate_project(payload["project"])
-            argv = ["nexbridge-process-stop", process_id]
-            ApprovalRequest.create(
-                request_id=payload["request_id"],
-                project_path=project,
-                granted_root=self.granted_root,
-                operation="stop_process",
-                argv=argv,
-                working_directory=project,
-            )
+            self._validate_project(payload["project"])
             self._claim_request_id(payload["request_id"])
-            grant = await self.broker.approve(
+            with self._workspace_lock:
+                workspace = self._workspace_by_process_id.get(process_id)
+            if workspace is None or workspace.project_id != payload["project"]:
+                raise PermissionError("Process is not registered to this project in the current Broker session.")
+            grant = await self.broker.approve_workspace_process_stop(
                 request_id=payload["request_id"],
-                project_name=payload["project"],
-                operation="stop_process",
-                argv=argv,
+                workspace=workspace,
+                process_id=process_id,
                 operator_email=payload["operator_email"],
-            )
-            request = ApprovalRequest.create(
-                request_id=payload["request_id"],
-                project_path=project,
-                granted_root=self.granted_root,
-                operation="stop_process",
-                argv=argv,
-                working_directory=project,
             )
             rpc = {
                 "action": "stop",
-                "request_id": request.request_id,
-                "project_path": request.project_path,
-                "operation": request.operation,
+                "request_id": payload["request_id"],
+                "operation": "stop_process",
                 "process_id": process_id,
-                "argv": argv,
-                "cwd": request.project_path,
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "snapshot_digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
             }
-            return await execute_process_rpc(
+            result = await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),
                 executor_uid=self.executor_uid,
                 rpc=rpc,
                 grant=grant,
             )
+            if isinstance(result, dict) and result.get("ok") is True and result.get("status") == "stopped":
+                with self._workspace_lock:
+                    self._workspace_by_process_id.pop(process_id, None)
+            return result
 
         if action == "read":
             required = {"action", "request_id", "project", "process_id", "after_sequence"}
             if set(payload) != required:
                 raise ValueError("Skema broker process read tidak valid.")
-            if not isinstance(payload["process_id"], str) or not _PROCESS_ID.fullmatch(payload["process_id"]):
+            process_id = payload["process_id"]
+            if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
                 raise ValueError("Process ID broker tidak valid.")
             cursor = payload["after_sequence"]
             if type(cursor) is not int or not 0 <= cursor <= _MAX_CURSOR:
                 raise ValueError("Cursor process read tidak valid.")
             self._validate_request_id(payload["request_id"])
-            project = self._validate_project(payload["project"])
+            self._validate_project(payload["project"])
+            with self._workspace_lock:
+                workspace = self._workspace_by_process_id.get(process_id)
+            if workspace is None or workspace.project_id != payload["project"]:
+                raise PermissionError("Process is not registered to this project in the current Broker session.")
             rpc = {
                 "action": "read",
                 "request_id": payload["request_id"],
-                "project_path": str(project),
-                "process_id": payload["process_id"],
+                "process_id": process_id,
                 "after_sequence": cursor,
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "snapshot_digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
             }
             return await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),
@@ -286,17 +304,36 @@ class OwnerBrokerServer:
         if set(payload) != required:
             raise ValueError("Skema broker process list tidak valid.")
         self._validate_request_id(payload["request_id"])
-        project = self._validate_project(payload["project"])
-        rpc = {
-            "action": "list",
-            "request_id": payload["request_id"],
-            "project_path": str(project),
-        }
-        return await execute_process_rpc(
-            socket_path=Path(self.executor_socket_name),
-            executor_uid=self.executor_uid,
-            rpc=rpc,
-        )
+        self._validate_project(payload["project"])
+        with self._workspace_lock:
+            workspaces = {
+                workspace.workspace_id: workspace
+                for workspace in self._workspace_by_process_id.values()
+                if workspace.project_id == payload["project"]
+            }
+        processes: list[dict[str, Any]] = []
+        for workspace in workspaces.values():
+            rpc = {
+                "action": "list",
+                "request_id": payload["request_id"],
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "snapshot_digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
+            }
+            result = await execute_process_rpc(
+                socket_path=Path(self.executor_socket_name),
+                executor_uid=self.executor_uid,
+                rpc=rpc,
+            )
+            if not isinstance(result, dict) or result.get("ok") is not True or not isinstance(result.get("processes"), list):
+                raise RuntimeError("Executor returned an invalid workspace process list.")
+            processes.extend(result["processes"])
+        processes.sort(key=lambda item: str(item.get("started_at", "")), reverse=True)
+        return {"ok": True, "processes": processes}
+
 
     def _handle(self, connection: socket.socket) -> None:
         peer = peer_credentials(connection)

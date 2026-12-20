@@ -55,6 +55,7 @@ const parsedReports = JSON.parse(parser.stdout);
 const reportFiles = parsedReports.reportFiles;
 const reportCases = parsedReports.reportCases;
 
+const reportJobs = new Map();
 if (args.includes("--require-manifests")) {
   const expectedManifests = {
     "python-agent-evidence.json": { job: "python-agent", report: "agent-pytest-results.xml" },
@@ -128,6 +129,7 @@ if (args.includes("--require-manifests")) {
         throw new Error("JUnit report content digest does not match provenance: " + report);
       }
       declaredReports.add(fullPath);
+      reportJobs.set(report, manifest.job);
     }
   }
   const parsedPaths = new Set(reportFiles.map(file => path.resolve(file)));
@@ -156,6 +158,12 @@ function mappedCasesFor(testId) {
       throw new Error("Automated registry mapping is incomplete for Test ID: " + testId);
     }
     const expectedPath = mapping.report_path.replaceAll("\\\\", "/");
+    if (path.isAbsolute(expectedPath) || expectedPath.split("/").includes("..")) {
+      throw new Error("Canonical registry mapping has an unsafe report path for Test ID: " + testId);
+    }
+    if (reportJobs.has(expectedPath) && reportJobs.get(expectedPath) !== mapping.ci_job) {
+      throw new Error("Canonical registry mapping CI job does not own its report for Test ID: " + testId);
+    }
     const matches = reportCases.filter(item =>
       item.taggedIds.includes(testId) &&
       path.relative(reportsRootAbsolute, path.resolve(item.file)).replaceAll("\\\\", "/") === expectedPath &&
@@ -164,6 +172,19 @@ function mappedCasesFor(testId) {
     if (matches.length > 1) throw new Error("Duplicate JUnit testcase evidence for canonical mapping: " + mapping.mapping_id);
     return { mapping, testcase: matches[0] ?? null };
   });
+}
+
+const canonicalMappingResults = new Map(rows.map(row => [row[1], mappedCasesFor(row[1])]));
+const evidenceOwners = new Map();
+for (const results of canonicalMappingResults.values()) {
+  for (const { mapping, testcase } of results) {
+    if (!testcase) continue;
+    const key = testcase.file + "::" + testcase.identity;
+    if (evidenceOwners.has(key)) {
+      throw new Error("A JUnit testcase cannot satisfy multiple canonical registry mappings: " + evidenceOwners.get(key) + " and " + mapping.mapping_id);
+    }
+    evidenceOwners.set(key, mapping.mapping_id);
+  }
 }
 
 let hostRecords = {};
@@ -192,7 +213,7 @@ if (hostEvidencePath) {
 const entries = rows.map((row) => {
   const [, testId, priority, requirement, coverage] = row;
   const host = hostRecords[testId];
-  const mapped = mappedCasesFor(testId);
+  const mapped = canonicalMappingResults.get(testId) ?? [];
   let status = "NOT RUN";
   let evidence = [];
   let reason = "No exact canonical registry mapping, report path and JUnit identity were all verified; a Test ID label alone is not evidence.";
@@ -220,8 +241,8 @@ const entries = rows.map((row) => {
 });
 
 const mappedEvidenceKeys = new Set();
-for (const row of rows) {
-  for (const { mapping, testcase } of mappedCasesFor(row[1])) {
+for (const results of canonicalMappingResults.values()) {
+  for (const { testcase } of results) {
     if (testcase) mappedEvidenceKeys.add(testcase.file + "::" + testcase.identity);
   }
 }

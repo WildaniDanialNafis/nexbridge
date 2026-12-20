@@ -1977,9 +1977,26 @@
       "priority": "High",
       "requirement": "Cleanup never deletes workspace with active process or pending transaction",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Linux fixture asserts cleanup is blocked while a child process and pending transaction marker retain the workspace.",
+      "mappings": [
+        {
+          "mapping_id": "rec-010-active-workspace-transaction-cleanup",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store.py",
+          "test_selector": "ProjectStoreSnapshotTest::test_cleanup_refuses_active_process_and_pending_transaction",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store.ProjectStoreSnapshotTest test_cleanup_refuses_active_process_and_pending_transaction",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-010.cleanup-guard",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1987,9 +2004,58 @@
       "priority": "High",
       "requirement": "Disk-full, permission and journal corruption fail closed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Three dedicated audit-storage assertions exercise journal corruption, disk-full writes and permission denial; each produces its own JUnit result.",
+      "mappings": [
+        {
+          "mapping_id": "rec-011-corrupt-journal",
+          "kind": "automated",
+          "test_path": "agent/tests/test_audit.py",
+          "test_selector": "AuditLogTest::test_rejects_corrupt_existing_journal_before_append",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_audit.AuditLogTest test_rejects_corrupt_existing_journal_before_append",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-011.corrupt-journal",
+          "requires_real_services": false,
+          "requires_target_host": false
+        },
+        {
+          "mapping_id": "rec-011-disk-full",
+          "kind": "automated",
+          "test_path": "agent/tests/test_audit.py",
+          "test_selector": "AuditLogTest::test_disk_full_write_failure_is_propagated_and_descriptor_closed",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_audit.AuditLogTest test_disk_full_write_failure_is_propagated_and_descriptor_closed",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-011.disk-full",
+          "requires_real_services": false,
+          "requires_target_host": false
+        },
+        {
+          "mapping_id": "rec-011-permission-denied",
+          "kind": "automated",
+          "test_path": "agent/tests/test_audit.py",
+          "test_selector": "AuditLogTest::test_permission_denied_audit_storage_fails_closed",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_audit.AuditLogTest test_permission_denied_audit_storage_fails_closed",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-011.permission-denied",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1997,9 +2063,26 @@
       "priority": "High",
       "requirement": "Recovery and cleanup are safe under concurrent restart/retry",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated concurrent retry fixture asserts workspace cleanup is idempotent under simultaneous release attempts.",
+      "mappings": [
+        {
+          "mapping_id": "rec-012-concurrent-release-retry",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store.py",
+          "test_selector": "ProjectStoreSnapshotTest::test_concurrent_workspace_release_is_idempotent_under_retry",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store.ProjectStoreSnapshotTest test_concurrent_workspace_release_is_idempotent_under_retry",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-012.concurrent-retry",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

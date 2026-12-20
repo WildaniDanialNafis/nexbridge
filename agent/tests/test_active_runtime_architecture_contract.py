@@ -47,8 +47,14 @@ def _class_method_body(path: Path, class_name: str, method_name: str) -> list[as
 
 def _names_and_string_constants(nodes: list[ast.stmt]) -> tuple[set[str], set[str]]:
     names = {
-        node.id for statement in nodes for node in ast.walk(statement)
-        if isinstance(node, ast.Name)
+        identifier
+        for statement in nodes
+        for node in ast.walk(statement)
+        for identifier in (
+            [node.id] if isinstance(node, ast.Name)
+            else [node.attr] if isinstance(node, ast.Attribute)
+            else []
+        )
     }
     strings = {
         node.value for statement in nodes for node in ast.walk(statement)

@@ -197,6 +197,7 @@ class WorkspacePackageScriptController:
         workspace: BoundWorkspace,
         process_id: str,
         result: dict[str, object],
+        identity: WorkspaceProcessIdentity | None = None,
     ) -> dict[str, object]:
         execution_status = result.get("status")
         if execution_status not in {"completed", "failed", "stopped"}:
@@ -212,7 +213,9 @@ class WorkspacePackageScriptController:
             enriched["publication_status"] = existing["publication_status"]
             enriched["publication_transaction_id"] = transaction_id
             return enriched
-        self._verified_identity(workspace)
+        verified_identity = identity or self._verified_identity(workspace)
+        if verified_identity != WorkspaceProcessIdentity.from_workspace(workspace):
+            raise PermissionError("Git or publication process identity is not bound to this workspace.")
         publication = self.project_store_client.publish_workspace(
             workspace_id=workspace.workspace_id,
             project_id=workspace.project_id,
@@ -239,7 +242,7 @@ class WorkspacePackageScriptController:
             process_id=process_id, identity=identity, after_sequence=after_sequence
         )
         if result.get("status") in {"completed", "failed", "stopped"}:
-            return self._publish_terminal(workspace=workspace, process_id=process_id, result=result)
+            return self._publish_terminal(workspace=workspace, process_id=process_id, result=result, identity=identity)
         self._verified_identity(workspace)
         enriched = dict(result)
         enriched["execution_status"] = result.get("status")
@@ -271,7 +274,7 @@ class WorkspacePackageScriptController:
         if not self.authority.consume(grant, request):
             raise PermissionError("Process-stop grant is invalid, expired, mismatched, or already consumed.")
         result = self.process_table.stop(process_id=process_id, identity=identity)
-        return self._publish_terminal(workspace=workspace, process_id=process_id, result=result)
+        return self._publish_terminal(workspace=workspace, process_id=process_id, result=result, identity=identity)
 
 
     def _run_workspace_git(

@@ -218,12 +218,12 @@ jobs:
         id: quality-discovery
         run: |
           set -o pipefail
-          node --input-type=module -e 'import { readFileSync } from "node:fs"; const source = readFileSync("tests/quality-contract.test.mjs", "utf8"); for (const match of source.matchAll(/test\\("([^"]+)"/g)) console.log("tests/quality-contract.test.mjs " + match[1]);' | tee quality-contract-discovery.txt
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; const source = readFileSync("tests/quality-contract.test.mjs", "utf8"); for (const match of source.matchAll(/test\("([^"]+)"/g)) console.log("tests/quality-contract.test.mjs " + match[1]);' | tee quality-contract-discovery.txt
       - name: Run quality contract assertions with JUnit
         id: quality-contracts
         run: |
           mkdir -p test-results
-          node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs
       - name: Preserve NOT RUN report if quality runner cannot emit JUnit
         if: always()
         run: |
@@ -239,7 +239,7 @@ jobs:
             --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \\
             --discovery-report quality-contract-discovery.txt \\
             --output application-quality-collection.json \\
-            --execution-command "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
+            --execution-command "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
       - name: Write quality evidence provenance
         if: always()
         run: |

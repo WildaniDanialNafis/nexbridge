@@ -5,7 +5,7 @@ import path from "node:path";
 function fail(message) { throw new Error(message); }
 function sha256(value) { return createHash("sha256").update(value).digest("hex"); }
 async function verifiedFile(root, relativePath, expectedDigest, label) {
-  if (typeof relativePath !== "string" || !relativePath || path.isAbsolute(relativePath) || relativePath.split(/[\\/]/).includes("..")) {
+  if (typeof relativePath !== "string" || !relativePath || path.isAbsolute(relativePath) || relativePath.split(/[\/]/).includes("..")) {
     fail(label + " path is missing or unsafe.");
   }
   const rootReal = await realpath(root);
@@ -39,7 +39,7 @@ export async function evaluateTestRun(bundlePath) {
   }
   if (!Array.isArray(bundle.required_test_ids) || bundle.required_test_ids.length === 0) fail("A non-empty required_test_ids inventory is required.");
   const required = bundle.required_test_ids;
-  if (new Set(required).size !== required.length || required.some(id => !/^[A-Z][A-Z0-9]*-\\d{3}$/.test(id))) {
+  if (new Set(required).size !== required.length || required.some(id => !/^[A-Z][A-Z0-9]*-\d{3}$/.test(id))) {
     fail("Required Test IDs must be valid and unique.");
   }
   if (!Array.isArray(bundle.results)) fail("results must be an array.");

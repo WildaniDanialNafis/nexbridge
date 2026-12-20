@@ -1,6 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { request } from "node:http";
 import { once } from "node:events";
 
 const port = 8791;
@@ -21,6 +22,24 @@ async function waitForServer() {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   throw new Error(`Wrangler did not become ready:\n${output}`);
+}
+
+function requestUpgrade(path) {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      hostname: "127.0.0.1",
+      port,
+      path,
+      method: "GET",
+      headers: { Connection: "Upgrade", Upgrade: "websocket" },
+    }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    req.setTimeout(5_000, () => req.destroy(new Error("Worker upgrade request timed out")));
+    req.once("error", reject);
+    req.end();
+  });
 }
 
 function connect(role, token, device = "runtime-test-device") {
@@ -56,10 +75,8 @@ before(async () => {
 
 
 test("RELAY-001 Worker rejects unsupported roles before creating a Durable Object session", async () => {
-  const response = await fetch(`${base}/ws/runtime-test-device?role=owner&token=${agentToken}`, {
-    headers: { Upgrade: "websocket" },
-  });
-  assert.equal(response.status, 401);
+  const status = await requestUpgrade(`/ws/runtime-test-device?role=owner&token=${agentToken}`);
+  assert.equal(status, 401);
 });
 
 test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device room", async () => {
@@ -134,10 +151,8 @@ after(async () => {
 });
 
 test("RELAY-001 Worker rejects invalid credentials before WebSocket upgrade", async () => {
-  const response = await fetch(`${base}/ws/runtime-test-device?role=dashboard&token=wrong`, {
-    headers: { Upgrade: "websocket" },
-  });
-  assert.equal(response.status, 401);
+  const status = await requestUpgrade("/ws/runtime-test-device?role=dashboard&token=wrong");
+  assert.equal(status, 401);
 });
 
 test("Worker runtime authenticates both roles and routes messages through Durable Object", async () => {

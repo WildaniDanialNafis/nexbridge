@@ -449,7 +449,10 @@ class OwnerBrokerServer:
                         self._handle(connection)
                     except Exception as exc:
                         try:
-                            send_json(connection, {"ok": False, "error": type(exc).__name__})
+                            response = {"ok": False, "error": type(exc).__name__}
+                            if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") == "1":
+                                response["diagnostic"] = str(exc)
+                            send_json(connection, response)
                         except (OSError, ValueError):
                             pass
         finally:

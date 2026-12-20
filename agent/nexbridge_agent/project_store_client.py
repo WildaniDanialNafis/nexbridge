@@ -78,7 +78,7 @@ class ProjectStoreClient:
         self.workspace_socket_path = workspace_path
         self.expected_uid = expected_uid
 
-    def _request(self, operation: str, payload: dict[str, object]) -> dict[str, object]:
+    def _request(self, operation: str, payload: dict[str, object], *, workspace_socket: bool = False) -> dict[str, object]:
         request_id = secrets.token_hex(16)
         envelope = {
             "version": 1,
@@ -88,7 +88,7 @@ class ProjectStoreClient:
         }
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5.0)
-            connection.connect(str(self.socket_path))
+            connection.connect(str(self.workspace_socket_path if workspace_socket else self.socket_path))
             peer = peer_credentials(connection)
             if peer.uid != self.expected_uid:
                 raise PermissionError("Connected socket is not the configured Project Store identity.")
@@ -278,3 +278,19 @@ class ProjectStoreClient:
             if descriptor is not None:
                 os.close(descriptor)
             raise
+
+    def abort_workspace(self, *, workspace_id: str) -> bool:
+        if not isinstance(workspace_id, str) or not _OPAQUE_ID.fullmatch(workspace_id):
+            raise ValueError("Project Store workspace ID is invalid.")
+        result = self._request("workspace.abort", {"workspace_id": workspace_id})
+        if set(result) != {"workspace_id", "aborted"} or result["workspace_id"] != workspace_id or type(result["aborted"]) is not bool:
+            raise PermissionError("Project Store returned invalid workspace-abort metadata.")
+        return result["aborted"]
+
+    def release_workspace(self, *, workspace_id: str) -> bool:
+        if not isinstance(workspace_id, str) or not _OPAQUE_ID.fullmatch(workspace_id):
+            raise ValueError("Project Store workspace ID is invalid.")
+        result = self._request("workspace.release", {"workspace_id": workspace_id}, workspace_socket=True)
+        if set(result) != {"workspace_id", "released"} or result["workspace_id"] != workspace_id or type(result["released"]) is not bool:
+            raise PermissionError("Project Store returned invalid workspace-release metadata.")
+        return result["released"]

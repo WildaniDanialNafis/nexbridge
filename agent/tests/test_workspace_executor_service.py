@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from nexbridge_agent.approval_protocol import Ed25519GrantVerifier
+from nexbridge_agent.approval_protocol import Ed25519GrantVerifier, WorkspaceApprovalRequest
 from nexbridge_agent.project_store_client import BoundWorkspace
 from nexbridge_agent.workspace_executor_service import WorkspaceExecutorRequestHandler
 
@@ -123,7 +123,19 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
         result = self._handle(rpc=rpc)
         self.assertTrue(result["ok"])
         self.assertEqual(self.controller.received["method"], "stop")
-        self.assertEqual(self.controller.received["request"].process_id, rpc["process_id"])
+        request = self.controller.received["request"]
+        expected = WorkspaceApprovalRequest.create_process_stop(
+            request_id=rpc["request_id"],
+            project_id=rpc["project_id"],
+            snapshot_id=rpc["snapshot_id"],
+            snapshot_digest=rpc["snapshot_digest"],
+            source_generation=rpc["source_generation"],
+            workspace_id=rpc["workspace_id"],
+            process_id=rpc["process_id"],
+        )
+        self.assertEqual(request.operation, "stop_process")
+        self.assertEqual(request.workspace_id, rpc["workspace_id"])
+        self.assertEqual(request.command_sha256, expected.command_sha256)
 
     def test_rejects_workspace_read_with_grant(self) -> None:
         rpc = self._workspace_rpc("read")

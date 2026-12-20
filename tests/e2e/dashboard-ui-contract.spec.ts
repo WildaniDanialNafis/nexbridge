@@ -274,21 +274,23 @@ test("UI-008 Dashboard keeps process output within its bounded visible ring buff
   await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
   sendOutput?.();
   await expect(page.getByText("120 lines available")).toBeVisible();
-  await expect(page.getByText("line-129", { exact: true })).toBeVisible();
-  await expect(page.getByText("line-0", { exact: true })).toHaveCount(0);
+  const outputLines = (await page.locator(".terminal-output pre").textContent())?.split("\\n") ?? [];
+  expect(outputLines).toHaveLength(120);
+  expect(outputLines[0]).toBe("line-10");
+  expect(outputLines.at(-1)).toBe("line-129");
 });
 
 test("UI-009 Dashboard reconnects and restores online state after Relay interruption", async ({ page }) => {
   test.setTimeout(15_000);
   let connectionCount = 0;
-  let closeFirstConnection: (() => void) | undefined;
+  let closeActiveConnection: (() => void) | undefined;
   await mockDashboardSocket(page, close => {
     connectionCount += 1;
-    if (connectionCount === 1) closeFirstConnection = close;
+    closeActiveConnection = close;
   });
   await page.goto("/");
   await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
-  closeFirstConnection?.();
+  closeActiveConnection?.();
   await expect(page.getByText("OFFLINE", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible({ timeout: 10_000 });
   expect(connectionCount).toBeGreaterThanOrEqual(2);

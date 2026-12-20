@@ -10,6 +10,7 @@ const matrix = [
   "| Test ID | Priority | Requirement / expected result | Existing coverage / target |",
   "|---|---|---|---|",
   "| E2E-001 | Critical | Browser round trip | browser suite |",
+  "| BASE-008 | Critical | Full QA | application QA |",
   "| AUTH-001 | High | Grant rejection | Python suite |",
   "| HOST-001 | Critical | Host identity | target Ubuntu |",
 ].join("\n");

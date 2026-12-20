@@ -39,8 +39,23 @@ for (const scope of scopes) {
   }
 }
 const fullScope = scopes.find(scope => scope.scope_id === "full-production-readiness");
-if (!fullScope || JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
-  failures.push("full-production-readiness scope must contain the exact canonical matrix inventory in order.");
+if (!fullScope || fullScope.required_for_production_go !== true ||
+    JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
+  failures.push("full-production-readiness scope must be marked for Production GO and contain the exact canonical matrix inventory in order.");
+}
+const matrixPrefixes = [...new Set(rows.map(row => row.test_id.replace(/-\\d{3}$/, "")))];
+for (const prefix of matrixPrefixes) {
+  const domainScope = scopes.find(scope => scope.scope_id === "domain:" + prefix);
+  const expectedIds = rows.filter(row => row.test_id.startsWith(prefix + "-")).map(row => row.test_id);
+  if (!domainScope || domainScope.required_for_production_go !== false ||
+      JSON.stringify(domainScope.required_test_ids) !== JSON.stringify(expectedIds)) {
+    failures.push("domain:" + prefix + " must exactly match its canonical matrix partition and remain a TEST-RUN-only scope.");
+  }
+}
+for (const scope of scopes) {
+  if (scope.scope_id !== "full-production-readiness" && scope.required_for_production_go !== false) {
+    failures.push(scope.scope_id + ": only full-production-readiness may be marked for Production GO.");
+  }
 }
 for (const row of rows) {
   const matches = registryTests.filter(item => item.test_id === row.test_id);

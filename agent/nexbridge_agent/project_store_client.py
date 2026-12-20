@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import os
 import re
 import secrets
 import socket
 from dataclasses import dataclass
 from pathlib import Path
 
-from .unix_ipc import peer_credentials, receive_json, send_json
+from .unix_ipc import peer_credentials, receive_json, receive_json_with_optional_fd, send_json
 
 _PROJECT_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _OPAQUE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -23,6 +24,16 @@ class SnapshotScript:
     script_name: str
     script_body: str
     package_json_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class BoundWorkspace:
+    workspace_id: str
+    project_id: str
+    snapshot_id: str
+    digest: str
+    source_generation: str
+    executor_uid: int
 
 
 class ProjectStoreClient:
@@ -132,3 +143,93 @@ class ProjectStoreClient:
             script_body=inspected["script_body"],
             package_json_sha256=inspected["package_json_sha256"],
         )
+
+
+    def create_workspace(self, snapshot: SnapshotScript, *, executor_uid: int) -> BoundWorkspace:
+        if not isinstance(snapshot, SnapshotScript) or type(executor_uid) is not int or executor_uid <= 0:
+            raise ValueError("Snapshot-bound workspace request is invalid.")
+        result = self._request(
+            "workspace.create",
+            {
+                "project_id": snapshot.project_id,
+                "snapshot_id": snapshot.snapshot_id,
+                "digest": snapshot.digest,
+                "source_generation": snapshot.source_generation,
+                "executor_uid": executor_uid,
+            },
+        )
+        expected_fields = {
+            "workspace_id", "project_id", "snapshot_id", "digest",
+            "source_generation", "executor_uid",
+        }
+        if (
+            set(result) != expected_fields
+            or result.get("project_id") != snapshot.project_id
+            or result.get("snapshot_id") != snapshot.snapshot_id
+            or result.get("digest") != snapshot.digest
+            or result.get("source_generation") != snapshot.source_generation
+            or result.get("executor_uid") != executor_uid
+            or not isinstance(result.get("workspace_id"), str)
+            or not _OPAQUE_ID.fullmatch(result["workspace_id"])
+        ):
+            raise PermissionError("Project Store returned a workspace outside the approved snapshot binding.")
+        return BoundWorkspace(
+            workspace_id=result["workspace_id"],
+            project_id=snapshot.project_id,
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=executor_uid,
+        )
+
+    def open_workspace(self, workspace: BoundWorkspace) -> int:
+        if not isinstance(workspace, BoundWorkspace):
+            raise ValueError("Bound workspace identity is required.")
+        request_id = secrets.token_hex(16)
+        envelope = {
+            "version": 1,
+            "request_id": request_id,
+            "operation": "workspace.open",
+            "payload": {
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
+            },
+        }
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5.0)
+            connection.connect(str(self.socket_path))
+            peer = peer_credentials(connection)
+            if peer.uid != self.expected_uid:
+                raise PermissionError("Connected socket is not the configured Project Store identity.")
+            send_json(connection, envelope)
+            response, descriptor = receive_json_with_optional_fd(connection)
+        try:
+            if (
+                not isinstance(response, dict)
+                or type(response.get("version")) is not int
+                or response.get("version") != 1
+                or response.get("request_id") != request_id
+                or response.get("ok") is not True
+                or not isinstance(response.get("result"), dict)
+            ):
+                code = response.get("error_code") if isinstance(response, dict) else None
+                raise PermissionError(f"Project Store rejected workspace open ({code or 'invalid response'}).")
+            expected = {
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
+            }
+            if response["result"] != expected or descriptor is None:
+                raise PermissionError("Project Store workspace descriptor identity is invalid.")
+            return descriptor
+        except Exception:
+            if descriptor is not None:
+                os.close(descriptor)
+            raise

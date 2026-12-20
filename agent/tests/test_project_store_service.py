@@ -114,7 +114,7 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
             self.server.stop()
             thread.join(timeout=2)
 
-    def test_broker_receives_only_record_bound_workspace_descriptor(self):
+    def test_executor_receives_only_record_bound_workspace_descriptor(self):
         thread = self._start()
         try:
             client = ProjectStoreClient(

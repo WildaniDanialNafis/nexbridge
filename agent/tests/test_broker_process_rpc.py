@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import tempfile
 import threading
@@ -11,6 +12,7 @@ from nexbridge_agent.broker_service import OwnerBrokerServer, request_process_rp
 from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
+from nexbridge_agent.project_store_client import SnapshotScript
 
 
 class AutoApprovePrompt:
@@ -22,6 +24,18 @@ class AutoApprovePrompt:
         return True
 
 
+class FakeProjectStoreClient:
+    def __init__(self, snapshot_script):
+        self.snapshot_script = snapshot_script
+        self.calls = []
+
+    def inspect_script(self, *, project_id, script_name):
+        self.calls.append((project_id, script_name))
+        if project_id != self.snapshot_script.project_id or script_name != self.snapshot_script.script_name:
+            raise PermissionError("Unexpected snapshot script request.")
+        return self.snapshot_script
+
+
 class BrokerExecutorProcessRpcTest(unittest.TestCase):
     def test_lifecycle_rpc_keeps_grants_inside_broker_executor_boundary(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -29,7 +43,17 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             root.mkdir()
             project = root / "sample"
             project.mkdir()
-            (project / "package.json").write_text('{"scripts":{"dev":"node server.js"}}')
+            package_manifest = '{"scripts":{"dev":"node server.js"}}'
+            (project / "package.json").write_text(package_manifest)
+            snapshot_client = FakeProjectStoreClient(SnapshotScript(
+                project_id="sample",
+                snapshot_id="snapshot_identifier_rpc",
+                digest="a" * 64,
+                source_generation="b" * 64,
+                script_name="dev",
+                script_body="node server.js",
+                package_json_sha256=hashlib.sha256(package_manifest.encode("utf-8")).hexdigest(),
+            ))
             binary = Path(temp) / "npm"
             binary.write_text(
                 "#!/usr/bin/python3\n"
@@ -75,6 +99,7 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                 granted_projects={"sample"},
                 prompt=prompt,
                 authority=authority,
+                project_store_client=snapshot_client,
             )
             broker.bind()
             broker_thread = threading.Thread(target=broker.serve_forever, daemon=True)
@@ -94,6 +119,7 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                 self.assertNotIn("grant", started)
                 process_id = started["process_id"]
                 self.assertEqual(len(prompt.calls), 1)
+                self.assertEqual(snapshot_client.calls, [("sample", "dev")])
 
                 deadline = time.monotonic() + 3
                 output = asyncio.run(request_process_rpc(

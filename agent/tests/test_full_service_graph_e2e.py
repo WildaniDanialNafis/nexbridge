@@ -182,7 +182,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-start-0001",
             project="demo",
-            argv=[str(Path(shutil.which("npm")).resolve()), "run", "e2e"],
+            argv=[str(shutil.which("npm")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)

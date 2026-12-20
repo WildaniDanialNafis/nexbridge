@@ -136,8 +136,13 @@ class ProjectStoreUnixServer:
 
     def _bind(self) -> socket.socket:
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        bound_identity: tuple[int, int] | None = None
         try:
             server.bind(str(self.socket_path))
+            bound_info = self.socket_path.lstat()
+            if not stat.S_ISSOCK(bound_info.st_mode):
+                raise PermissionError("Project Store bind path is not a Unix socket.")
+            bound_identity = (bound_info.st_dev, bound_info.st_ino)
             os.chown(self.socket_path, -1, self.socket_gid, follow_symlinks=False)
             os.chmod(self.socket_path, 0o660, follow_symlinks=False)
             info = self.socket_path.lstat()
@@ -150,9 +155,14 @@ class ProjectStoreUnixServer:
         except Exception:
             server.close()
             try:
-                if self.socket_path.is_socket():
+                current = self.socket_path.lstat()
+                if (
+                    bound_identity is not None
+                    and stat.S_ISSOCK(current.st_mode)
+                    and (current.st_dev, current.st_ino) == bound_identity
+                ):
                     self.socket_path.unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
             raise
 

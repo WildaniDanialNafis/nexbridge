@@ -117,7 +117,7 @@ class WorkspacePackageControllerTests(unittest.TestCase):
 
     def test_manifest_change_rejects_before_consuming_grant(self) -> None:
         request = self._approved_request()
-        grant = self.authority.issue(request)
+        grant = self.signer.issue(request)
         with tempfile.TemporaryDirectory() as root:
             manifest = Path(root) / "package.json"
             manifest.write_bytes(self.raw_manifest)
@@ -139,7 +139,7 @@ class WorkspacePackageControllerTests(unittest.TestCase):
 
     def test_workspace_identity_mismatch_is_rejected_before_open(self) -> None:
         request = self._approved_request()
-        grant = self.authority.issue(request)
+        grant = self.signer.issue(request)
         other = BoundWorkspace(
             workspace_id="workspace_987654321",
             project_id=self.workspace.project_id,

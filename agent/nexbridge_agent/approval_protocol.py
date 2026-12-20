@@ -601,7 +601,7 @@ class HMACGrantAuthority:
             or not math.isfinite(issued_at)
             or not math.isfinite(expires_at)
             or not isinstance(nonce, str)
-            or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", nonce)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{31,128}", nonce)
         ):
             return False
         now = self._clock()

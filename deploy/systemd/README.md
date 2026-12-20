@@ -66,15 +66,15 @@ The Agent receives only the Broker socket name and Broker UID. It never receives
 
 ## Real project permissions
 
-Outside the Agent mount namespace, the actual project root is owner-controlled and traversable by the Executor account through nexbridge-project-read. A recommended directory layout is:
+The owner retains normal access to the source project root. The legacy `nexbridge-project-read` and `nexbridge-project-write` groups are retired for Executor access and must not be used to grant it source permissions.
 
-- /srv/nexbridge/projects: owner login as owner, group nexbridge-project-read, mode 0750.
-- Each explicitly granted project: owner login as owner, group nexbridge-project-write, setgid directory mode 2770.
-- Executor account: must not be a member of source-project groups; it receives access only to a per-run workspace created by the trusted Project Store.
+- /srv/nexbridge/projects: owner-controlled source storage; not mounted or accessible inside the Executor service namespace.
+- Project Store: the only service permitted to read source projects and manage immutable snapshots / published generations.
+- Executor: receives only a unique workspace created from the approved snapshot, plus its dedicated cache.
 - Owner Broker: uses the owner's normal owner permissions.
-- Agent: is not a member of either real-project group. Its mount namespace sees only the metadata mirror described below.
+- Agent: sees only the separate read-only metadata mirror.
 
-Use a private umask (0007) for owner-created project files so the project-write group receives the intended access. Existing projects need a reviewed, per-project permission grant before use. Do not recursively chown or chmod a user's home or Downloads directory. The Executor's explicit project allowlist and per-command systemd scope still limit which one project is writable by a given command.
+Do not recursively chown or chmod a user's home or Downloads directory. Do not create source-project ACLs for Executor. The Project Store's explicit grant/revoke workflow will own any narrowly scoped source access.
 
 ## Agent metadata mirror
 

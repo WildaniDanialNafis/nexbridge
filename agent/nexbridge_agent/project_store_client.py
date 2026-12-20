@@ -47,8 +47,15 @@ class BoundWorkspace:
 class ProjectStoreClient:
     """Peer-authenticated Project Store client for Broker and Executor operations."""
 
-    def __init__(self, *, socket_path: Path, expected_uid: int) -> None:
+    def __init__(
+        self,
+        *,
+        socket_path: Path,
+        expected_uid: int,
+        workspace_socket_path: Path | None = None,
+    ) -> None:
         path = Path(socket_path)
+        workspace_path = path if workspace_socket_path is None else Path(workspace_socket_path)
         if (
             not path.is_absolute()
             or path.is_symlink()
@@ -57,9 +64,18 @@ class ProjectStoreClient:
             or path.parent.resolve(strict=True) != path.parent
         ):
             raise ValueError("Project Store socket path must be absolute and have a real parent directory.")
+        if (
+            not workspace_path.is_absolute()
+            or workspace_path.is_symlink()
+            or workspace_path.parent.is_symlink()
+            or not workspace_path.parent.is_dir()
+            or workspace_path.parent.resolve(strict=True) != workspace_path.parent
+        ):
+            raise ValueError("Project Store workspace socket must be absolute and have a real parent directory.")
         if type(expected_uid) is not int or expected_uid <= 0:
             raise ValueError("Project Store UID must be a non-root integer.")
         self.socket_path = path
+        self.workspace_socket_path = workspace_path
         self.expected_uid = expected_uid
 
     def _request(self, operation: str, payload: dict[str, object]) -> dict[str, object]:
@@ -221,7 +237,7 @@ class ProjectStoreClient:
         }
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5.0)
-            connection.connect(str(self.socket_path))
+            connection.connect(str(self.workspace_socket_path))
             peer = peer_credentials(connection)
             if peer.uid != self.expected_uid:
                 raise PermissionError("Connected socket is not the configured Project Store identity.")

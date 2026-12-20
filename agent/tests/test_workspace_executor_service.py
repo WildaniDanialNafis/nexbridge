@@ -16,8 +16,20 @@ class _PackageController:
         self.received: dict[str, object] | None = None
 
     def start(self, **kwargs):
-        self.received = kwargs
+        self.received = {"method": "start", **kwargs}
         return {"ok": True, "process_id": "process-opaque-id"}
+
+    def read_process(self, **kwargs):
+        self.received = {"method": "read", **kwargs}
+        return {"process_id": kwargs["process_id"], "status": "running", "lines": []}
+
+    def list_processes(self, **kwargs):
+        self.received = {"method": "list", **kwargs}
+        return []
+
+    def stop_process(self, **kwargs):
+        self.received = {"method": "stop", **kwargs}
+        return {"process_id": kwargs["process_id"], "status": "stopped"}
 
     def shutdown(self) -> None:
         pass
@@ -47,18 +59,23 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
             "package_manifest_sha256": "c" * 64,
         }
 
-    def _handle(self, *, peer_uid: int = 1001, rpc: dict | None = None):
+    def _handle(self, *, peer_uid: int = 1001, rpc: dict | None = None, with_grant: bool = True):
+        envelope = {"rpc": self.rpc if rpc is None else rpc}
+        if with_grant:
+            envelope["grant"] = "signed-token"
         with (
-            patch(
-                "nexbridge_agent.workspace_executor_service.peer_credentials",
-                return_value=SimpleNamespace(uid=peer_uid),
-            ),
-            patch(
-                "nexbridge_agent.workspace_executor_service.receive_json",
-                return_value={"rpc": self.rpc if rpc is None else rpc, "grant": "signed-token"},
-            ),
+            patch("nexbridge_agent.workspace_executor_service.peer_credentials", return_value=SimpleNamespace(uid=peer_uid)),
+            patch("nexbridge_agent.workspace_executor_service.receive_json", return_value=envelope),
         ):
             return self.handler.handle(object())  # type: ignore[arg-type]
+
+    def _workspace_rpc(self, action: str) -> dict:
+        return {
+            "action": action, "request_id": "request-002",
+            "workspace_id": self.rpc["workspace_id"], "project_id": self.rpc["project_id"],
+            "snapshot_id": self.rpc["snapshot_id"], "snapshot_digest": self.rpc["snapshot_digest"],
+            "source_generation": self.rpc["source_generation"], "executor_uid": self.rpc["executor_uid"],
+        }
 
     def test_accepts_path_free_workspace_start_and_passes_bound_identity(self) -> None:
         result = self._handle()
@@ -85,6 +102,48 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
         rpc = dict(self.rpc, executor_uid=1003)
         with self.assertRaises(PermissionError):
             self._handle(rpc=rpc)
+        self.assertIsNone(self.controller.received)
+
+    def test_accepts_workspace_read_without_a_grant(self) -> None:
+        rpc = self._workspace_rpc("read")
+        rpc.update({"process_id": "process_1234567890123456", "after_sequence": 7})
+        result = self._handle(rpc=rpc, with_grant=False)
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.controller.received["method"], "read")
+        self.assertEqual(self.controller.received["after_sequence"], 7)
+
+    def test_accepts_workspace_list_without_a_grant(self) -> None:
+        result = self._handle(rpc=self._workspace_rpc("list"), with_grant=False)
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.controller.received["method"], "list")
+
+    def test_accepts_workspace_stop_with_signed_grant(self) -> None:
+        rpc = self._workspace_rpc("stop")
+        rpc.update({"operation": "stop_process", "process_id": "process_1234567890123456"})
+        result = self._handle(rpc=rpc)
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.controller.received["method"], "stop")
+        self.assertEqual(self.controller.received["request"].process_id, rpc["process_id"])
+
+    def test_rejects_workspace_read_with_grant(self) -> None:
+        rpc = self._workspace_rpc("read")
+        rpc.update({"process_id": "process_1234567890123456", "after_sequence": 0})
+        with self.assertRaises(ValueError):
+            self._handle(rpc=rpc, with_grant=True)
+        self.assertIsNone(self.controller.received)
+
+    def test_rejects_workspace_stop_without_grant(self) -> None:
+        rpc = self._workspace_rpc("stop")
+        rpc.update({"operation": "stop_process", "process_id": "process_1234567890123456"})
+        with self.assertRaises(ValueError):
+            self._handle(rpc=rpc, with_grant=False)
+        self.assertIsNone(self.controller.received)
+
+    def test_rejects_invalid_workspace_process_id(self) -> None:
+        rpc = self._workspace_rpc("read")
+        rpc.update({"process_id": "../escape", "after_sequence": 0})
+        with self.assertRaises(ValueError):
+            self._handle(rpc=rpc, with_grant=False)
         self.assertIsNone(self.controller.received)
 
 

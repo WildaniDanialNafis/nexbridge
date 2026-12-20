@@ -475,6 +475,90 @@ class ProjectStore:
         finally:
             os.close(source_fd)
 
+    def inspect_package_script(
+        self,
+        *,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        script_name: str,
+    ) -> tuple[str, str]:
+        """Return one bounded script body from a verified immutable snapshot."""
+        project_id = self._validate_project_id(project_id)
+        snapshot_id = self._validate_snapshot_id(snapshot_id)
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or not isinstance(source_generation, str)
+            or len(source_generation) != 64
+        ):
+            raise ValueError("Snapshot binding is invalid.")
+        try:
+            int(digest, 16)
+            int(source_generation, 16)
+        except ValueError as exc:
+            raise ValueError("Snapshot binding is malformed.") from exc
+        if (
+            not isinstance(script_name, str)
+            or not __import__("re").fullmatch(r"[A-Za-z0-9:_-]{1,80}", script_name)
+        ):
+            raise ValueError("Package script name is invalid.")
+
+        snapshot = self.snapshots_root / snapshot_id
+        if snapshot.is_symlink() or not snapshot.is_dir():
+            raise ProjectStoreError("Approved snapshot does not exist.")
+        metadata_path = snapshot / "manifest.json"
+        info = metadata_path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o400
+        ):
+            raise ProjectStoreError("Snapshot metadata is not immutable.")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if (
+            metadata.get("version") != 1
+            or metadata.get("project_id") != project_id
+            or metadata.get("snapshot_id") != snapshot_id
+            or metadata.get("digest") != digest
+            or metadata.get("source_generation") != source_generation
+        ):
+            raise ProjectStoreError("Snapshot approval binding does not match stored metadata.")
+
+        tree = snapshot / "tree"
+        tree_fd = os.open(
+            tree,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            entries, total = self._scan(tree_fd, os.fstat(tree_fd).st_dev)
+        finally:
+            os.close(tree_fd)
+        manifest = self._manifest(entries)
+        if (
+            hashlib.sha256(manifest).hexdigest() != digest
+            or total != metadata.get("total_bytes")
+        ):
+            raise ProjectStoreError("Snapshot content no longer matches its approved digest.")
+
+        package_entry = next((entry for entry in entries if entry.path == "package.json"), None)
+        if package_entry is None or package_entry.kind != "file" or package_entry.size > 1_048_576:
+            raise ProjectStoreError("Snapshot package.json is missing or oversized.")
+        package_path = tree / "package.json"
+        package_bytes = package_path.read_bytes()
+        if hashlib.sha256(package_bytes).hexdigest() != package_entry.digest:
+            raise ProjectStoreError("Snapshot package.json does not match its manifest.")
+        try:
+            package = json.loads(package_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProjectStoreError("Snapshot package.json is not valid UTF-8 JSON.") from exc
+        scripts = package.get("scripts") if isinstance(package, dict) else None
+        script_body = scripts.get(script_name) if isinstance(scripts, dict) else None
+        if not isinstance(script_body, str) or len(script_body) > 8_000:
+            raise ProjectStoreError("Requested package script is missing or exceeds the display limit.")
+        return script_body, hashlib.sha256(package_bytes).hexdigest()
+
     def create_workspace(self, snapshot_id: str) -> Path:
         snapshot_id = self._validate_snapshot_id(snapshot_id)
         snapshot = self.snapshots_root / snapshot_id

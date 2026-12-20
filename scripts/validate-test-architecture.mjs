@@ -68,13 +68,13 @@ async function sourceFiles(directory) {
   for (const entry of entries) {
     const full = directory + "/" + entry.name;
     if (entry.isDirectory()) files.push(...await sourceFiles(full));
-    else if (entry.isFile() && /\\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
+    else if (entry.isFile() && /\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
   }
   return files;
 }
 const executableFiles = (await Promise.all(["agent/tests", "tests", "scripts"].map(sourceFiles))).flat();
-const executableText = (await Promise.all(executableFiles.map(file => readFile(file, "utf8")))).join("\\n");
-const executableIds = new Set(executableText.match(/\\b[A-Z][A-Z0-9]*-\\d{3}\\b/g) ?? []);
+const executableText = (await Promise.all(executableFiles.map(file => readFile(file, "utf8")))).join("\n");
+const executableIds = new Set(executableText.match(/\b[A-Z][A-Z0-9]*-\d{3}\b/g) ?? []);
 const unboundIds = ids.filter(testId => !executableIds.has(testId));
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
 const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]

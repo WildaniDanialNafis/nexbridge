@@ -157,7 +157,8 @@ jobs:
       - name: Install locked application dependencies
         run: npm ci --strict-allow-scripts
       - name: Run Worker against local Wrangler runtime
-        run: npm run test:worker:runtime
+        timeout-minutes: 10
+        run: timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime
       - name: Upload Worker runtime logs
         if: always()
         uses: actions/upload-artifact@v6
@@ -174,6 +175,7 @@ jobs:
       - dashboard-browser
       - worker-runtime
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
@@ -189,7 +191,6 @@ jobs:
           pattern: "*-results"
           path: readiness-reports
           merge-multiple: true
-        continue-on-error: true
       - name: Build per-Test-ID evidence ledger
         env:
           GITHUB_SHA: ${{ github.sha }}
@@ -220,6 +221,7 @@ jobs:
       - worker-runtime
       - evidence-ledger
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Download commit-bound evidence ledger
         uses: actions/download-artifact@v6

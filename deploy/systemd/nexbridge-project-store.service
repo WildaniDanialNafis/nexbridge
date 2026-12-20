@@ -1,7 +1,7 @@
 # FUTURE TEMPLATE ONLY — DO NOT INSTALL OR ACTIVATE.
 # Requires separately reviewed Project Store account, source grants, and host tests.
 [Unit]
-Description=NexBridge Project Store (snapshot approval API only; not production-ready)
+Description=NexBridge Project Store (snapshot and atomic publication API; future template only)
 After=local-fs.target
 ConditionPathIsDirectory=/srv/nexbridge/projects
 
@@ -9,7 +9,7 @@ ConditionPathIsDirectory=/srv/nexbridge/projects
 Type=simple
 User=nexbridge-project-store
 Group=nexbridge-approval
-SupplementaryGroups=nexbridge-project-read nexbridge-workspace
+SupplementaryGroups=nexbridge-project-read nexbridge-project-write nexbridge-workspace
 WorkingDirectory=/opt/nexbridge/agent
 EnvironmentFile=/etc/nexbridge/project-store.env
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.service project-store
@@ -34,8 +34,7 @@ ProtectProc=invisible
 ProcSubset=pid
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadOnlyPaths=/srv/nexbridge/projects
-ReadWritePaths=/var/lib/nexbridge-project-store /run/nexbridge-project-store
+ReadWritePaths=/srv/nexbridge/projects /var/lib/nexbridge-project-store /run/nexbridge-project-store
 RestrictAddressFamilies=AF_UNIX
 UMask=0077
 

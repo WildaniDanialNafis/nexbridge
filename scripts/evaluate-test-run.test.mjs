@@ -35,6 +35,17 @@ async function fixture(t) {
     tests: [{ test_id: "AUTH-001", required_for_test_go: true, lifecycle: "implemented", mappings }],
     scopes: [{ scope_id: "approval-contract", description: "Approval protocol contract test scope.", required_for_production_go: false, required_test_ids: ["AUTH-001"] }],
   });
+  const collection = JSON.stringify({
+    schema_version: 1, repository: "WildaniDanialNafis/nexbridge", candidate_sha: sha,
+    workflow_run_id: 1234, run_attempt: 1, environment_id: "ubuntu-24.04-node24-python3",
+    job: "python-agent",
+    collected_tests: [{
+      test_id: "AUTH-001", mapping_id: "AUTH-001-python-approval",
+      test_path: "agent/tests/test_approval_protocol.py", selector,
+      command: "pytest agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
+    }],
+  });
+  await writeFile(path.join(evidence, "collection.json"), collection);
   await writeFile(path.join(evidence, "report.xml"), report);
   await writeFile(path.join(evidence, "provenance.json"), provenance);
   await writeFile(path.join(evidence, "registry.json"), registry);
@@ -46,6 +57,7 @@ async function fixture(t) {
     provenance: { path: "provenance.json", sha256: digest(provenance) },
     registry: { path: "registry.json", sha256: digest(registry), version: "test-fixture-v1" },
     job_results: [{ job: "python-agent", status: "success" }],
+    collections: [{ job: "python-agent", path: "collection.json", sha256: digest(collection) }],
     required_test_ids: ["AUTH-001"],
     results: [{
       test_id: "AUTH-001",
@@ -170,6 +182,32 @@ test("a report without the mapped testcase cannot produce GO", async t => {
   assert.equal(decision.results[0].status, "NOT RUN");
 });
 
+
+
+test("a selector absent from the SHA-bound collection manifest is NOT RUN", async t => {
+  const paths = await fixture(t);
+  const collection = JSON.parse(await (await import("node:fs/promises")).readFile(path.join(paths.evidence, "collection.json"), "utf8"));
+  collection.collected_tests = [];
+  const serialized = JSON.stringify(collection);
+  await writeFile(path.join(paths.evidence, "collection.json"), serialized);
+  paths.bundle.collections[0].sha256 = digest(serialized);
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "NO-GO");
+  assert.equal(decision.results[0].status, "NOT RUN");
+});
+
+test("a cancelled owning CI job is NOT RUN rather than FAIL", async t => {
+  const paths = await fixture(t);
+  paths.bundle.job_results[0].status = "cancelled";
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.results[0].status, "NOT RUN");
+});
 
 test("a failing owning CI job cannot be overridden by a passing testcase", async t => {
   const paths = await fixture(t);

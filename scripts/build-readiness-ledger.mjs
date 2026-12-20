@@ -171,6 +171,17 @@ const entries = rows.map((row) => {
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });
 
+const unmappedTestcases = reportCases
+  .filter(item => item.taggedIds.length === 0)
+  .map(item => ({
+    report: item.file,
+    suite: item.classname,
+    testcase: item.name,
+    status: item.failed ? "FAIL" : item.skipped ? "NOT RUN" : "EXECUTED_UNMAPPED",
+    reason: "JUnit testcase has no explicit canonical Test ID; retained for diagnostics but excluded from requirement coverage.",
+  }));
+const mappedTestcaseCount = reportCases.length - unmappedTestcases.length;
+
 const mandatory = entries.filter(item => item.priority === "Critical" || item.priority === "High");
 const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN"].map(status => [status, entries.filter(item => item.status === status).length]));
 const decision = mandatory.every(item => item.status === "PASS") ? "GO" : "NO-GO";
@@ -185,6 +196,12 @@ const ledger = {
   counts,
   entries,
   report_files: reportFiles,
+  execution_summary: {
+    junit_testcase_count: reportCases.length,
+    mapped_testcase_count: mappedTestcaseCount,
+    unmapped_testcase_count: unmappedTestcases.length,
+  },
+  unmapped_testcases: unmappedTestcases,
 };
 await mkdir(path.dirname(outputPath), { recursive: true });
 await writeFile(outputPath, `${JSON.stringify(ledger, null, 2)}\n`);
@@ -192,4 +209,5 @@ console.log(`Production decision: ${decision}`);
 console.log(`Candidate SHA: ${candidateSha}`);
 console.log(`Inventory: ${entries.length}; mandatory: ${mandatory.length}`);
 for (const [status, count] of Object.entries(counts)) console.log(`${status}: ${count}`);
+console.log(`JUnit testcases: ${reportCases.length}; mapped: ${mappedTestcaseCount}; unmapped: ${unmappedTestcases.length}`);
 console.log(`Evidence ledger: ${outputPath}`);

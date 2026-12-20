@@ -49,6 +49,9 @@ done
 if [[ "$MODE" == "apply" && "$EUID" -ne 0 ]]; then
   fail "--apply wajib dijalankan melalui sudo."
 fi
+if [[ "$MODE" == "apply" ]]; then
+  fail "Provisioning lama dinonaktifkan: model ini memberi Executor akses langsung ke source project. Tunggu Project Store / Snapshot Publisher dan helper provisioning pengganti."
+fi
 [[ -x "$NOLOGIN" ]] || fail "Akun nologin tidak ditemukan: $NOLOGIN."
 for command in getent id stat install chown chmod groupadd useradd usermod loginctl; do
   command -v "$command" >/dev/null 2>&1 || fail "Perintah wajib tidak tersedia: $command."

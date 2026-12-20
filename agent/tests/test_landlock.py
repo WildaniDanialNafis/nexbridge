@@ -124,6 +124,7 @@ class LandlockTest(unittest.TestCase):
             ]
             environment = dict(os.environ)
             environment["PYTHONNOUSERSITE"] = "1"
+            environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
             try:
                 result = subprocess.run(
                     command,

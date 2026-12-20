@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from nexbridge_agent.approval_protocol import Ed25519GrantSigner, Ed25519GrantVerifier
+from nexbridge_agent.broker_service import OwnerBrokerServer, request_process_rpc
+from nexbridge_agent.executor_service import ExecutorUnixServer
+from nexbridge_agent.project_store import ProjectStore
+from nexbridge_agent.project_store_client import ProjectStoreClient
+from nexbridge_agent.project_store_service import ProjectStoreUnixServer
+from nexbridge_agent.unix_ipc import PeerCredentials
+from nexbridge_agent.workspace_executor_service import WorkspaceExecutorRequestHandler
+from nexbridge_agent.workspace_package_controller import WorkspacePackageScriptController
+from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
+
+
+class _AutoApprove:
+    async def approve(self, *, project, operation, command, operator=None):
+        return True
+
+
+class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
+    def __init__(self, *, peer_uid: int, **kwargs):
+        super().__init__(**kwargs)
+        self.test_peer_uid = peer_uid
+
+    def handle_connection(self, connection):
+        peer = PeerCredentials(pid=os.getpid(), uid=self.test_peer_uid, gid=os.getgid())
+        with patch("nexbridge_agent.project_store_service.peer_credentials", return_value=peer):
+            super().handle_connection(connection)
+
+
+class FullServiceGraphE2ETest(unittest.TestCase):
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("Full service graph E2E requires a non-root runner identity.")
+        if shutil.which("npm") is None or shutil.which("node") is None:
+            self.skipTest("Node.js and npm are required for the real package-script service graph.")
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        self.store_root = self.root / "project-store"
+        self.store_socket_root = self.root / "project-store-sockets"
+        self.executor_socket_root = self.root / "executor-sockets"
+        for directory in (self.source, self.store_root, self.store_socket_root, self.executor_socket_root):
+            directory.mkdir(mode=0o700)
+        self.store_socket_root.chmod(0o710)
+        project = self.source / "demo"
+        project.mkdir(mode=0o700)
+        (project / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "e2e": "node -e \"console.log('full-service-graph-e2e-ok')\""
+            }}),
+            encoding="utf-8",
+        )
+
+        self.executor_uid = os.getuid()
+        self.broker_uid = self.executor_uid + 10001
+        self.agent_uid = self.executor_uid
+        self.project_store = ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.broker_store_socket = self.store_socket_root / "broker.sock"
+        self.executor_store_socket = self.store_socket_root / "executor.sock"
+        self.broker_store_server = _PeerBoundProjectStoreServer(
+            peer_uid=self.broker_uid,
+            socket_path=self.broker_store_socket,
+            store=self.project_store,
+            allowed_projects={"demo"},
+            broker_uid=self.broker_uid,
+            executor_uid=self.executor_uid,
+            socket_gid=os.getgid(),
+        )
+        self.executor_store_server = _PeerBoundProjectStoreServer(
+            peer_uid=self.executor_uid,
+            socket_path=self.executor_store_socket,
+            store=self.project_store,
+            allowed_projects={"demo"},
+            broker_uid=self.broker_uid,
+            executor_uid=self.executor_uid,
+            socket_gid=os.getgid(),
+        )
+        self.project_store_client = ProjectStoreClient(
+            socket_path=self.broker_store_socket,
+            workspace_socket_path=self.executor_store_socket,
+            expected_uid=os.getuid(),
+        )
+
+        private_key = Ed25519PrivateKey.generate()
+        private_bytes = private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        public_bytes = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        instance_id = "full-service-graph-e2e-instance-0001"
+        self.signer = Ed25519GrantSigner(private_bytes, instance_id)
+        self.verifier = Ed25519GrantVerifier(public_bytes, instance_id)
+        self.process_table = WorkspaceProcessTable()
+        self.package_controller = WorkspacePackageScriptController(
+            project_store_client=self.project_store_client,
+            executor_uid=self.executor_uid,
+            authority=self.verifier,
+            process_table=self.process_table,
+        )
+        self.executor_socket = self.executor_socket_root / "executor.sock"
+        self.executor_handler = WorkspaceExecutorRequestHandler(
+            broker_uid=self.executor_uid,
+            executor_uid=self.executor_uid,
+            authority=self.verifier,
+            package_controller=self.package_controller,
+        )
+        self.executor_server = ExecutorUnixServer(
+            socket_path=self.executor_socket,
+            handler=self.executor_handler,
+        )
+        self.broker_socket_name = f"@nexbridge-full-service-e2e-{os.getpid()}"
+        self.broker_server = OwnerBrokerServer(
+            socket_name=self.broker_socket_name,
+            agent_uid=self.agent_uid,
+            executor_socket_name=str(self.executor_socket),
+            executor_uid=self.executor_uid,
+            granted_root=self.source,
+            granted_projects={"demo"},
+            prompt=_AutoApprove(),
+            authority=self.signer,
+            project_store_client=self.project_store_client,
+            state_dir=self.root / "broker-state",
+        )
+        self.threads = []
+
+    def tearDown(self):
+        for server in (
+            self.broker_server,
+            self.executor_server,
+            self.broker_store_server,
+            self.executor_store_server,
+        ):
+            try:
+                server.stop()
+            except Exception:
+                pass
+        for thread in self.threads:
+            thread.join(timeout=5)
+        self.process_table.shutdown()
+        self.temporary.cleanup()
+
+    def _start(self, server, *, bind=False):
+        if bind:
+            server.bind()
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.threads.append(thread)
+        return thread
+
+    def test_e2e_003_approved_package_script_runs_through_real_service_graph(self):
+        """TEST-ID: E2E-003"""
+        self._start(self.broker_store_server)
+        self.assertTrue(self.broker_store_server.wait_until_ready(3))
+        self._start(self.executor_store_server)
+        self.assertTrue(self.executor_store_server.wait_until_ready(3))
+        self._start(self.executor_server, bind=True)
+        self._start(self.broker_server, bind=True)
+
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-start-0001",
+            project="demo",
+            argv=[str(Path(shutil.which("npm")).resolve()), "run", "e2e"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started.get("process_id")
+        self.assertIsInstance(process_id, str)
+
+        deadline = time.monotonic() + 20
+        observed = None
+        while time.monotonic() < deadline:
+            observed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name,
+                broker_uid=os.getuid(),
+                action="read",
+                request_id=f"full-service-e2e-read-{int(time.monotonic() * 1000)}",
+                project="demo",
+                process_id=process_id,
+                after_sequence=0,
+            ))
+            if observed.get("status") != "running":
+                break
+            time.sleep(0.05)
+
+        self.assertIsInstance(observed, dict)
+        self.assertEqual(observed.get("status"), "completed", observed)
+        output = "\n".join(item["line"] for item in observed.get("lines", []))
+        self.assertIn("full-service-graph-e2e-ok", output)
+        self.assertEqual(observed.get("exit_code"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

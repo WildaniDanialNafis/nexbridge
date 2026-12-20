@@ -49,6 +49,8 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 snapshot_id="snapshot_identifier_123",
                 digest="a" * 64,
                 source_generation="b" * 64,
+                file_count=1,
+                total_bytes=128,
                 script_name="build",
                 script_body="echo trusted immutable snapshot",
                 package_json_sha256="c" * 64,

@@ -971,7 +971,7 @@ class ProjectStore:
                 executor_uid=executor_uid,
             )
 
-    def abort_bound_workspace(self, *, workspace_id: str) -> bool:
+    def abort_bound_workspace(self, *, workspace_id: str, allowed_projects: set[str]) -> bool:
         """Broker may abort only a workspace that Executor has never opened."""
         workspace_id = self._validate_snapshot_id(workspace_id)
         with self._workspace_lock:
@@ -985,8 +985,8 @@ class ProjectStore:
                 return False
             except (OSError, json.JSONDecodeError) as exc:
                 raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
-            if record.get("workspace_id") != workspace_id or record.get("state") != "created":
-                raise PermissionError("Broker may abort only a workspace that Executor has not opened.")
+            if record.get("workspace_id") != workspace_id or record.get("state") != "created" or record.get("project_id") not in allowed_projects:
+                raise PermissionError("Broker may abort only its allowlisted workspace before Executor opens it.")
             executor_uid = record.get("executor_uid")
             if type(executor_uid) is not int or executor_uid <= 0:
                 raise ProjectStoreError("Workspace Executor identity is invalid.")

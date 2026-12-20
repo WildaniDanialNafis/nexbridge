@@ -335,3 +335,39 @@ test("RELAY-010 bridge URL and request ID helpers handle boundary inputs", () =>
   );
   assert.equal(createRequestId({ randomUUID: () => "relay-boundary-id" }), "relay-boundary-id");
 });
+
+
+test("RELAY-002 connection role and device identity cannot be spoofed by message fields", async () => {
+  const agentA = connect("agent", agentToken, "identity-bound-device-a");
+  await nextMessage(agentA, value => value.type === "connected");
+  const agentB = connect("agent", agentToken, "identity-bound-device-b");
+  await nextMessage(agentB, value => value.type === "connected");
+  const dashboardA = connect("dashboard", dashboardToken, "identity-bound-device-a");
+  await nextMessage(dashboardA, value => value.type === "agent_status" && value.message === "online");
+  const dashboardB = connect("dashboard", dashboardToken, "identity-bound-device-b");
+  await nextMessage(dashboardB, value => value.type === "agent_status" && value.message === "online");
+
+  const routed = nextMessage(
+    dashboardA,
+    value => value.type === "folder_list" && value.request_id === "spoofed-device-field",
+  );
+  agentA.send(JSON.stringify({
+    type: "folder_list",
+    request_id: "spoofed-device-field",
+    device_id: "identity-bound-device-b",
+    role: "dashboard",
+    folders: [],
+  }));
+  await routed;
+  assert.equal(
+    await expectNoMatchingMessage(
+      dashboardB,
+      value => value.request_id === "spoofed-device-field",
+    ),
+    true,
+  );
+  agentA.close();
+  agentB.close();
+  dashboardA.close();
+  dashboardB.close();
+});

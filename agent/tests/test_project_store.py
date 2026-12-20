@@ -99,6 +99,42 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         (workspace / "package.json").write_text('{"changed":true}', encoding="utf-8")
         self.assertIn("scripts", (self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json").read_text())
 
+    def test_bound_workspace_requires_exact_snapshot_identity(self):
+        snapshot = self.store.create_snapshot("demo")
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_bound_workspace(
+                project_id="demo",
+                snapshot_id=snapshot.snapshot_id,
+                digest="0" * 64,
+                source_generation=snapshot.source_generation,
+                executor_uid=993,
+            )
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_bound_workspace(
+                project_id="other",
+                snapshot_id=snapshot.snapshot_id,
+                digest=snapshot.digest,
+                source_generation=snapshot.source_generation,
+                executor_uid=993,
+            )
+        self.assertEqual(list(self.store.workspaces_root.iterdir()), [])
+        self.assertEqual(list(self.store.workspace_records_root.iterdir()), [])
+
+    def test_bound_workspace_records_only_opaque_identity_and_executor(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        self.assertRegex(workspace.workspace_id, r"^[A-Za-z0-9_-]{16,64}$")
+        self.assertFalse(hasattr(workspace, "path"))
+        record = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        self.assertEqual(record.stat().st_mode & 0o777, 0o400)
+        self.assertIn('"executor_uid":993', record.read_text(encoding="utf-8"))
+
     def test_rejects_symlink_and_hardlink_inputs(self):
         (self.project / "linked").symlink_to(self.project / "package.json")
         with self.assertRaises(ProjectStoreError):

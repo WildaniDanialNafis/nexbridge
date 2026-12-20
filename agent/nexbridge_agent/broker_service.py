@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import socket
 import threading
 from pathlib import Path
@@ -42,6 +43,7 @@ class OwnerBrokerServer:
         prompt: ApprovalPrompt,
         authority: HMACGrantAuthority,
         project_store_client: ProjectStoreClient | None = None,
+        state_dir: Path | None = None,
     ) -> None:
         if type(agent_uid) is not int or agent_uid < 0:
             raise ValueError("Agent UID tidak valid.")
@@ -64,6 +66,16 @@ class OwnerBrokerServer:
         self.granted_root = Path(granted_root)
         self.authority = authority
         self.project_store_client = project_store_client
+        selected_state_dir = Path(state_dir) if state_dir is not None else self.granted_root.parent / ".nexbridge-broker-state"
+        if not selected_state_dir.is_absolute() or selected_state_dir.is_symlink():
+            raise ValueError("Broker state directory must be absolute and must not be a symlink.")
+        selected_state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        state_info = selected_state_dir.lstat()
+        if not stat.S_ISDIR(state_info.st_mode) or state_info.st_uid != os.geteuid() or stat.S_IMODE(state_info.st_mode) != 0o700:
+            raise PermissionError("Broker state directory must be private and owned by the Broker identity.")
+        self.state_dir = selected_state_dir
+        self.state_database = self.state_dir / "broker-state.sqlite3"
+        self._initialize_state_database()
         self.broker = OwnerApprovalBroker(
             granted_root=self.granted_root,
             granted_projects=granted_projects,
@@ -74,9 +86,7 @@ class OwnerBrokerServer:
         self._stop = threading.Event()
         self._seen_request_ids: set[str] = set()
         self._seen_lock = threading.Lock()
-        # Volatile routing only: the Executor process table is also in-memory.
-        # Restart recovery/durable process history is deliberately a later stage.
-        self._workspace_by_process_id: dict[str, BoundWorkspace] = {}
+        self._workspace_by_process_id: dict[str, BoundWorkspace] = self._load_workspace_mappings()
         self._workspace_lock = threading.RLock()
 
     def _validate_project_id(self, project_name: str) -> str:
@@ -104,13 +114,55 @@ class OwnerBrokerServer:
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID broker tidak valid.")
 
+    def _initialize_state_database(self) -> None:
+        try:
+            with sqlite3.connect(self.state_database, timeout=5) as database:
+                database.execute("PRAGMA journal_mode=DELETE")
+                database.execute("PRAGMA synchronous=FULL")
+                database.execute("CREATE TABLE IF NOT EXISTS claimed_requests (request_id TEXT PRIMARY KEY, claimed_at REAL NOT NULL)")
+                database.execute("CREATE TABLE IF NOT EXISTS process_workspaces (process_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, snapshot_id TEXT NOT NULL, digest TEXT NOT NULL, source_generation TEXT NOT NULL, executor_uid INTEGER NOT NULL)")
+        except sqlite3.Error as exc:
+            raise RuntimeError("Broker durable state database could not be initialized.") from exc
+        info = self.state_database.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise PermissionError("Broker durable state database is not a trusted regular file.")
+        os.chmod(self.state_database, 0o600)
+
+    def _load_workspace_mappings(self) -> dict[str, BoundWorkspace]:
+        with sqlite3.connect(self.state_database, timeout=5) as database:
+            rows = database.execute("SELECT process_id, workspace_id, project_id, snapshot_id, digest, source_generation, executor_uid FROM process_workspaces").fetchall()
+        return {
+            row[0]: BoundWorkspace(workspace_id=row[1], project_id=row[2], snapshot_id=row[3], digest=row[4], source_generation=row[5], executor_uid=row[6])
+            for row in rows
+        }
+
+    def _persist_workspace_mapping(self, process_id: str, workspace: BoundWorkspace) -> None:
+        with sqlite3.connect(self.state_database, timeout=5, isolation_level=None) as database:
+            database.execute("BEGIN IMMEDIATE")
+            database.execute(
+                "INSERT INTO process_workspaces (process_id, workspace_id, project_id, snapshot_id, digest, source_generation, executor_uid) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (process_id, workspace.workspace_id, workspace.project_id, workspace.snapshot_id, workspace.digest, workspace.source_generation, workspace.executor_uid),
+            )
+            database.execute("COMMIT")
+
     def _claim_request_id(self, request_id: str) -> None:
         self._validate_request_id(request_id)
         with self._seen_lock:
             if request_id in self._seen_request_ids:
                 raise PermissionError("Request ID broker sudah pernah diproses.")
-            if len(self._seen_request_ids) >= 10_000:
-                raise RuntimeError("Kapasitas replay guard broker penuh; broker harus direstart.")
+            try:
+                with sqlite3.connect(self.state_database, timeout=5, isolation_level=None) as database:
+                    database.execute("BEGIN IMMEDIATE")
+                    (count,) = database.execute("SELECT COUNT(*) FROM claimed_requests").fetchone()
+                    if count >= 10_000:
+                        database.execute("ROLLBACK")
+                        raise RuntimeError("Kapasitas replay guard broker penuh; broker harus direstart.")
+                    database.execute("INSERT INTO claimed_requests (request_id, claimed_at) VALUES (?, ?)", (request_id, time.time()))
+                    database.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                raise PermissionError("Request ID broker sudah pernah diproses.") from exc
+            except sqlite3.Error as exc:
+                raise RuntimeError("Broker replay protection storage failed closed.") from exc
             self._seen_request_ids.add(request_id)
 
     def _snapshot_script(self, project_name: str, argv: list[str]) -> SnapshotScript:
@@ -225,6 +277,7 @@ class OwnerBrokerServer:
             with self._workspace_lock:
                 if process_id in self._workspace_by_process_id:
                     raise RuntimeError("Executor returned a duplicate process ID.")
+                self._persist_workspace_mapping(process_id, workspace)
                 self._workspace_by_process_id[process_id] = workspace
             return result
 
@@ -281,7 +334,7 @@ class OwnerBrokerServer:
             cursor = payload["after_sequence"]
             if type(cursor) is not int or not 0 <= cursor <= _MAX_CURSOR:
                 raise ValueError("Cursor process read tidak valid.")
-            self._validate_request_id(payload["request_id"])
+            self._claim_request_id(payload["request_id"])
             self._validate_project_id(payload["project"])
             with self._workspace_lock:
                 workspace = self._workspace_by_process_id.get(process_id)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
 from nexbridge_agent.executor_process_control import ExecutorProcessController
-from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
+from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer, _request_from_payload
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
 
@@ -143,6 +143,32 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             client.close()
             server.close()
             controller.shutdown()
+
+    def test_rejects_mismatched_project_id_in_snapshot_rpc(self):
+        request = ApprovalRequest.create(
+            request_id="project-id-mismatch",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "test"],
+            working_directory=self.project,
+            snapshot_id="snapshot_identifier_project",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+        )
+        payload = {
+            "request_id": request.request_id,
+            "project_path": request.project_path,
+            "operation": request.operation,
+            "argv": ["/usr/bin/npm", "run", "test"],
+            "cwd": request.project_path,
+            "project_id": "different-project",
+            "snapshot_id": request.snapshot_id,
+            "snapshot_digest": request.snapshot_digest,
+            "source_generation": request.source_generation,
+        }
+        with self.assertRaisesRegex(PermissionError, "Project ID"):
+            _request_from_payload(payload, self.root)
 
     def test_rejects_lifecycle_operation_on_one_shot_envelope(self):
         request = ApprovalRequest.create(

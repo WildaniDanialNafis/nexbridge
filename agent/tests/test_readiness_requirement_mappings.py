@@ -282,3 +282,28 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "UnixIPCAdversarialDescriptorTests",
             "test_rejects_multiple_descriptors_and_closes_every_received_copy",
         )
+
+
+    def test_proc_011_list_request_is_correlated_across_multiple_workspaces(self) -> None:
+        """TEST-ID: PROC-011"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_list_correlates_multiple_workspaces_by_workspace_identity",
+        )
+
+    def test_run_010_request_ids_are_replay_protected_across_actions(self) -> None:
+        """TEST-ID: RUN-010"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_list_request_id_replay_is_rejected_after_a_prior_action",
+        )
+
+    def test_auth_012_request_id_replay_survives_broker_restart(self) -> None:
+        """TEST-ID: AUTH-012"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_request_id_replay_survives_broker_restart",
+        )

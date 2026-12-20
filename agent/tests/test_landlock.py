@@ -80,7 +80,7 @@ class LandlockTest(unittest.TestCase):
                         "Path('exec-created').write_text('ok')"
                     )
                     result = subprocess.run(
-                        [sys.executable, "-c", code],
+                        [str(Path(sys.executable).resolve()), "-c", code],
                         close_fds=True,
                         check=False,
                     )

@@ -54,7 +54,7 @@ before(async () => {
 });
 
 
-test("Worker rejects unsupported roles before creating a Durable Object session", async () => {
+test("RELAY-001 Worker rejects unsupported roles before creating a Durable Object session", async () => {
   const response = await fetch(`${base}/ws/runtime-test-device?role=owner&token=${agentToken}`, {
     headers: { Upgrade: "websocket" },
   });

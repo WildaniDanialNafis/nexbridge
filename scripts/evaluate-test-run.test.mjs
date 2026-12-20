@@ -150,7 +150,9 @@ test("a report without the mapped testcase cannot produce GO", async t => {
   await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
   const result = run(paths.bundlePath);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /exactly one JUnit testcase/);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "NO-GO");
+  assert.equal(decision.results[0].status, "NOT RUN");
 });
 
 test("a registry entry without implemented mapping cannot produce GO", async t => {

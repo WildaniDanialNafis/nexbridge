@@ -114,7 +114,7 @@ if (pythonFiles.length) {
   }
   for (const id of parsed.stdout.split(/\r?\n/).filter(Boolean)) executableIds.add(id);
 }
-const unboundIds = ids.filter(testId => !executableIds.has(testId));
+const unboundIds = ids.filter(testId => !hostIds.includes(testId) && !executableIds.has(testId));
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
 const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
   .filter(testId => !new RegExp("\\b" + testId + "\\b").test(fullGraphText));

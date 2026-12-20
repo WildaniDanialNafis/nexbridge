@@ -95,7 +95,7 @@ jobs:
         run: npm run qa:local
 
   dashboard-browser:
-    name: Dashboard browser and accessibility baseline
+    name: Dashboard browser, accessibility and Relay E2E
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -124,7 +124,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: dashboard-browser-results
-          path: test-results/dashboard-junit.xml
+          path: test-results/
           if-no-files-found: error
 
   worker-runtime:

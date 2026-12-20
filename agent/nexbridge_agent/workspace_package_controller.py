@@ -154,14 +154,21 @@ class WorkspacePackageScriptController:
                 "PYTHONNOUSERSITE": "1",
                 "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
             }
-            return self.process_table.start(
-                identity=identity,
-                workspace_fd=workspace_fd,
-                argv=argv,
-                environment=environment,
-                script=script_name,
-                package_manager=Path(argv[0]).name,
-            )
+            try:
+                return self.process_table.start(
+                    identity=identity,
+                    workspace_fd=workspace_fd,
+                    argv=argv,
+                    environment=environment,
+                    script=script_name,
+                    package_manager=Path(argv[0]).name,
+                )
+            except Exception as start_error:
+                try:
+                    self.project_store_client.release_workspace(workspace_id=workspace.workspace_id)
+                except Exception as cleanup_error:
+                    raise RuntimeError("Executor failed to start and Project Store workspace cleanup also failed.") from cleanup_error
+                raise start_error
         finally:
             os.close(workspace_fd)
 

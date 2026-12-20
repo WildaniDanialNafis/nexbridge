@@ -53,7 +53,7 @@ function run(paths, command = "npm run test:dashboard:browser") {
 
 test("collection manifest binds only canonical selectors present in runner discovery output", async t => {
   const paths = await fixture(t,
-    "Listing tests/e2e/dashboard-relay.spec.ts\nE2E-002 Dashboard folder refresh\n");
+    "Listing tests/e2e/dashboard-relay.spec.ts › E2E-002 Dashboard folder refresh\n");
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
   const manifest = JSON.parse(await readFile(paths.output, "utf8"));

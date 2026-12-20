@@ -55,7 +55,7 @@ export async function evaluateTestRun(bundlePath) {
   }
   if (!Array.isArray(bundle.required_test_ids) || bundle.required_test_ids.length === 0) fail("A non-empty required_test_ids inventory is required.");
   const required = bundle.required_test_ids;
-  if (new Set(required).size !== required.length || required.some(id => !/^[A-Z][A-Z0-9]*-\\d{3}$/.test(id))) {
+  if (new Set(required).size !== required.length || required.some(id => !/^[A-Z][A-Z0-9]*-\d{3}$/.test(id))) {
     fail("Required Test IDs must be valid and unique.");
   }
   const registryIds = registry.tests.map(item => item.test_id);

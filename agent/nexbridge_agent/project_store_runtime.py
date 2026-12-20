@@ -20,6 +20,7 @@ class ProjectStoreRuntimeConfig:
     executor_uid: int
     socket_gid: int
     workspace_gid: int
+    project_write_gid: int
     allowed_projects: frozenset[str]
     source_root: Path
     store_root: Path
@@ -63,14 +64,15 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
     executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
     socket_gid = parse_uid("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", _required(env, "NEXBRIDGE_PROJECT_STORE_SOCKET_GID"))
     workspace_gid = parse_uid("NEXBRIDGE_WORKSPACE_GID", _required(env, "NEXBRIDGE_WORKSPACE_GID"))
+    project_write_gid = parse_uid("NEXBRIDGE_PROJECT_WRITE_GID", _required(env, "NEXBRIDGE_PROJECT_WRITE_GID"))
     require_distinct_project_store_uids(
         project_store_uid=service_uid,
         agent_uid=agent_uid,
         broker_uid=broker_uid,
         executor_uid=executor_uid,
     )
-    if socket_gid <= 0 or workspace_gid <= 0 or socket_gid == workspace_gid:
-        raise ValueError("Project Store socket and workspace GIDs must be distinct non-root group IDs.")
+    if min(socket_gid, workspace_gid, project_write_gid) <= 0 or len({socket_gid, workspace_gid, project_write_gid}) != 3:
+        raise ValueError("Project Store socket, workspace and project-write GIDs must be distinct non-root group IDs.")
 
     projects = parse_project_names(_required(env, "NEXBRIDGE_PROJECTS"))
     source_root = _absolute_existing_directory(env, "NEXBRIDGE_PROJECT_ROOT")
@@ -93,6 +95,7 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
         executor_uid=executor_uid,
         socket_gid=socket_gid,
         workspace_gid=workspace_gid,
+        project_write_gid=project_write_gid,
         allowed_projects=projects,
         source_root=source_root,
         store_root=store_root,

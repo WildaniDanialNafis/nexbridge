@@ -137,6 +137,27 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         self.assertTrue(self.authority.consume(grant, request))
         self.assertIsNone(self.table.started)
 
+
+    def test_special_package_manifest_is_rejected_without_blocking_or_consuming_grant(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        with tempfile.TemporaryDirectory() as root:
+            os.mkfifo(Path(root) / "package.json")
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.object(self.client, "open_workspace", return_value=os.dup(original_fd)):
+                    with self.assertRaises(PermissionError):
+                        self.controller.start(
+                            workspace=self.workspace,
+                            request=request,
+                            grant=grant,
+                            argv=self.argv,
+                        )
+            finally:
+                os.close(original_fd)
+        self.assertTrue(self.authority.consume(grant, request))
+        self.assertIsNone(self.table.started)
+
     def test_workspace_identity_mismatch_is_rejected_before_open(self) -> None:
         request = self._approved_request()
         grant = self.signer.issue(request)

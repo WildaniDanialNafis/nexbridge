@@ -2,7 +2,7 @@
 
 This is the canonical inventory of required tests for a Production GO decision. "Existing coverage" means a related test file exists; it does not mean the entire requirement is proven. Every case must eventually have an executable assertion and commit-specific evidence.
 
-**Statuses:** additions in this revision are implemented but CI execution is pending; no new Test ID is marked PASS until its exact candidate commit completes. Existing suite status must be taken from a real CI run. Test implementation/mapping is not itself execution evidence.
+**Architecture note:** this matrix is a requirements inventory, not a test-result dashboard. Test implementation and mapping are not execution evidence. Each ID must be tied to a runnable suite or an explicit target-host procedure; any unimplemented harness remains a documented gap.
 
 ## A. Baseline, build and regression
 
@@ -211,8 +211,8 @@ The compile step is configured with `if: always()` after dependency installation
 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
-| UI-001 | Critical | Dashboard renders in configured and unconfigured states without runtime errors | `tests/dashboard/dashboard.spec.ts` (unconfigured browser baseline); configured-state coverage still required |
-| UI-002 | High | Connection state transitions correctly across connecting, online and offline | Dashboard component tests + controlled WebSocket |
+| UI-001 | Critical | Dashboard renders in configured and unconfigured states without runtime errors | `tests/dashboard/dashboard.spec.ts` (browser UI baseline) and `tests/e2e/dashboard-relay.spec.ts` (authenticated Dashboard → local Worker → simulated Agent online state) |
+| UI-002 | High | Connection state transitions correctly across connecting, online and offline | `tests/dashboard/dashboard.spec.ts` (controlled WebSocket) + `tests/e2e/dashboard-relay.spec.ts` (real local Worker) |
 | UI-003 | Critical | Dashboard validates WebSocket messages and ignores malformed payloads safely | Dashboard protocol tests |
 | UI-004 | High | Project, folder and process lists render empty, populated and error states | Component tests |
 | UI-005 | High | Start, stop and restart actions send correctly correlated requests and update state only from valid responses | Component/contract tests |
@@ -226,9 +226,9 @@ The compile step is configured with `if: always()` after dependency installation
 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
-| RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | `tests/worker-runtime.test.mjs` (invalid token + authenticated roles) |
+| RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | `tests/worker-runtime.test.mjs` (invalid token + authenticated roles); `tests/e2e/dashboard-relay.spec.ts` (real Dashboard/Worker/Agent session) |
 | RELAY-002 | Critical | Device identity and role are bound to the connection and cannot be spoofed by later messages | Worker integration tests |
-| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | `tests/worker-runtime.test.mjs` (same-device Dashboard → Agent route); cross-device matrix still required |
+| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | `tests/worker-runtime.test.mjs` (same-device Dashboard → Agent route); `tests/e2e/dashboard-relay.spec.ts` (browser request/response round-trip); cross-device matrix still required |
 | RELAY-004 | Critical | Agent messages route only to the authorized Dashboard/device | Multi-client Worker tests |
 | RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
 | RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |
@@ -241,14 +241,14 @@ The compile step is configured with `if: always()` after dependency installation
 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
-| E2E-001 | Critical | Dashboard establishes an authenticated session through Relay and observes the correct Agent status | Disposable local system E2E |
+| E2E-001 | Critical | Dashboard establishes an authenticated session through Relay and observes the correct Agent status | `tests/e2e/dashboard-relay.spec.ts` (local Worker + real Dashboard; simulated Agent protocol peer) |
 | E2E-002 | Critical | Dashboard refresh loads folders, projects and processes from the intended Agent | Disposable local system E2E |
-| E2E-003 | Critical | Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard | Full local integration E2E |
+| E2E-003 | Critical | Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard | Dedicated full service-graph harness required; Broker/Project Store/Executor real-socket tests remain separate until this harness exists |
 | E2E-004 | Critical | Approval denial or timeout prevents Executor launch and is observable by Dashboard | Full local integration E2E |
 | E2E-005 | Critical | Stop targets only the authorized process/workspace and final output/exit status return correctly | Full local integration E2E |
-| E2E-006 | High | Agent or Relay reconnect restores status and refreshes without duplicate process events | Fault-injection E2E |
-| E2E-007 | High | Two devices remain isolated during concurrent requests and reconnects | Multi-device E2E |
+| E2E-006 | High | Agent or Relay reconnect restores status and refreshes without duplicate process events | Dedicated system E2E fault-injection harness required |
+| E2E-007 | High | Two devices remain isolated during concurrent requests and reconnects | Worker runtime multi-device harness required |
 | E2E-008 | High | Git status and approved Git mutation traverse the intended route and return accurate results | Disposable repository E2E |
-| E2E-009 | High | Malformed, stale and replayed requests fail closed across component boundaries | Adversarial integration |
-| E2E-010 | Critical | Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace | Recovery E2E |
+| E2E-009 | High | Malformed, stale and replayed requests fail closed across component boundaries | Cross-component adversarial harness required |
+| E2E-010 | Critical | Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace | Crash/restart system harness required |
 

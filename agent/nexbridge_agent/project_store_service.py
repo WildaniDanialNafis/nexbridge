@@ -225,8 +225,11 @@ class ProjectStoreUnixServer:
             response = self._error_response(request_id, "operation_unavailable")
         except ProjectStoreError:
             response = self._error_response(request_id, "snapshot_rejected")
-        except (OSError, ConnectionError, TimeoutError):
-            return
+        except (OSError, ConnectionError, TimeoutError) as exc:
+            if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") != "1":
+                return
+            response = self._error_response(request_id, "io_failure")
+            response["diagnostic"] = str(exc)
         except Exception:
             response = self._error_response(request_id, "internal_error")
         try:

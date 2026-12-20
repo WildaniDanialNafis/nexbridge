@@ -296,3 +296,44 @@ class ProjectStoreClient:
         if set(result) != {"workspace_id", "released"} or result["workspace_id"] != workspace_id or type(result["released"]) is not bool:
             raise PermissionError("Project Store returned invalid workspace-release metadata.")
         return result["released"]
+
+    def publish_workspace(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        process_id: str,
+        execution_status: str,
+        transaction_id: str,
+        workspace_digest: str,
+    ) -> dict[str, object]:
+        payload = {
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "snapshot_id": snapshot_id,
+            "digest": digest,
+            "source_generation": source_generation,
+            "process_id": process_id,
+            "execution_status": execution_status,
+            "transaction_id": transaction_id,
+            "workspace_digest": workspace_digest,
+        }
+        result = self._request("publication.publish", payload, workspace_socket=True)
+        if (
+            result.get("transaction_id") != transaction_id
+            or result.get("execution_status") != execution_status
+            or result.get("publication_status") not in {"published", "committed", "conflict"}
+        ):
+            raise PermissionError("Project Store returned invalid publication status metadata.")
+        return result
+
+    def publication_status(self, *, transaction_id: str) -> dict[str, object]:
+        if not isinstance(transaction_id, str) or not _OPAQUE_ID.fullmatch(transaction_id):
+            raise ValueError("Project Store transaction ID is invalid.")
+        result = self._request("publication.status", {"transaction_id": transaction_id})
+        if result.get("transaction_id") != transaction_id:
+            raise PermissionError("Project Store returned a different publication transaction.")
+        return result

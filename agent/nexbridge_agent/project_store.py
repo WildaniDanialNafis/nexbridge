@@ -38,6 +38,7 @@ class _Entry:
     mode: int
     size: int
     digest: str
+    source_identity: tuple[int, ...]
 
 
 class ProjectStoreError(RuntimeError):
@@ -226,7 +227,23 @@ class ProjectStore:
                         opened = os.fstat(child_fd)
                         if opened.st_dev != metadata.st_dev or opened.st_ino != metadata.st_ino:
                             raise ProjectStoreError("Project directory changed during traversal.")
-                        entries.append(_Entry(relative, "directory", metadata.st_mode & 0o111, 0, ""))
+                        entries.append(_Entry(
+                            relative,
+                            "directory",
+                            metadata.st_mode & 0o111,
+                            0,
+                            "",
+                            (
+                                metadata.st_dev,
+                                metadata.st_ino,
+                                metadata.st_mode,
+                                metadata.st_uid,
+                                metadata.st_gid,
+                                metadata.st_size,
+                                metadata.st_mtime_ns,
+                                metadata.st_ctime_ns,
+                            ),
+                        ))
                         if len(entries) > self.max_files:
                             raise ProjectStoreError("Snapshot entry-count limit exceeded.")
                         walk(child_fd, relative, depth + 1)
@@ -243,6 +260,16 @@ class ProjectStore:
                         opened.st_mode & 0o111,
                         len(content),
                         hashlib.sha256(content).hexdigest(),
+                        (
+                            opened.st_dev,
+                            opened.st_ino,
+                            opened.st_mode,
+                            opened.st_uid,
+                            opened.st_gid,
+                            opened.st_size,
+                            opened.st_mtime_ns,
+                            opened.st_ctime_ns,
+                        ),
                     ))
                     if len(entries) > self.max_files:
                         raise ProjectStoreError("Snapshot entry-count limit exceeded.")
@@ -252,6 +279,32 @@ class ProjectStore:
         walk(root_fd, "", 0)
         entries.sort(key=lambda item: item.path.encode("utf-8"))
         return entries, total
+
+    @staticmethod
+    def _source_generation(root_info: os.stat_result, entries: list[_Entry]) -> str:
+        def identity(info: os.stat_result) -> list[int]:
+            return [
+                info.st_dev,
+                info.st_ino,
+                info.st_mode,
+                info.st_uid,
+                info.st_gid,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            ]
+
+        payload = {
+            "version": 1,
+            "policy": "nexbridge-source-generation-v1",
+            "root": identity(root_info),
+            "entries": [
+                {"path": entry.path, "identity": list(entry.source_identity)}
+                for entry in entries
+            ],
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
 
     @staticmethod
     def _manifest(entries: list[_Entry]) -> bytes:
@@ -342,6 +395,7 @@ class ProjectStore:
             staging_created = True
             before_entries, before_bytes = self._scan(source_fd, device)
             before_manifest = self._manifest(before_entries)
+            before_generation = self._source_generation(os.fstat(source_fd), before_entries)
             tree = staging / "tree"
             tree.mkdir(mode=0o700)
             destination_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -357,7 +411,14 @@ class ProjectStore:
                 os.close(copied_fd)
             after_manifest = self._manifest(after_entries)
             copied_manifest = self._manifest(copied_entries)
-            if before_manifest != after_manifest or before_manifest != copied_manifest or before_bytes != after_bytes or before_bytes != copied_bytes:
+            after_generation = self._source_generation(os.fstat(source_fd), after_entries)
+            if (
+                before_manifest != after_manifest
+                or before_manifest != copied_manifest
+                or before_generation != after_generation
+                or before_bytes != after_bytes
+                or before_bytes != copied_bytes
+            ):
                 raise ProjectStoreError("Source changed during snapshot capture; snapshot rejected.")
             digest = hashlib.sha256(before_manifest).hexdigest()
             metadata = {
@@ -365,7 +426,7 @@ class ProjectStore:
                 "project_id": project_id,
                 "snapshot_id": snapshot_id,
                 "digest": digest,
-                "source_generation": digest,
+                "source_generation": before_generation,
                 "file_count": sum(entry.kind == "file" for entry in before_entries),
                 "entry_count": len(before_entries),
                 "total_bytes": before_bytes,
@@ -399,7 +460,7 @@ class ProjectStore:
                 project_id=project_id,
                 snapshot_id=snapshot_id,
                 digest=digest,
-                source_generation=digest,
+                source_generation=before_generation,
                 file_count=metadata["file_count"],
                 total_bytes=before_bytes,
             )

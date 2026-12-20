@@ -75,7 +75,7 @@ test("a canonical selector absent from discovery remains uncollected", async t =
 
 test("a mapping cannot claim a different command from the owning CI job", async t => {
   const paths = await fixture(t,
-    "tests/e2e/dashboard-relay.spec.ts E2E-002 Dashboard folder refresh");
+    "tests/e2e/dashboard-relay.spec.ts › E2E-002 Dashboard folder refresh");
   const result = run(paths, "npm run test:dashboard:browser -- --grep E2E-002");
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Executed command differs from canonical mapping/);

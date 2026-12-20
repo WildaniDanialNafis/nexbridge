@@ -819,9 +819,26 @@
       "priority": "High",
       "requirement": "Workspace release cannot remove a workspace with active process/transaction",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Linux process fixture attempts Project Store release while a real child process retains the workspace as its current directory; candidate-SHA JUnit evidence determines status.",
+      "mappings": [
+        {
+          "mapping_id": "iso-015-active-process-release-guard",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store.py",
+          "test_selector": "ProjectStoreSnapshotTest::test_workspace_cannot_be_released_while_a_process_is_active",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store.ProjectStoreSnapshotTest test_workspace_cannot_be_released_while_a_process_is_active",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "iso-015.active-process-release-guard",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

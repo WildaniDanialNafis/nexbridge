@@ -34,7 +34,7 @@ function run(paths, extra = []) {
     "--output", paths.output,
     "--sha", sha,
     ...extra,
-  ], { encoding: "utf8", env: { ...process.env, READINESS_JOB_RESULTS: JSON.stringify({
+  ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify({
     "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
     "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
   }) } });
@@ -156,10 +156,11 @@ test("CI report provenance rejects a stale SHA", async t => {
   const paths = await fixture(t);
   const jobs = [
     ["python-agent", "agent-pytest-results.xml"],
-    ["dashboard-browser", "dashboard-junit.xml"],
-    ["worker-runtime", "worker-runtime-junit.xml"],
+    ["dashboard-browser", "test-results/dashboard-junit.xml"],
+    ["worker-runtime", "test-results/worker-runtime-junit.xml"],
   ];
   for (const [job, report] of jobs) {
+    await mkdir(path.dirname(path.join(paths.reports, report)), { recursive: true });
     await writeFile(path.join(paths.reports, report), "<testsuite/>");
     await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
       schema_version: 1,

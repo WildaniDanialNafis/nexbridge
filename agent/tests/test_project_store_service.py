@@ -34,10 +34,19 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         (self.project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
         self.store = ProjectStore(source_root=self.source, store_root=self.store_root)
         self.socket_path = self.runtime / "project-store.sock"
+        self.executor_socket_path = self.runtime / "project-store-executor.sock"
         self.broker_uid = os.getuid()
         self.executor_uid = self.broker_uid + 1
         self.server = ProjectStoreUnixServer(
             socket_path=self.socket_path,
+            store=self.store,
+            allowed_projects={"demo"},
+            broker_uid=self.broker_uid,
+            executor_uid=self.executor_uid,
+            socket_gid=os.getgid(),
+        )
+        self.executor_server = ProjectStoreUnixServer(
+            socket_path=self.executor_socket_path,
             store=self.store,
             allowed_projects={"demo"},
             broker_uid=self.broker_uid,
@@ -62,6 +71,22 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
                 time.sleep(0.01)
         else:
             self.fail("Project Store socket did not become ready.")
+        return thread
+
+    def _start_executor(self):
+        thread = threading.Thread(target=self.executor_server.serve_forever, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    probe.settimeout(0.1)
+                    probe.connect(str(self.executor_socket_path))
+                break
+            except (FileNotFoundError, ConnectionRefusedError, TimeoutError):
+                time.sleep(0.01)
+        else:
+            self.fail("Project Store Executor socket did not become ready.")
         return thread
 
     def _request(self, value):
@@ -116,10 +141,11 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
 
     def test_executor_receives_only_record_bound_workspace_descriptor(self):
         thread = self._start()
+        executor_thread = self._start_executor()
         try:
             client = ProjectStoreClient(
-                socket_path=self.runtime / "broker-control.sock",
-                workspace_socket_path=self.socket_path,
+                socket_path=self.socket_path,
+                workspace_socket_path=self.executor_socket_path,
                 expected_uid=os.getuid(),
             )
             snapshot = client.inspect_script(project_id="demo", script_name="test")
@@ -137,7 +163,9 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
                 os.close(descriptor)
         finally:
             self.server.stop()
+            self.executor_server.stop()
             thread.join(timeout=2)
+            executor_thread.join(timeout=2)
 
     def test_broker_cannot_open_executor_workspace_descriptor(self):
         snapshot = self.store.create_snapshot("demo")

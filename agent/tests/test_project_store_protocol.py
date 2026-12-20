@@ -93,6 +93,26 @@ class ProjectStoreProtocolTest(unittest.TestCase):
                 **value, "payload": {**value["payload"], "script_name": "../build"},
             })
 
+    def test_validates_workspace_open_descriptor_request(self):
+        value = {
+            "version": 1,
+            "request_id": "workspace-open-01",
+            "operation": "workspace.open",
+            "payload": {
+                "workspace_id": "workspace_identifier_123",
+                "project_id": "demo",
+                "snapshot_id": "snapshot_identifier_123",
+                "digest": "a" * 64,
+                "source_generation": "b" * 64,
+                "executor_uid": 993,
+            },
+        }
+        self.assertEqual(ProjectStoreRequest.parse(value).operation, "workspace.open")
+        with self.assertRaisesRegex(ValueError, "workspace ID"):
+            ProjectStoreRequest.parse({
+                **value, "payload": {**value["payload"], "workspace_id": "../escape"},
+            })
+
     def test_authorizes_only_expected_service_identity_per_operation(self):
         authorize_project_store_peer("snapshot.create", 992, broker_uid=992, executor_uid=993)
         authorize_project_store_peer("snapshot.inspect_script", 992, broker_uid=992, executor_uid=993)

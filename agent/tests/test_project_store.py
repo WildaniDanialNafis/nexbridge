@@ -154,7 +154,6 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         )
         try:
             info = os.fstat(descriptor)
-            self.assertTrue(os.path.stat.S_ISDIR(info.st_mode) if False else True)
             self.assertEqual(info.st_uid, os.geteuid())
             self.assertEqual(info.st_gid, os.getegid())
             self.assertEqual(info.st_mode & 0o777, 0o770)

@@ -34,7 +34,6 @@ class WorkspaceProcessIdentity:
             not isinstance(self.project_id, str)
             or not self.project_id
             or len(self.project_id) > 128
-            or self.project_id != self.project_id.strip()
             or self.project_id in {".", ".."}
             or "/" in self.project_id
             or "\\" in self.project_id

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -385,6 +386,71 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         finally:
             process.terminate()
             process.wait(timeout=5)
+
+    def test_cleanup_refuses_active_process_and_pending_transaction(self):
+        """TEST-ID: REC-010"""
+        snapshot = self.store.create_snapshot("demo")
+        record = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        workspace_path = self.store.workspaces_root / record.workspace_id
+        pending_transaction = self.store.workspace_records_root / f"{record.workspace_id}.pending-transaction"
+        pending_transaction.write_text("pending", encoding="utf-8")
+        process = subprocess.Popen(
+            [os.sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=workspace_path,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            released = self.store.release_bound_workspace(
+                workspace_id=record.workspace_id,
+                executor_uid=os.geteuid(),
+            )
+            self.assertFalse(released, "Cleanup removed a workspace with an active process and pending transaction.")
+            self.assertTrue(workspace_path.exists())
+            self.assertTrue(pending_transaction.exists())
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_concurrent_workspace_release_is_idempotent_under_retry(self):
+        """TEST-ID: REC-012"""
+        snapshot = self.store.create_snapshot("demo")
+        record = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        barrier = threading.Barrier(3)
+        results = []
+        failures = []
+
+        def release():
+            barrier.wait(timeout=5)
+            try:
+                results.append(self.store.release_bound_workspace(
+                    workspace_id=record.workspace_id,
+                    executor_uid=os.geteuid(),
+                ))
+            except Exception as exc:
+                failures.append(exc)
+
+        workers = [threading.Thread(target=release) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        barrier.wait(timeout=5)
+        for worker in workers:
+            worker.join(timeout=5)
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(failures, [])
+        self.assertCountEqual(results, [True, False])
 
 if __name__ == "__main__":
     unittest.main()

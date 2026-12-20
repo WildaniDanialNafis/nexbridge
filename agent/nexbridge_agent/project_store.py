@@ -77,8 +77,15 @@ class ProjectStore:
         max_total_bytes: int = _DEFAULT_MAX_TOTAL_BYTES,
         max_depth: int = _DEFAULT_MAX_DEPTH,
         max_path_bytes: int = _DEFAULT_MAX_PATH_BYTES,
+        workspace_gid: int | None = None,
     ) -> None:
         self.source_root = self._existing_directory(source_root, "source root")
+        selected_workspace_gid = os.getegid() if workspace_gid is None else workspace_gid
+        if type(selected_workspace_gid) is not int or selected_workspace_gid <= 0:
+            raise ValueError("Workspace group must be a non-root numeric GID.")
+        if selected_workspace_gid not in {os.getegid(), *os.getgroups()}:
+            raise PermissionError("Project Store must belong to the dedicated workspace group.")
+        self.workspace_gid = selected_workspace_gid
         self.store_root = self._existing_directory(store_root, "store root")
         if self.source_root == self.store_root:
             raise ValueError("Source and Project Store roots must be separate.")
@@ -613,9 +620,14 @@ class ProjectStore:
         workspace = self.workspaces_root / workspace_id
         staging_created = False
         try:
-            staging.mkdir(mode=0o770)
-            os.chmod(staging, 0o770)
+            staging.mkdir(mode=0o2770)
             staging_created = True
+            staging_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                os.fchown(staging_fd, -1, self.workspace_gid)
+                os.fchmod(staging_fd, 0o2770)
+            finally:
+                os.close(staging_fd)
             source_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             destination_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             try:
@@ -623,7 +635,6 @@ class ProjectStore:
             finally:
                 os.close(source_fd)
                 os.close(destination_fd)
-            os.chmod(staging, 0o770)
             os.rename(staging, workspace)
             parent_fd = os.open(self.workspaces_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
@@ -827,8 +838,8 @@ class ProjectStore:
             not stat.S_ISDIR(info.st_mode)
             or (info.st_dev, info.st_ino) != (before.st_dev, before.st_ino)
             or info.st_uid != os.geteuid()
-            or info.st_gid != os.getegid()
-            or stat.S_IMODE(info.st_mode) != 0o770
+            or info.st_gid != self.workspace_gid
+            or stat.S_IMODE(info.st_mode) != 0o2770
         ):
             os.close(descriptor)
             raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
@@ -887,12 +898,13 @@ class ProjectStore:
             if metadata.st_dev != device:
                 raise ProjectStoreError("Snapshot workspace rejects mount crossings.")
             if stat.S_ISDIR(metadata.st_mode):
-                os.mkdir(name, 0o700, dir_fd=destination_fd)
+                os.mkdir(name, 0o2770, dir_fd=destination_fd)
                 src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
                 dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
                 try:
+                    os.fchown(dst_child, -1, self.workspace_gid)
                     self._copy_workspace(src_child, dst_child, device)
-                    os.fchmod(dst_child, 0o770)
+                    os.fchmod(dst_child, 0o2770)
                 finally:
                     os.close(src_child)
                     os.close(dst_child)
@@ -900,6 +912,7 @@ class ProjectStore:
                 content, opened = self._read_file(source_fd, name, device)
                 target = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=destination_fd)
                 try:
+                    os.fchown(target, -1, self.workspace_gid)
                     view = memoryview(content)
                     while view:
                         written = os.write(target, view)

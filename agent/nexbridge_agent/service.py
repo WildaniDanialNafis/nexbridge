@@ -53,6 +53,7 @@ def _common_config(env: dict[str, str]) -> dict:
     broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", _required(env, "NEXBRIDGE_BROKER_UID"))
     executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
     approval_gid = parse_uid("NEXBRIDGE_APPROVAL_GID", _required(env, "NEXBRIDGE_APPROVAL_GID"))
+    workspace_gid = parse_uid("NEXBRIDGE_WORKSPACE_GID", _required(env, "NEXBRIDGE_WORKSPACE_GID"))
     require_distinct_service_uids(
         agent_uid=agent_uid,
         broker_uid=broker_uid,
@@ -63,13 +64,14 @@ def _common_config(env: dict[str, str]) -> dict:
     instance_id = _required(env, "NEXBRIDGE_EXECUTOR_INSTANCE_ID")
     if not _INSTANCE_ID.fullmatch(instance_id):
         raise RuntimeError("NEXBRIDGE_EXECUTOR_INSTANCE_ID must be a random URL-safe identifier of 32–128 characters.")
-    if approval_gid <= 0:
-        raise RuntimeError("NEXBRIDGE_APPROVAL_GID must be a non-root group ID.")
+    if approval_gid <= 0 or workspace_gid <= 0 or approval_gid == workspace_gid:
+        raise RuntimeError("Approval and workspace GIDs must be distinct non-root group IDs.")
     return {
         "agent_uid": agent_uid,
         "broker_uid": broker_uid,
         "executor_uid": executor_uid,
         "approval_gid": approval_gid,
+        "workspace_gid": workspace_gid,
         "projects": set(projects),
         "project_root": project_root,
         "instance_id": instance_id,
@@ -103,10 +105,12 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     validate_named_group_id("nexbridge-approval", config["approval_gid"])
     validate_account_groups(
         config["executor_uid"],
-        required_groups={"nexbridge-project-read", "nexbridge-project-write"},
-        forbidden_groups={"nexbridge-approval"},
+        required_groups={"nexbridge-workspace"},
+        forbidden_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write"},
     )
     _require_group(config["approval_gid"])
+    validate_named_group_id("nexbridge-workspace", config["workspace_gid"])
+    _require_group(config["workspace_gid"])
 
     socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
     replay_db = _absolute_path(values, "NEXBRIDGE_EXECUTOR_REPLAY_DB")
@@ -210,7 +214,7 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     validate_named_group_id("nexbridge-approval", config.socket_gid)
     validate_account_groups(
         config.service_uid,
-        required_groups={"nexbridge-approval"},
+        required_groups={"nexbridge-approval", "nexbridge-workspace"},
         forbidden_groups={"nexbridge-project-read", "nexbridge-project-write"},
     )
     # The socket is group-readable/writable; fail startup if the configured
@@ -224,6 +228,7 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     store = ProjectStore(
         source_root=config.source_root,
         store_root=config.store_root,
+        workspace_gid=config.workspace_gid,
     )
     server = ProjectStoreUnixServer(
         socket_path=config.socket_path,

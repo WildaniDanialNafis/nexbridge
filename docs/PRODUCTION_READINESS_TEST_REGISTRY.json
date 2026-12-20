@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "registry_version": "1.0.0",
+  "registry_version": "1.0.1",
   "matrix_blob_sha": "748a1eca46c08f88377e92dfc0ee44ca35d8bbbae3fb44f01e2adc5259b3040e",
   "tests": [
     {
@@ -296,9 +296,26 @@
       "priority": "Critical",
       "requirement": "Hardlinked source files are rejected before snapshot",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-003-hardlink-rejection",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_003_hardlinked_source_inputs_are_rejected",
+          "assertion_id": "ISO-003-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_003_hardlinked_source_inputs_are_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -333,9 +350,26 @@
       "priority": "Critical",
       "requirement": "FIFO, socket, device and other special files are rejected",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-005-special-file-rejection",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_005_special_files_are_rejected",
+          "assertion_id": "ISO-005-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_005_special_files_are_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -343,9 +377,26 @@
       "priority": "Critical",
       "requirement": "Traversal, absolute paths and normalized path collisions are rejected",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-006-path-normalization",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_006_non_normalized_paths_are_rejected",
+          "assertion_id": "ISO-006-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_006_non_normalized_paths_are_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -363,9 +414,26 @@
       "priority": "High",
       "requirement": "File count, file size, total bytes, depth and path byte limits are enforced",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-008-snapshot-resource-limits",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_008_snapshot_resource_limits_are_enforced",
+          "assertion_id": "ISO-008-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_008_snapshot_resource_limits_are_enforced"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -373,9 +441,26 @@
       "priority": "Critical",
       "requirement": "Source mutation during snapshot is detected (TOCTOU)",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-009-snapshot-toctou",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_009_source_mutation_during_snapshot_is_rejected",
+          "assertion_id": "ISO-009-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_009_source_mutation_during_snapshot_is_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -480,9 +565,26 @@
       "priority": "Critical",
       "requirement": "Socket owner, group and mode reject unauthorized peers",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "os-003-peer-uid-rejection",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_os_003_wrong_peer_uid_is_rejected",
+          "assertion_id": "OS-003-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_os_003_wrong_peer_uid_is_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -560,9 +662,26 @@
       "priority": "Critical",
       "requirement": "Grant binds operation and exact argv",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "auth-001-exact-argv-grant",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_001_grant_binds_operation_and_exact_argv",
+          "assertion_id": "AUTH-001-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_001_grant_binds_operation_and_exact_argv"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -617,9 +736,26 @@
       "priority": "Critical",
       "requirement": "Any altered grant field invalidates signature",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "auth-005-grant-tampering",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_005_signed_grant_rejects_tampering",
+          "assertion_id": "AUTH-005-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_005_signed_grant_rejects_tampering"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -627,9 +763,26 @@
       "priority": "Critical",
       "requirement": "One-time grant cannot be replayed after success or failure",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "auth-006-one-time-grant",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_006_one_time_grant_cannot_be_replayed",
+          "assertion_id": "AUTH-006-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_006_one_time_grant_cannot_be_replayed"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -637,9 +790,26 @@
       "priority": "Critical",
       "requirement": "Expired, malformed, wrong-UID and wrong-socket grants are rejected",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "auth-007-expired-grant",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_007_expired_grant_is_rejected",
+          "assertion_id": "AUTH-007-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_007_expired_grant_is_rejected"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -744,9 +914,26 @@
       "priority": "Critical",
       "requirement": "Stop requires one-time workspace/process-bound approval",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "proc-004-stop-grant-binding",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_004_stop_requires_workspace_process_bound_grant",
+          "assertion_id": "PROC-004-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_004_stop_requires_workspace_process_bound_grant"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -774,9 +961,26 @@
       "priority": "High",
       "requirement": "Output size and sequence cursor limits are enforced",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Mapped to a dedicated pytest/JUnit adapter that executes the named existing behavioral assertion; candidate-SHA CI evidence determines execution result.",
+      "mappings": [
+        {
+          "mapping_id": "proc-007-output-ring-buffer",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_007_process_output_ring_buffer_is_bounded",
+          "assertion_id": "PROC-007-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_007_process_output_ring_buffer_is_bounded"
+        }
+      ],
       "required_for_test_go": true
     },
     {

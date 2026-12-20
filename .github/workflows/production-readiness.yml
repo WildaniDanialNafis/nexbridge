@@ -108,7 +108,7 @@ jobs:
         id: python-dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes python3-pytest python3-cryptography
+          sudo apt-get install --yes python3-pytest python3-cryptography nodejs npm
 
       - name: Discover Python Agent test selectors
         id: discovery

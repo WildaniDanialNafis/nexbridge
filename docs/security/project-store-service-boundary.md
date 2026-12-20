@@ -52,13 +52,21 @@ Initial operation set:
 |---|---|---|
 | snapshot.create | Broker | project_id |
 | workspace.create | Broker | project_id, snapshot_id, digest, source_generation, Executor UID |
-| workspace.release | Broker / Executor (scoped) | workspace_id |
+| workspace.release | Executor | workspace_id |
 | publication.publish | Executor | workspace_id, approved snapshot identity |
 | publication.status | Broker / Executor (scoped) | transaction_id |
 
-The final wire representation and UID authorization matrix must be tested
-before service activation. No operation accepts project_path, cwd,
-source_root, or an arbitrary destination path.
+The initial service slice now implements only `snapshot.create` over a bounded
+length-prefixed Unix socket. It authenticates each accepted connection with
+kernel SO_PEERCRED, checks the operation-to-UID matrix, enforces an explicit
+project allowlist, uses a service-owned socket parent and group-scoped socket,
+and returns request-correlated typed success or bounded error-code responses.
+Other parsed/authorized operations remain disabled and fail closed. The
+server is a library component in this slice; it is not installed, started, or
+wired into the production service entrypoint.
+
+No operation accepts project_path, cwd, source_root, or an arbitrary
+destination path.
 
 ## Snapshot and approval identity
 
@@ -124,6 +132,9 @@ randomness alone is not an authorization boundary.
 
 - Unit tests for every schema, unknown-field rejection, peer-UID matrix,
   request/response correlation, size limits, replay, and malformed messages.
+- The first socket-server slice must additionally prove socket-parent/socket
+  ownership, collision-safe cleanup, allowlist enforcement, bounded errors,
+  and that authorized-but-unimplemented operations remain disabled.
 - Snapshot adversarial tests for symlink/hardlink/special files, bind mounts
   (including same-device mounts), path races, concurrent writes, and ABA
   source mutation.

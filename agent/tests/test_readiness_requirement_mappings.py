@@ -382,3 +382,12 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "BrokerWorkspaceRuntimeTests",
             "test_approval_rejection_releases_only_the_unstarted_workspace",
         )
+
+
+    def test_rec_002_executor_restart_marks_active_process_recovery_required(self) -> None:
+        """TEST-ID: REC-002"""
+        self._run_case(
+            "test_executor_processes",
+            "ExecutorProcessTableTest",
+            "test_interrupted_process_restart_is_marked_failed_with_output",
+        )

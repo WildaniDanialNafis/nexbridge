@@ -164,7 +164,7 @@ fail-closed and production status remains **NO-GO**.
 
 The repository now provides `python -m nexbridge_agent.service project-store`.
 Its configuration requires a dedicated non-root Project Store UID distinct from
-Broker and Executor, the configured `nexbridge-approval` socket GID, an
+Agent, Broker, and Executor, the configured `nexbridge-approval` socket GID, an
 explicit project allowlist, separate existing source and storage roots, and an
 absolute socket path outside those roots. Startup verifies the process UID,
 the named socket group, and that the Project Store account belongs to that

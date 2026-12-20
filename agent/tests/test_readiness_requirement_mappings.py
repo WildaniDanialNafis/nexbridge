@@ -133,7 +133,7 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_production_entrypoint_starts_isolated_services(self) -> None:
         """TEST-ID: RUN-001"""
-        self._run_case("test_production_entrypoint_guard", "ProductionEntrypointGuardTests", "test_execution_guard_runs_before_manager_or_relay_startup")
+        self._run_case("test_production_entrypoint_guard", "ProductionEntryPointGuardTest", "test_execution_guard_runs_before_manager_or_relay_startup")
 
 
     def test_broker_start_creates_project_store_workspace(self) -> None:
@@ -148,7 +148,7 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_active_executor_uses_workspace_rpc_dispatch(self) -> None:
         """TEST-ID: RUN-005"""
-        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_executor_entrypoint_uses_workspace_runtime_not_legacy_path_sandbox")
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTest", "test_executor_entrypoint_uses_workspace_runtime_not_legacy_path_sandbox")
 
 
     def test_workspace_lifecycle_is_bound_to_workspace_identity(self) -> None:
@@ -158,12 +158,12 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_broker_executor_rpc_has_no_path_fields(self) -> None:
         """TEST-ID: RUN-007"""
-        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_executor_entrypoint_does_not_receive_source_project_paths_or_allowlists")
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTest", "test_executor_entrypoint_does_not_receive_source_project_paths_or_allowlists")
 
 
     def test_legacy_path_execution_fallback_is_absent(self) -> None:
         """TEST-ID: RUN-008"""
-        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_broker_socket_handler_has_no_legacy_path_execution_fallback")
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTest", "test_broker_socket_handler_has_no_legacy_path_execution_fallback")
 
 
     def test_workspace_files_are_distinct_and_writable(self) -> None:
@@ -183,7 +183,7 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_agent_forwarding_does_not_expose_grant(self) -> None:
         """TEST-ID: AUTH-008"""
-        self._run_case("test_broker_service", "BrokerServiceTest", "test_agent_request_is_approved_and_forwarded_without_exposing_grant")
+        self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_agent_request_is_approved_and_forwarded_without_exposing_grant")
 
 
     def test_process_start_returns_workspace_bound_identity(self) -> None:
@@ -193,15 +193,15 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_process_read_is_project_bound(self) -> None:
         """TEST-ID: PROC-002"""
-        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_process_is_bound_to_its_project")
+        self._run_case("test_executor_processes", "ExecutorProcessTableTest", "test_process_is_bound_to_its_project")
 
 
     def test_stop_terminates_process_group(self) -> None:
         """TEST-ID: PROC-005"""
-        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_stop_terminates_process_group")
+        self._run_case("test_executor_processes", "ExecutorProcessTableTest", "test_stop_terminates_process_group")
 
 
     def test_process_history_survives_table_restart(self) -> None:
         """TEST-ID: PROC-006"""
-        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_completed_process_history_and_output_survive_table_restart")
+        self._run_case("test_executor_processes", "ExecutorProcessTableTest", "test_completed_process_history_and_output_survive_table_restart")
 

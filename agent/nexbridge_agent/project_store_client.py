@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import re
+import secrets
+import socket
+from dataclasses import dataclass
+from pathlib import Path
+
+from .unix_ipc import peer_credentials, receive_json, send_json
+
+_PROJECT_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_OPAQUE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotScript:
+    project_id: str
+    snapshot_id: str
+    digest: str
+    source_generation: str
+    script_name: str
+    script_body: str
+    package_json_sha256: str
+
+
+class ProjectStoreClient:
+    """Broker-only, peer-authenticated client for the narrow snapshot approval flow."""
+
+    def __init__(self, *, socket_path: Path, expected_uid: int) -> None:
+        path = Path(socket_path)
+        if (
+            not path.is_absolute()
+            or path.is_symlink()
+            or path.parent.is_symlink()
+            or not path.parent.is_dir()
+            or path.parent.resolve(strict=True) != path.parent
+        ):
+            raise ValueError("Project Store socket path must be absolute and have a real parent directory.")
+        if type(expected_uid) is not int or expected_uid <= 0:
+            raise ValueError("Project Store UID must be a non-root integer.")
+        self.socket_path = path
+        self.expected_uid = expected_uid
+
+    def _request(self, operation: str, payload: dict[str, object]) -> dict[str, object]:
+        request_id = secrets.token_hex(16)
+        envelope = {
+            "version": 1,
+            "request_id": request_id,
+            "operation": operation,
+            "payload": payload,
+        }
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5.0)
+            connection.connect(str(self.socket_path))
+            peer = peer_credentials(connection)
+            if peer.uid != self.expected_uid:
+                raise PermissionError("Connected socket is not the configured Project Store identity.")
+            send_json(connection, envelope)
+            response = receive_json(connection)
+        if (
+            not isinstance(response, dict)
+            or set(response) != {"version", "request_id", "ok", "result"}
+            or type(response["version"]) is not int
+            or response["version"] != 1
+            or response["request_id"] != request_id
+            or response["ok"] is not True
+            or not isinstance(response["result"], dict)
+        ):
+            code = response.get("error_code") if isinstance(response, dict) else None
+            raise PermissionError(f"Project Store rejected the request ({code or 'invalid response'}).")
+        return response["result"]
+
+    def inspect_script(self, *, project_id: str, script_name: str) -> SnapshotScript:
+        if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
+            raise ValueError("Project Store project ID is invalid.")
+        if not isinstance(script_name, str) or not _SCRIPT_NAME.fullmatch(script_name):
+            raise ValueError("Project Store script name is invalid.")
+
+        snapshot = self._request("snapshot.create", {"project_id": project_id})
+        if (
+            set(snapshot) != {
+                "project_id", "snapshot_id", "digest", "source_generation", "file_count", "total_bytes",
+            }
+            or snapshot.get("project_id") != project_id
+            or not isinstance(snapshot.get("snapshot_id"), str)
+            or not _OPAQUE_ID.fullmatch(snapshot["snapshot_id"])
+            or not isinstance(snapshot.get("digest"), str)
+            or not _SHA256.fullmatch(snapshot["digest"])
+            or not isinstance(snapshot.get("source_generation"), str)
+            or not _OPAQUE_ID.fullmatch(snapshot["source_generation"])
+            or type(snapshot.get("file_count")) is not int
+            or snapshot["file_count"] < 1
+            or type(snapshot.get("total_bytes")) is not int
+            or snapshot["total_bytes"] < 0
+        ):
+            raise PermissionError("Project Store returned invalid snapshot identity metadata.")
+
+        inspected = self._request(
+            "snapshot.inspect_script",
+            {
+                "project_id": project_id,
+                "snapshot_id": snapshot["snapshot_id"],
+                "digest": snapshot["digest"],
+                "source_generation": snapshot["source_generation"],
+                "script_name": script_name,
+            },
+        )
+        if (
+            set(inspected) != {
+                "project_id", "snapshot_id", "digest", "source_generation",
+                "script_name", "script_body", "package_json_sha256",
+            }
+            or inspected.get("project_id") != project_id
+            or inspected.get("snapshot_id") != snapshot["snapshot_id"]
+            or inspected.get("digest") != snapshot["digest"]
+            or inspected.get("source_generation") != snapshot["source_generation"]
+            or inspected.get("script_name") != script_name
+            or not isinstance(inspected.get("script_body"), str)
+            or len(inspected["script_body"]) > 8_000
+            or not isinstance(inspected.get("package_json_sha256"), str)
+            or not _SHA256.fullmatch(inspected["package_json_sha256"])
+        ):
+            raise PermissionError("Project Store returned script data outside the requested snapshot binding.")
+        return SnapshotScript(
+            project_id=project_id,
+            snapshot_id=snapshot["snapshot_id"],
+            digest=snapshot["digest"],
+            source_generation=snapshot["source_generation"],
+            script_name=script_name,
+            script_body=inspected["script_body"],
+            package_json_sha256=inspected["package_json_sha256"],
+        )

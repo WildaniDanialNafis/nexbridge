@@ -216,6 +216,47 @@ class ApprovalProtocolTest(unittest.TestCase):
         self.assertNotEqual(self.request.fingerprint(), changed.fingerprint())
         self.assertNotEqual(command_digest(["echo", "x"], self.project), command_digest(["echo", "x"], self.root))
 
+    def test_signed_package_script_grant_binds_snapshot_identity(self):
+        request = ApprovalRequest.create(
+            request_id="signed-snapshot-1",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "build"],
+            working_directory=self.project,
+            package_manifest_sha256="a" * 64,
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="b" * 64,
+            source_generation="c" * 64,
+        )
+        grant = self.signer.issue(request)
+        changed_snapshot = ApprovalRequest.create(
+            request_id="signed-snapshot-1",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "build"],
+            working_directory=self.project,
+            package_manifest_sha256="a" * 64,
+            snapshot_id="snapshot_identifier_456",
+            snapshot_digest="b" * 64,
+            source_generation="c" * 64,
+        )
+        self.assertFalse(self.verifier.consume(grant, changed_snapshot))
+        self.assertTrue(self.verifier.consume(grant, request))
+
+    def test_package_script_request_rejects_incomplete_snapshot_identity(self):
+        with self.assertRaisesRegex(ValueError, "complete tuple"):
+            ApprovalRequest.create(
+                request_id="signed-snapshot-incomplete",
+                project_path=self.project,
+                granted_root=self.root,
+                operation="package_script",
+                argv=["/usr/bin/npm", "run", "build"],
+                working_directory=self.project,
+                snapshot_id="snapshot_identifier_123",
+            )
+
     def test_consumed_grant_remains_rejected_after_authority_restart(self):
         replay_db = self.root / "grant-replay.sqlite3"
         verifier = HMACGrantAuthority(

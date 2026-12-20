@@ -342,6 +342,34 @@ const unmappedTestcases = reportCases
   }));
 const mappedTestcaseCount = mappedEvidenceKeys.size;
 
+let ciJobResults = {};
+if (process.env.READINESS_JOB_RESULTS) {
+  ciJobResults = JSON.parse(process.env.READINESS_JOB_RESULTS);
+  if (!ciJobResults || typeof ciJobResults !== "object" || Array.isArray(ciJobResults)) {
+    throw new Error("READINESS_JOB_RESULTS must be a JSON object keyed by CI job.");
+  }
+  for (const [job, result] of Object.entries(ciJobResults)) {
+    if (!/^[a-z0-9-]+$/.test(job) || !result || typeof result !== "object" ||
+        !["success", "failure", "cancelled", "skipped"].includes(result.result)) {
+      throw new Error("CI job result contains an invalid job identity or conclusion: " + job);
+    }
+    if (result.outputs !== undefined &&
+        (!result.outputs || typeof result.outputs !== "object" || Array.isArray(result.outputs))) {
+      throw new Error("CI job outputs must be an object: " + job);
+    }
+  }
+}
+const ciJobSummary = Object.fromEntries(Object.entries(ciJobResults).map(([job, result]) => [
+  job,
+  { conclusion: result.result, outputs: result.outputs ?? {} },
+]));
+const ciJobCounts = Object.fromEntries(
+  ["success", "failure", "cancelled", "skipped"].map(conclusion => [
+    conclusion,
+    Object.values(ciJobResults).filter(result => result.result === conclusion).length,
+  ]),
+);
+
 const mandatory = entries.filter(item => item.priority === "Critical" || item.priority === "High");
 const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN"].map(status => [status, entries.filter(item => item.status === status).length]));
 const decision = mandatory.every(item => item.status === "PASS") ? "GO" : "NO-GO";
@@ -356,6 +384,7 @@ const ledger = {
   counts,
   entries,
   report_files: reportFiles,
+  ci_job_summary: { total: Object.keys(ciJobSummary).length, counts: ciJobCounts, jobs: ciJobSummary },
   execution_summary: {
     junit_testcase_count: reportCases.length,
     mapped_testcase_count: mappedTestcaseCount,

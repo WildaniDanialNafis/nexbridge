@@ -1785,9 +1785,26 @@
       "priority": "Critical",
       "requirement": "Broker restart restores process-to-workspace mappings",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes restart/cleanup recovery contract; missing cleanup or persistence remains visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "rec-001-broker-process-workspace-recovery",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_rec_001_broker_restart_restores_process_workspace_mapping",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_rec_001_broker_restart_restores_process_workspace_mapping",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-001.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1805,9 +1822,26 @@
       "priority": "Critical",
       "requirement": "Crash before process start leaves no leaked workspace",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes restart/cleanup recovery contract; missing cleanup or persistence remains visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "rec-003-executor-start-crash-cleanup",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_rec_003_executor_start_crash_releases_workspace",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_rec_003_executor_start_crash_releases_workspace",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-003.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1815,9 +1849,26 @@
       "priority": "Critical",
       "requirement": "Crash after workspace creation but before approval is recoverable/cleanable",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes restart/cleanup recovery contract; missing cleanup or persistence remains visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "rec-004-approval-timeout-cleanup",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_rec_004_approval_timeout_releases_created_workspace",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_rec_004_approval_timeout_releases_created_workspace",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-004.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1825,9 +1876,26 @@
       "priority": "Critical",
       "requirement": "Crash after approval but before Executor start cannot reuse stale grant",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes restart/cleanup recovery contract; missing cleanup or persistence remains visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "rec-005-stale-grant-replay-after-restart",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_rec_005_consumed_grant_is_not_reusable_after_restart",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_rec_005_consumed_grant_is_not_reusable_after_restart",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-005.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1865,9 +1933,26 @@
       "priority": "High",
       "requirement": "Approval rejection/timeout cleans up only safe unstarted workspace",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes restart/cleanup recovery contract; missing cleanup or persistence remains visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "rec-009-approval-rejection-cleanup",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_rec_009_approval_rejection_releases_unstarted_workspace",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_rec_009_approval_rejection_releases_unstarted_workspace",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "rec-009.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 function fail(message) { throw new Error(message); }
@@ -118,6 +119,22 @@ export async function evaluateTestRun(bundlePath) {
         !Array.isArray(manifest.collected_tests)) {
       fail("Test collection manifest identity or structure is invalid for job " + item.job + ".");
     }
+    const collectedKeys = new Set();
+    for (const collectedTest of manifest.collected_tests) {
+      const key = collectedTest.test_id + "::" + collectedTest.mapping_id;
+      if (collectedKeys.has(key)) fail("Collection manifest contains a duplicate test/mapping identity.");
+      collectedKeys.add(key);
+      if (!required.includes(collectedTest.test_id)) fail("Collection manifest contains a Test ID outside the canonical scope.");
+      const entry = registry.tests.find(test => test.test_id === collectedTest.test_id);
+      const canonical = entry?.mappings?.find(mapping => mapping.mapping_id === collectedTest.mapping_id);
+      if (!canonical || canonical.kind !== "automated" ||
+          canonical.ci_job !== item.job ||
+          canonical.test_path !== collectedTest.test_path ||
+          canonical.test_selector !== collectedTest.selector ||
+          canonical.command !== collectedTest.command) {
+        fail("Collection manifest contains an unknown or non-canonical test selector.");
+      }
+    }
     collectionManifests.set(item.job, { manifest, file });
   }
   const testResults = [];
@@ -180,6 +197,9 @@ export async function evaluateTestRun(bundlePath) {
         continue;
       }
       const cases = parseJUnit(report.absolutePath);
+      for (const item of cases) {
+        for (const id of item.taggedIds) if (!registryIds.includes(id)) fail("JUnit report contains a Test ID absent from the canonical registry: " + id);
+      }
       const matching = cases.filter(item =>
         item.taggedIds.includes(result.test_id) &&
         item.identity.includes(mapping.report_identity)
@@ -227,7 +247,7 @@ export async function evaluateTestRun(bundlePath) {
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const result = await evaluateTestRun(process.argv[2] ?? "");
     console.log(JSON.stringify(result, null, 2));

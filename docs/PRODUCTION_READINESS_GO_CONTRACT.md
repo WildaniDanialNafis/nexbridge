@@ -196,3 +196,9 @@ node scripts/evaluate-test-run.mjs path/to/test-run-decision.json
 
 The command prints a machine-readable decision and exits non-zero unless TEST-RUN GO is proven. Its negative controls are in `scripts/evaluate-test-run.test.mjs` and run in the architecture-validation CI job. This evaluator is a scope-level decision primitive; it does not replace the full production ledger or target-host acceptance gate.
 
+
+
+## 14. Canonical mapping cardinality and report identity
+
+A Test ID may be proven by multiple independent mappings. The decision bundle must contain exactly one Test ID result and exactly one execution record for every mapping declared by that registry entry; missing, extra, or duplicate mapping executions are INVALID. Every automated mapping binds its stable selector, source path, assertion ID, layer, CI job, environment, JUnit report path, and report testcase identity. The evaluator verifies the report digest and requires exactly one testcase carrying the Test ID and declared report identity. A missing testcase is NOT RUN; duplicate matching testcases are invalid. The Test ID status is the strict aggregation of all mapped executions: INVALID, FAIL, BLOCKED, or NOT RUN cannot be masked by another passing mapping.
+

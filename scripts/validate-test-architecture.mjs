@@ -8,6 +8,8 @@ const requiredFiles = [
   "scripts/validate-test-registry-schema.mjs",
   "scripts/evaluate-test-run.mjs",
   "scripts/evaluate-test-run.test.mjs",
+  "scripts/build-test-collection-manifest.mjs",
+  "scripts/build-test-collection-manifest.test.mjs",
   "scripts/parse-junit-reports.py",
   "scripts/validate-production-readiness-architecture.mjs",
 ];
@@ -31,6 +33,9 @@ for (const term of [
   "  decision-engine-contract:",
   "scripts/validate-test-registry-schema.mjs",
   "scripts/evaluate-test-run.test.mjs",
+  "scripts/build-test-collection-manifest.test.mjs",
+  "build-test-collection-manifest.mjs",
+  "collection_manifest:",
   "permissions:",
   "contents: read",
   "pull_request:",

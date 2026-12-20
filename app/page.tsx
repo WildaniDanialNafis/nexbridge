@@ -84,6 +84,18 @@ function scriptCommand(project: Project, script: string) {
   return `${project.package_manager} run ${script}`;
 }
 
+function formatElapsed(startedAt: string, now: number) {
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started)) return "Duration unavailable";
+  const totalSeconds = Math.max(0, Math.floor((now - started) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+}
+
 function statusText(status: ManagedProcess["status"]) {
   if (status === "running") return "RUNNING";
   if (status === "stopping") return "STOPPING";
@@ -319,6 +331,13 @@ export default function Home() {
   const sortedProcesses = useMemo(() => [...processes].sort((a, b) => b.started_at.localeCompare(a.started_at)), [processes]);
   const latestTerminalProcess = sortedProcesses.find((item) => (item.kind === "terminal" || item.kind === "shell") && item.project === selectedProject) ?? null;
   const runningCount = processes.filter((item) => item.status === "running" || item.status === "stopping").length;
+  const [clockNow, setClockNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (runningCount === 0) return;
+    const interval = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [runningCount]);
 
   const runScript = (project: Project, script: ProjectScript) => {
     const command = scriptCommand(project, script.name);
@@ -473,7 +492,7 @@ Pastikan repository dan branch sudah benar.`)) return;
             <div className="section-heading"><div><div className="eyebrow">PROCESS SUPERVISOR</div><h2>Running processes</h2><p>Monitor output and control commands started by NexBridge.</p></div><button className="outline-button" onClick={() => send({ type: "list_processes", request_id: createRequestId() })}>↻ Refresh</button></div>
             {sortedProcesses.length === 0 ? <div className="empty-panel"><div className="empty-icon">▣</div><strong>No managed processes</strong><p>Open Projects and press Run on a package script to start a process.</p></div> : <div className="process-list">{sortedProcesses.map((item) => <article className="process-card" key={item.process_id}>
               <div className="process-head"><div><div className="process-title">{item.project} <span className={`process-status ${item.status}`}>{statusText(item.status)}</span></div><p>{item.command} <span>· PID {item.pid}</span></p></div><div className="process-actions">{item.status === "running" && <><button className="outline-button small" onClick={() => restartProcess(item)}>Restart</button><button className="stop-button" onClick={() => stopProcess(item)}>Stop</button></>}{item.status !== "running" && item.status !== "stopping" && <button className="outline-button small" onClick={() => { if (item.kind === "shell" || item.kind === "terminal") { restartProcess(item); return; } const project = projects.find((p) => p.name === item.project); const script = project?.scripts.find((s) => s.name === item.script); if (project && script) runScript(project, script); else send({ type: "run_script", request_id: createRequestId(), project: item.project, script: item.script }); }}>Run again</button>}</div></div>
-              <div className="process-meta"><span>Working directory: {item.cwd}</span><span>Started: {new Date(item.started_at).toLocaleTimeString()}</span>{item.exit_code !== null && <span>Exit code: {item.exit_code}</span>}</div>
+              <div className="process-meta"><span>Working directory: {item.cwd}</span><span>Started: {new Date(item.started_at).toLocaleTimeString()}</span>{(item.status === "running" || item.status === "stopping") && <span>Running for: {formatElapsed(item.started_at, clockNow)}</span>}{item.exit_code !== null && <span>Exit code: {item.exit_code}</span>}</div>
               <details className="terminal-output" open={item.status === "running"}><summary>Live output <span>{(logs[item.process_id] ?? []).length} lines captured in this session</span></summary><pre>{(logs[item.process_id] ?? []).join("\n") || "Waiting for process output…"}</pre></details>
             </article>)}</div>}
           </section>}

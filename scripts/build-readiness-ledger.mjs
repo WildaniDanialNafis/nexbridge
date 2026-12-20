@@ -11,7 +11,6 @@ const reportsRoot = option("--reports", "test-results");
 const outputPath = option("--output", "test-results/production-readiness-ledger.json");
 const hostEvidencePath = option("--host-evidence", process.env.READINESS_HOST_EVIDENCE ?? "");
 const candidateSha = process.env.GITHUB_SHA ?? option("--sha", "");
-const jobResults = JSON.parse(process.env.READINESS_JOB_RESULTS ?? "{}");
 if (!/^[a-f0-9]{40,64}$/i.test(candidateSha)) {
   throw new Error("A full candidate commit SHA is required via GITHUB_SHA or --sha.");
 }
@@ -43,18 +42,16 @@ for (const file of reportFiles) {
     const body = match[2] ?? "";
     const name = attrs.match(/\bname="([^"]*)"/)?.[1] ?? "";
     const classname = attrs.match(/\bclassname="([^"]*)"/)?.[1] ?? "";
+    const identity = `${classname} ${name}`;
+    const taggedIds = identity.match(/\b[A-Z]+-\d{3}\b/g) ?? [];
     reportCases.push({
-      file,
-      name,
-      classname,
-      identity: `${classname} ${name}`,
+      file, name, classname, identity, taggedIds,
       failed: /<(failure|error)\b/.test(body),
       skipped: /<skipped\b/.test(body),
     });
   }
 }
-
-const reportedIds = new Set(reportCases.flatMap(test => test.identity.match(/[A-Z]+-\\d{3}/g) ?? []));
+const reportedIds = new Set(reportCases.flatMap(item => item.taggedIds));
 const unknownReportIds = [...reportedIds].filter(testId => !matrixIds.has(testId));
 if (unknownReportIds.length) {
   throw new Error(`JUnit reports contain Test IDs absent from the canonical matrix: ${unknownReportIds.join(", ")}`);
@@ -68,69 +65,44 @@ if (hostEvidencePath) {
   }
   if (!Array.isArray(evidence.cases)) throw new Error("Host evidence must contain a cases array.");
   for (const item of evidence.cases) {
-    if (!/^HOST-\d{3}$/.test(item.test_id) || !matrixIds.has(item.test_id) || !["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(item.status)) {
+    if (!/^HOST-\d{3}$/.test(item.test_id) || !matrixIds.has(item.test_id) ||
+        !["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(item.status)) {
       throw new Error("Host evidence contains an invalid Test ID or status.");
     }
     if (hostRecords[item.test_id]) throw new Error(`Duplicate host evidence: ${item.test_id}`);
     if (item.status === "PASS" && (!item.evidence || !item.timestamp || !item.environment)) {
       throw new Error(`Host PASS requires evidence, timestamp and environment: ${item.test_id}`);
     }
+    if (item.status === "PASS" && Number.isNaN(Date.parse(item.timestamp))) {
+      throw new Error(`Host PASS timestamp is invalid: ${item.test_id}`);
+    }
     hostRecords[item.test_id] = item;
   }
-}
-
-const jobEvidenceMap = {
-  "BASE-008": ["application-qa", "qa_result"],
-  "BASE-009": ["python-agent", "compile_result"],
-  "BASE-010": ["application-qa", "lint_result"],
-  "QUAL-001": ["application-qa", "qa_result"],
-  "QUAL-002": ["python-agent", "pytest_result"],
-  "QUAL-003": ["python-agent", "compile_result"],
-  "QUAL-004": ["application-qa", "lint_result"],
-  "QUAL-005": ["application-qa", "qa_result"],
-  "QUAL-006": ["application-qa", "audit_result"],
-  "QUAL-008": ["application-qa", "qa_result"],
-  "QUAL-009": ["application-qa", "qa_result"],
-};
-function jobStatus(jobName, outputName) {
-  const outcome = jobResults[jobName]?.outputs?.[outputName];
-  if (outcome === "success") return "PASS";
-  if (outcome === "failure") return "FAIL";
-  return "NOT RUN";
 }
 
 const entries = rows.map((row) => {
   const [, testId, priority, requirement, coverage] = row;
   const host = hostRecords[testId];
-  const matching = reportCases.filter(test => new RegExp(`(?:^|[^A-Z0-9])${testId}(?:$|[^A-Z0-9])`).test(test.identity));
+  const matching = reportCases.filter(item => item.taggedIds.includes(testId));
   let status = "NOT RUN";
   let evidence = [];
-  let reason = "No JUnit testcase explicitly tagged with this Test ID was found.";
+  let reason = "No JUnit testcase explicitly tagged with this Test ID was found; job-level success is not test evidence.";
   if (testId.startsWith("HOST-")) {
     status = host?.status ?? "BLOCKED";
     evidence = host?.evidence ? [host.evidence] : [];
     reason = host?.reason ?? "Target Ubuntu host evidence has not been supplied for this candidate SHA.";
   } else if (matching.length) {
-    evidence = [...new Set(matching.map(test => test.file))];
-    if (matching.some(test => test.failed)) {
+    evidence = [...new Set(matching.map(item => item.file))];
+    if (matching.some(item => item.failed)) {
       status = "FAIL";
-      reason = "At least one tagged JUnit testcase contains a failure or error.";
-    } else if (matching.some(test => test.skipped)) {
+      reason = "At least one explicitly tagged JUnit testcase contains a failure or error.";
+    } else if (matching.some(item => item.skipped)) {
       status = "NOT RUN";
-      reason = "At least one tagged JUnit testcase was skipped.";
+      reason = "At least one explicitly tagged JUnit testcase was skipped.";
     } else {
       status = "PASS";
-      reason = "All matching tagged JUnit testcases passed.";
+      reason = "All explicitly tagged JUnit testcases passed.";
     }
-  } else if (jobEvidenceMap[testId]) {
-    const [jobName, outputName] = jobEvidenceMap[testId];
-    status = jobStatus(jobName, outputName);
-    evidence = status === "NOT RUN" ? [] : [`GitHub Actions job ${jobName} step ${outputName}`];
-    reason = `Status derived from the named CI step outcome: ${status}.`;
-  } else if (testId === "QUAL-010" && reportFiles.length > 0) {
-    status = "PASS";
-    evidence = ["production-readiness-ledger.json", ...reportFiles];
-    reason = "Machine-readable test reports were aggregated and bound to the validated full candidate commit SHA.";
   }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });
@@ -139,11 +111,11 @@ const mandatory = entries.filter(item => item.priority === "Critical" || item.pr
 const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN"].map(status => [status, entries.filter(item => item.status === status).length]));
 const decision = mandatory.every(item => item.status === "PASS") ? "GO" : "NO-GO";
 const ledger = {
-  schema_version: 1,
+  schema_version: 2,
   candidate_sha: candidateSha,
   generated_at: new Date().toISOString(),
   decision,
-  rule: "GO requires every Critical and High Test ID to be PASS on this exact candidate SHA. Missing, skipped, stale-SHA or absent evidence never counts as PASS.",
+  rule: "GO requires every Critical and High Test ID to have explicit passing testcase evidence or validated exact-SHA host evidence. CI job success, report-file existence, skipped tests and missing evidence never count as PASS.",
   inventory_count: entries.length,
   mandatory_count: mandatory.length,
   counts,

@@ -9,6 +9,7 @@ from typing import Any
 
 from .approval_broker import ApprovalPrompt, OwnerApprovalBroker
 from .approval_protocol import ApprovalRequest, HMACGrantAuthority, ONE_SHOT_OPERATIONS, canonical_project_path
+from .project_store_client import ProjectStoreClient, SnapshotScript
 from .executor_service import execute_approved_request, execute_process_rpc
 from .unix_ipc import peer_credentials, receive_json, send_json
 
@@ -40,6 +41,7 @@ class OwnerBrokerServer:
         granted_projects: set[str],
         prompt: ApprovalPrompt,
         authority: HMACGrantAuthority,
+        project_store_client: ProjectStoreClient | None = None,
     ) -> None:
         if type(agent_uid) is not int or agent_uid < 0:
             raise ValueError("Agent UID tidak valid.")
@@ -61,6 +63,7 @@ class OwnerBrokerServer:
         self.executor_uid = executor_uid
         self.granted_root = Path(granted_root)
         self.authority = authority
+        self.project_store_client = project_store_client
         self.broker = OwnerApprovalBroker(
             granted_root=self.granted_root,
             granted_projects=granted_projects,
@@ -100,15 +103,33 @@ class OwnerBrokerServer:
                 raise RuntimeError("Kapasitas replay guard broker penuh; broker harus direstart.")
             self._seen_request_ids.add(request_id)
 
+    def _snapshot_script(self, project_name: str, argv: list[str]) -> SnapshotScript:
+        if (
+            len(argv) != 3
+            or not isinstance(argv[2], str)
+            or self.project_store_client is None
+        ):
+            raise PermissionError("Package script approval requires the authenticated Project Store.")
+        return self.project_store_client.inspect_script(
+            project_id=project_name,
+            script_name=argv[2],
+        )
+
     async def _approve_and_execute(self, payload: dict[str, Any]) -> dict[str, Any]:
+        project = self._validate_project(payload["project"])
+        snapshot_script = (
+            self._snapshot_script(payload["project"], payload["argv"])
+            if payload["operation"] == "package_script"
+            else None
+        )
         grant = await self.broker.approve(
             request_id=payload["request_id"],
             project_name=payload["project"],
             operation=payload["operation"],
             argv=payload["argv"],
             operator_email=payload["operator_email"],
+            snapshot_script=snapshot_script,
         )
-        project = self._validate_project(payload["project"])
         request = ApprovalRequest.create(
             request_id=payload["request_id"],
             project_path=project,
@@ -116,6 +137,9 @@ class OwnerBrokerServer:
             operation=payload["operation"],
             argv=payload["argv"],
             working_directory=project,
+            package_manifest_sha256=(
+                snapshot_script.package_json_sha256 if snapshot_script is not None else None
+            ),
         )
         return await execute_approved_request(
             socket_path=Path(self.executor_socket_name),
@@ -139,21 +163,15 @@ class OwnerBrokerServer:
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
             project = self._validate_project(payload["project"])
-            ApprovalRequest.create(
-                request_id=payload["request_id"],
-                project_path=project,
-                granted_root=self.granted_root,
-                operation="package_script",
-                argv=payload["argv"],
-                working_directory=project,
-            )
             self._claim_request_id(payload["request_id"])
+            snapshot_script = self._snapshot_script(payload["project"], payload["argv"])
             grant = await self.broker.approve(
                 request_id=payload["request_id"],
                 project_name=payload["project"],
                 operation="package_script",
                 argv=payload["argv"],
                 operator_email=payload["operator_email"],
+                snapshot_script=snapshot_script,
             )
             request = ApprovalRequest.create(
                 request_id=payload["request_id"],
@@ -162,6 +180,7 @@ class OwnerBrokerServer:
                 operation="package_script",
                 argv=payload["argv"],
                 working_directory=project,
+                package_manifest_sha256=snapshot_script.package_json_sha256,
             )
             rpc = {
                 "action": "start",
@@ -290,14 +309,15 @@ class OwnerBrokerServer:
         if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
             raise ValueError("Metadata operator tidak valid.")
         project_path = self._validate_project(payload["project"])
-        ApprovalRequest.create(
-            request_id=request_id,
-            project_path=project_path,
-            granted_root=self.granted_root,
-            operation=payload["operation"],
-            argv=payload["argv"],
-            working_directory=project_path,
-        )
+        if payload["operation"] != "package_script":
+            ApprovalRequest.create(
+                request_id=request_id,
+                project_path=project_path,
+                granted_root=self.granted_root,
+                operation=payload["operation"],
+                argv=payload["argv"],
+                working_directory=project_path,
+            )
         self._claim_request_id(request_id)
         result = asyncio.run(self._approve_and_execute(payload))
         send_json(connection, result)

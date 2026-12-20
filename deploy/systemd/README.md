@@ -27,7 +27,7 @@ It creates only the Agent and Executor non-login users, the three groups describ
 | nexbridge-agent | Relay-facing Agent | No | Metadata mirror only; no access to real project ACL groups |
 | nexbridge-executor | Executor service and user manager | No account-level membership | Read-only approved snapshot metadata plus read/write access only to its unique execution workspace and cache; no source-project access |
 
-The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval: its systemd user manager launches project commands, and those commands must not inherit approval-key group access. The Executor account must be in nexbridge-project-read and nexbridge-project-write so its user manager can access explicitly granted real projects. The owner account retains normal owner access. The systemd service unit itself uses Group=nexbridge-approval.
+The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval or either legacy project ACL group. The old direct-source access model is retired. The replacement Project Store must create a unique workspace from an immutable snapshot; Executor will receive access only to that workspace and its dedicated cache. The owner account retains normal owner access. The systemd service unit itself uses Group=nexbridge-approval.
 
 The Agent must never be a member of nexbridge-approval, nexbridge-project-read, or nexbridge-project-write. The owner login must be in nexbridge-approval so the interactive Broker can read the key and connect to the Executor socket. Group membership changes require a fresh login session.
 
@@ -51,7 +51,7 @@ The Agent must not receive a filesystem view of the real project tree. Keep the 
 
 The real project grant remains separate:
 - Agent: sees only the metadata mirror; no source, .env, Git metadata, dependency contents, or real project files.
-- Executor: read/write/execute as needed within each explicitly granted real project.
+- Executor: no source-project access; only a unique writable workspace created from an approved immutable snapshot.
 - Owner: existing owner access.
 
 Use a dedicated bind-mounted grant directory under /srv/nexbridge/projects and apply ACLs only to the one project the owner explicitly grants. Never recursively change ownership or permissions of the user's entire Downloads directory. This repository does not yet include a grant/revoke command or automated ACL provisioning. Review each ACL and mount manually before testing.
@@ -92,7 +92,7 @@ The metadata mirror may become stale after package.json or lockfile changes. Tha
 ## Runtime model
 
 - Executor is a system service running under nexbridge-executor with a dedicated systemd user manager. The unit requires user@UID.service so systemd-run --user scopes are available.
-- Every one-shot and managed project command is launched through a transient Executor-owned systemd scope. The scope uses PrivateUsers, NoNewPrivileges, ProtectSystem=strict, ProtectHome, PrivateTmp/Devices, kernel hardening, and ReadWritePaths limited to the selected project and its per-project cache. It makes the key, replay database, service config, and Executor socket inaccessible.
+- Every one-shot and managed project command is intended to run through a transient Executor-owned systemd scope. The replacement scope must use PrivateUsers, NoNewPrivileges, ProtectSystem=strict, ProtectHome, PrivateTmp/Devices, kernel hardening, and ReadWritePaths limited to the unique workspace and its dedicated cache. The legacy Executor unit is disabled by a Project Store readiness condition and hides the mutable source root. It makes the key, replay database, service config, and Executor socket inaccessible.
 - The Executor performs a startup sandbox preflight. If systemd-run, the user manager, private user namespaces, or protected-path isolation do not work, it must refuse to start.
 - The owner Broker is deliberately not a background systemd service. Start it from the owner's interactive terminal with the broker environment loaded. It refuses to start without stdin/stdout TTYs and /dev/tty.
 - The Agent runs as nexbridge-agent, has ProtectHome, cannot write to the project root, and cannot access the Executor socket or approval-key directory.

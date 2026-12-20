@@ -55,6 +55,7 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
         root = Path(self.temp.name) / "projects"
         root.mkdir()
         (root / "sample").mkdir()
+        (root / "sample" / "package.json").write_text('{"scripts":{"build":"echo build"}}')
         self.store = _ProjectStore()
         self.prompt = _Approve()
         self.broker = OwnerBrokerServer(

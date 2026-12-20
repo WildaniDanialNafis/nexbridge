@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WildaniDanialNafis/nexbridge/blob/main/docs/PRODUCTION_READINESS_TEST_REGISTRY.schema.json",
+  "title": "NexBridge production readiness test registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "matrix_sha256",
+    "registry_version",
+    "tests"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "registry_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "matrix_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test"
+      }
+    }
+  },
+  "$defs": {
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test_id",
+        "priority",
+        "requirement",
+        "required_for_production_go",
+        "lifecycle",
+        "mappings"
+      ],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*-[0-9]{3}$"
+        },
+        "priority": {
+          "enum": [
+            "Critical",
+            "High",
+            "Medium",
+            "Low"
+          ]
+        },
+        "requirement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required_for_production_go": {
+          "type": "boolean"
+        },
+        "lifecycle": {
+          "enum": [
+            "implemented",
+            "blocked",
+            "not_implemented"
+          ]
+        },
+        "lifecycle_reason": {
+          "type": "string"
+        },
+        "mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mapping_id",
+              "kind",
+              "layer",
+              "environment",
+              "ci_job",
+              "evidence_format"
+            ],
+            "properties": {
+              "mapping_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "automated",
+                  "host_procedure",
+                  "manual_attestation"
+                ]
+              },
+              "test_path": {
+                "type": "string"
+              },
+              "test_selector": {
+                "type": "string"
+              },
+              "assertion_id": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "layer": {
+                "enum": [
+                  "L0",
+                  "L1",
+                  "L2",
+                  "L3",
+                  "L4",
+                  "L5",
+                  "L6"
+                ]
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ci_job": {
+                "type": "string",
+                "minLength": 1
+              },
+              "evidence_format": {
+                "enum": [
+                  "junit",
+                  "json",
+                  "host-attestation",
+                  "workflow-check"
+                ]
+              },
+              "requires_real_services": {
+                "type": "boolean"
+              },
+              "requires_target_host": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

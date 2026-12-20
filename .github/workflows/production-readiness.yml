@@ -294,6 +294,74 @@ jobs:
         id: audit
         if: always()
         run: npm audit --audit-level=moderate
+      - name: Execute quality contracts and emit JUnit evidence
+        id: quality-contract
+        if: always()
+        env:
+          PYTHONPATH: agent
+        run: |
+          mkdir -p test-results
+          set -o pipefail
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml \
+            tests/quality-contract.test.mjs 2>&1 | tee quality-contract-discovery.txt
+      - name: Build quality selector collection manifest
+        if: always() && hashFiles('test-results/quality-contract-junit.xml') != ''
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job application-quality \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report quality-contract-discovery.txt \
+            --output quality-contract-collection.json \
+            --execution-command "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
+      - name: Write quality evidence provenance
+        if: always() && hashFiles('test-results/quality-contract-junit.xml') != ''
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/quality-contract-junit.xml"];
+          const collection = "quality-contract-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "application-quality") throw new Error("Unexpected quality evidence job identity.");
+          writeFileSync("application-quality-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload quality contract report and provenance
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: application-quality-results
+          path: |
+            test-results/quality-contract-junit.xml
+            quality-contract-discovery.txt
+            quality-contract-collection.json
+            application-quality-evidence.json
+          if-no-files-found: error
 
   application-qa:
     name: Application, Worker and bridge regression

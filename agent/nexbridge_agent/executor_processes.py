@@ -331,10 +331,6 @@ class ExecutorProcessTable:
             self._records.pop(item.process_id, None)
         if self._db is not None:
             with self._db_lock:
-                self._db.execute("DELETE FROM process_history WHERE process_id NOT IN (SELECT process_id FROM process_history ORDER BY CASE WHEN status IN ('running', 'stopping') THEN 0 ELSE 1 END, started_at DESC LIMIT ?)", (_MAX_HISTORY,))
-                self._db.execute("DELETE FROM process_output WHERE process_id NOT IN (SELECT process_id FROM process_history)")
-        if self._db is not None:
-            with self._db_lock:
                 self._db.execute(
                     "DELETE FROM process_history WHERE process_id NOT IN (SELECT process_id FROM process_history ORDER BY CASE WHEN status IN ('running', 'stopping') THEN 0 ELSE 1 END, started_at DESC LIMIT ?)",
                     (_MAX_HISTORY,),
@@ -378,6 +374,13 @@ class ExecutorProcessTable:
                 record.exit_code = record.process.returncode
                 record.status = "stopped"
             self._persist_status(record)
+        with self._lock:
+            all_records = list(self._records.values())
+        for record in all_records:
+            if record.reader is not None:
+                record.reader.join(timeout=5)
+            if record.watcher is not None:
+                record.watcher.join(timeout=5)
         if self._db is not None:
             with self._db_lock:
                 self._db.close()

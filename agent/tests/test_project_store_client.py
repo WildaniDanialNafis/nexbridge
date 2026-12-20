@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import fcntl
 import os
 import socket
+import stat
 import tempfile
 import threading
 import time
@@ -100,6 +102,56 @@ class ProjectStoreClientTest(unittest.TestCase):
                 client.open_workspace(workspace)
         finally:
             self.server.stop()
+            thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+
+    def test_executor_client_opens_only_executor_owned_workspace_directory_fd(self):
+        server = ProjectStoreUnixServer(
+            socket_path=self.socket_path,
+            store=self.server.store,
+            allowed_projects={"demo"},
+            broker_uid=os.getuid() + 1,
+            executor_uid=os.getuid(),
+            socket_gid=os.getgid(),
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    probe.settimeout(0.1)
+                    probe.connect(str(self.socket_path))
+                break
+            except (FileNotFoundError, ConnectionRefusedError, TimeoutError):
+                time.sleep(0.01)
+        else:
+            server.stop()
+            self.fail("Project Store socket did not become ready.")
+
+        descriptor = None
+        try:
+            snapshot = server.store.create_snapshot("demo")
+            workspace = server.store.create_bound_workspace(
+                project_id=snapshot.project_id,
+                snapshot_id=snapshot.snapshot_id,
+                digest=snapshot.digest,
+                source_generation=snapshot.source_generation,
+                executor_uid=os.getuid(),
+            )
+            client = ProjectStoreClient(
+                socket_path=self.socket_path,
+                expected_uid=os.getuid(),
+            )
+            descriptor = client.open_workspace(workspace)
+            metadata = os.fstat(descriptor)
+            self.assertTrue(stat.S_ISDIR(metadata.st_mode))
+            self.assertEqual(metadata.st_uid, os.getuid())
+            self.assertTrue(fcntl.fcntl(descriptor, fcntl.F_GETFD) & fcntl.FD_CLOEXEC)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            server.stop()
             thread.join(timeout=2)
         self.assertFalse(thread.is_alive())
 

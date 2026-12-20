@@ -92,10 +92,10 @@ Entries must be sorted by normalized path bytes. Reject ambiguous Unicode/path n
 The Product Owner approved this contract: **publish once after the managed process exits or is stopped**, with source-generation conflict detection.
 
 - While a process is running, it operates only in its isolated workspace. No live synchronization or automatic publication occurs.
-- On clean exit or an owner-requested stop, the publisher validates the complete workspace and attempts one publication transaction against the source-generation token captured for the approved snapshot.
+- After any normal process exit (including a non-zero exit code), or after an owner-requested stop has fully terminated the managed process group, the publisher validates the complete workspace and attempts one publication transaction against the source-generation token captured for the approved snapshot. Execution exit status and publication result remain separate.
 - If the source generation is unchanged, publish the complete result atomically and retain the previous generation until the commit is durably finalized.
 - If the source generation changed, reject publication without partial writes. Retain the workspace as a bounded, recoverable conflict and expose a clear owner-visible outcome; never overwrite concurrent owner edits.
-- If the process is force-killed, crashes, or the publisher is unavailable, do not assume publication is safe. Preserve the workspace and transaction state for recovery; no best-effort copy-back.
+- If the process or its managed process group is force-killed unexpectedly, the Executor crashes/restarts before it can establish termination, or the publisher is unavailable, do not assume publication is safe. Preserve the workspace and transaction state for recovery; no best-effort copy-back.
 - Process history must distinguish execution success/failure from publication success/conflict/failure. A successful process exit must not be reported as a successfully published project until the publication transaction commits.
 
 This decision preserves a single, predictable publication point and avoids syncing files while a running process may still mutate them.

@@ -194,7 +194,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         workspace_socket_path=project_store_executor_socket,
         expected_uid=project_store_uid,
     )
-    process_table = WorkspaceProcessTable()
+    process_table = WorkspaceProcessTable(history_path=state_dir / "workspace-processes.sqlite3")
     controller = WorkspacePackageScriptController(
         project_store_client=project_store_client,
         executor_uid=executor_uid,

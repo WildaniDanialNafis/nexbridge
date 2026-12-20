@@ -39,11 +39,11 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
 | ISO-001 | Critical | Workspace is created from the selected immutable snapshot | `test_project_store.py` |
-| ISO-002 | Critical | Workspace files have distinct inodes from source files | New Project Store adversarial test |
+| ISO-002 | Critical | Workspace files have distinct inodes from source and immutable snapshot files | `test_snapshot_and_workspace_files_use_distinct_inodes` (added; awaiting CI) |
 | ISO-003 | Critical | Hardlinked source files are rejected before snapshot | `test_project_store.py` expand |
-| ISO-004 | Critical | Symlink files and directories are rejected without following targets | `test_project_store.py` expand |
-| ISO-005 | Critical | FIFO, socket, device and other special files are rejected | `test_project_store.py` expand |
-| ISO-006 | Critical | Traversal, absolute paths and normalized path collisions are rejected | `test_project_store.py` expand |
+| ISO-004 | Critical | Symlink files and directories are rejected without following targets | `test_rejects_symlink_and_hardlink_inputs`; `test_rejects_symlinked_directory_without_scanning_its_target` (added; awaiting CI) |
+| ISO-005 | Critical | FIFO, socket, device and other special files are rejected | `test_rejects_special_files`; `test_rejects_socket_files_as_special_entries` (added; awaiting CI) |
+| ISO-006 | Critical | Traversal, absolute paths and normalized path collisions are rejected | `test_rejects_invalid_project_and_snapshot_identifiers`; `test_rejects_non_normalized_unicode_path_names` (added; awaiting CI) |
 | ISO-007 | Critical | Same-device bind mount / mount crossing is detected | Linux mount fixture + host test |
 | ISO-008 | High | File count, file size, total bytes, depth and path byte limits are enforced | `test_project_store.py` |
 | ISO-009 | Critical | Source mutation during snapshot is detected (TOCTOU) | `test_project_store.py` expand |
@@ -173,3 +173,18 @@ This is the canonical inventory of required tests for a Production GO decision. 
 4. If a requirement cannot yet be tested, record the missing prerequisite and mark BLOCKED; do not omit it.
 5. A passing unit test cannot close a runtime, host, recovery, or end-to-end requirement by itself.
 6. The GO report must list all Critical/High IDs and their latest evidence.
+
+
+## Latest baseline evidence (2026-12-20)
+
+- Workflow: [Production Readiness run #7](https://github.com/WildaniDanialNafis/nexbridge/actions/runs/50583475339)
+- Tested revision: `961d0eaca06d21bb80b3788fa0c79a9d574cb422f733991060ff839e11ca0615`
+- Python Agent pytest: **276 PASS / 3 FAIL** (279 collected).
+- The same three architecture contract tests fail in the repository QA Agent regression stage; the failure is reproduced in two independent workflow jobs.
+- Confirmed failures: active Executor still uses legacy handler/controller/sandbox; Executor entrypoint still reads source project configuration; Broker socket handler still calls legacy project validation and approval/execution methods.
+- ESLint with `--max-warnings=0`: PASS.
+- `npm audit --audit-level=moderate`: PASS, zero reported vulnerabilities.
+- Node production build and TypeScript compilation completed successfully before Agent regression failed.
+- Landlock system-runtime tests execute successfully with Ubuntu system Python; the earlier hosted-toolcache interpreter issue is avoided by this CI configuration.
+- Newly added Project Store inode, symlink-directory, socket-entry and Unicode-normalization tests were committed after this run and remain **NOT RUN** until a subsequent CI run.
+- Overall result: **FAIL / NO-GO**. Do not interpret the green substeps as a GO decision.

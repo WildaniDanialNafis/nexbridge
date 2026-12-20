@@ -46,7 +46,12 @@ class WorkspacePackageScriptController:
 
     @staticmethod
     def _read_workspace_manifest(workspace_fd: int) -> tuple[bytes, dict[str, Any]]:
-        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         descriptor = os.open("package.json", flags, dir_fd=workspace_fd)
         try:
             metadata = os.fstat(descriptor)

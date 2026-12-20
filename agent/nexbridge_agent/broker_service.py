@@ -184,6 +184,9 @@ class OwnerBrokerServer:
                 argv=payload["argv"],
                 working_directory=project,
                 package_manifest_sha256=snapshot_script.package_json_sha256,
+                snapshot_id=snapshot_script.snapshot_id,
+                snapshot_digest=snapshot_script.digest,
+                source_generation=snapshot_script.source_generation,
             )
             rpc = {
                 "action": "start",

@@ -184,18 +184,67 @@ class WorkspacePackageScriptController:
         finally:
             os.close(descriptor)
 
+    @staticmethod
+    def _publication_transaction_id(workspace_id: str, process_id: str) -> str:
+        return hashlib.sha256(f"{workspace_id}:{process_id}".encode("utf-8")).hexdigest()[:32]
+
+    def _publish_terminal(
+        self,
+        *,
+        workspace: BoundWorkspace,
+        process_id: str,
+        result: dict[str, object],
+    ) -> dict[str, object]:
+        execution_status = result.get("status")
+        if execution_status not in {"completed", "failed", "stopped"}:
+            enriched = dict(result)
+            enriched["execution_status"] = execution_status
+            enriched["publication_status"] = "pending"
+            return enriched
+        transaction_id = self._publication_transaction_id(workspace.workspace_id, process_id)
+        existing = self.project_store_client.publication_status(transaction_id=transaction_id)
+        if existing.get("publication_status") in {"published", "committed", "conflict"}:
+            enriched = dict(result)
+            enriched["execution_status"] = execution_status
+            enriched["publication_status"] = existing["publication_status"]
+            enriched["publication_transaction_id"] = transaction_id
+            return enriched
+        self._verified_identity(workspace)
+        publication = self.project_store_client.publish_workspace(
+            workspace_id=workspace.workspace_id,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            process_id=process_id,
+            execution_status=str(execution_status),
+            transaction_id=transaction_id,
+        )
+        enriched = dict(result)
+        enriched["execution_status"] = execution_status
+        enriched["publication_status"] = publication.get("publication_status")
+        enriched["publication_transaction_id"] = transaction_id
+        return enriched
+
     def read_process(
         self, *, workspace: BoundWorkspace, process_id: str, after_sequence: int = 0
     ) -> dict[str, object]:
-        identity = self._verified_identity(workspace)
+        identity = WorkspaceProcessIdentity.from_workspace(workspace)
         if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
             raise ValueError("Workspace process ID is invalid.")
-        return self.process_table.read(
+        result = self.process_table.read(
             process_id=process_id, identity=identity, after_sequence=after_sequence
         )
+        if result.get("status") in {"completed", "failed", "stopped"}:
+            return self._publish_terminal(workspace=workspace, process_id=process_id, result=result)
+        self._verified_identity(workspace)
+        enriched = dict(result)
+        enriched["execution_status"] = result.get("status")
+        enriched["publication_status"] = "pending"
+        return enriched
 
     def list_processes(self, *, workspace: BoundWorkspace) -> list[dict[str, object]]:
-        identity = self._verified_identity(workspace)
+        identity = WorkspaceProcessIdentity.from_workspace(workspace)
         return self.process_table.list(identity=identity)
 
     def stop_process(
@@ -218,7 +267,8 @@ class WorkspacePackageScriptController:
             raise PermissionError("Process-stop grant does not match the exact workspace and process.")
         if not self.authority.consume(grant, request):
             raise PermissionError("Process-stop grant is invalid, expired, mismatched, or already consumed.")
-        return self.process_table.stop(process_id=process_id, identity=identity)
+        result = self.process_table.stop(process_id=process_id, identity=identity)
+        return self._publish_terminal(workspace=workspace, process_id=process_id, result=result)
 
     def shutdown(self) -> None:
         self.process_table.shutdown()

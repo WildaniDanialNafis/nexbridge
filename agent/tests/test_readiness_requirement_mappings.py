@@ -332,3 +332,12 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+    def test_os_007_landlock_restrictions_survive_untrusted_exec(self) -> None:
+        """TEST-ID: OS-007"""
+        self._run_case(
+            "test_landlock",
+            "LandlockTest",
+            "test_landlock_policy_survives_exec_with_system_runtime_read_only",
+        )

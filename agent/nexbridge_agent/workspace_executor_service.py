@@ -16,12 +16,12 @@ _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class WorkspaceExecutorRequestHandler:
-    """Path-free Broker RPC handler for workspace-bound package-script starts.
+    """Path-free Broker RPC handler for workspace-bound process lifecycle.
 
-    This handler deliberately exposes no project_path/cwd compatibility path.
-    Process read/list/stop are not enabled here until their workspace-bound
-    authorization contract is implemented; callers must not fall back to the
-    legacy ExecutorRequestHandler for this endpoint.
+    This endpoint accepts only opaque workspace identities; it never accepts
+    project_path/cwd compatibility fields. Start and stop require one-time
+    signed grants, while read/list are bound to the authenticated Project Store
+    workspace record by the package controller.
     """
 
     _WORKSPACE_FIELDS = {

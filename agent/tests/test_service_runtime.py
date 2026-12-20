@@ -64,7 +64,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
         }
         groups = [
             SimpleNamespace(gr_gid=100, gr_mem=["owner"]),
-            SimpleNamespace(gr_gid=101, gr_mem=["executor"]),
+            SimpleNamespace(gr_gid=101, gr_mem=[]),
             SimpleNamespace(gr_gid=102, gr_mem=[]),
             SimpleNamespace(gr_gid=103, gr_mem=["executor"]),
         ]
@@ -82,8 +82,18 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
                 required_groups={"nexbridge-workspace"},
                 forbidden_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write"},
             )
-            with self.assertRaises(PermissionError):
-                validate_account_groups(1002, forbidden_groups={"nexbridge-project-write"})
+            with patch(
+                "nexbridge_agent.service_runtime.grp.getgrall",
+                return_value=[*groups, SimpleNamespace(gr_gid=102, gr_mem=["executor"])],
+            ):
+                with self.assertRaises(PermissionError):
+                    validate_account_groups(1002, forbidden_groups={"nexbridge-project-write"})
+            with patch(
+                "nexbridge_agent.service_runtime.grp.getgrall",
+                return_value=[*groups, SimpleNamespace(gr_gid=100, gr_mem=["executor"])],
+            ):
+                with self.assertRaises(PermissionError):
+                    validate_account_groups(1002, forbidden_groups={"nexbridge-approval"})
             with self.assertRaises(PermissionError):
                 validate_account_groups(1002, required_groups={"nexbridge-approval"})
             self.assertEqual(validate_named_group_id("nexbridge-approval", 100), 100)

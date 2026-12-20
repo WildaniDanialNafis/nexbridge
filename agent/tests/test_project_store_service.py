@@ -6,12 +6,13 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from nexbridge_agent.project_store import ProjectStore
 from nexbridge_agent.project_store_service import ProjectStoreUnixServer
 from nexbridge_agent.project_store_protocol import ProjectStoreRequest
-from nexbridge_agent.unix_ipc import receive_json, send_json
+from nexbridge_agent.unix_ipc import PeerCredentials, receive_json, send_json
 
 
 class ProjectStoreUnixServerTest(unittest.TestCase):
@@ -50,9 +51,16 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         thread.start()
         deadline = time.monotonic() + 2
-        while not self.socket_path.exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        self.assertTrue(self.socket_path.exists(), "Project Store socket did not become ready.")
+        while time.monotonic() < deadline:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    probe.settimeout(0.1)
+                    probe.connect(str(self.socket_path))
+                break
+            except (FileNotFoundError, ConnectionRefusedError, TimeoutError):
+                time.sleep(0.01)
+        else:
+            self.fail("Project Store socket did not become ready.")
         return thread
 
     def _request(self, value):
@@ -109,12 +117,20 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
     def test_authorized_but_unimplemented_operations_fail_closed(self):
         thread = self._start()
         try:
-            response = self._request({
-                "version": 1,
-                "request_id": "workspace-001",
-                "operation": "workspace.release",
-                "payload": {"workspace_id": "workspace_identifier_123"},
-            })
+            with patch(
+                "nexbridge_agent.project_store_service.peer_credentials",
+                return_value=PeerCredentials(
+                    pid=os.getpid(),
+                    uid=self.executor_uid,
+                    gid=os.getgid(),
+                ),
+            ):
+                response = self._request({
+                    "version": 1,
+                    "request_id": "workspace-001",
+                    "operation": "workspace.release",
+                    "payload": {"workspace_id": "workspace_identifier_123"},
+                })
             self.assertFalse(response["ok"])
             self.assertEqual(response["error_code"], "operation_unavailable")
         finally:

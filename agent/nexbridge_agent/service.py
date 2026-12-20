@@ -5,6 +5,7 @@ import re
 import signal
 import stat
 import sys
+import threading
 from pathlib import Path
 
 from .approval import LocalApprovalGate
@@ -230,7 +231,7 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
         store_root=config.store_root,
         workspace_gid=config.workspace_gid,
     )
-    server = ProjectStoreUnixServer(
+    broker_server = ProjectStoreUnixServer(
         socket_path=config.socket_path,
         store=store,
         allowed_projects=config.allowed_projects,
@@ -238,10 +239,30 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
         executor_uid=config.executor_uid,
         socket_gid=config.socket_gid,
     )
-    signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
-    signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
-    print("NexBridge Project Store ready; only authenticated allowlisted snapshot requests are enabled.")
-    server.serve_forever()
+    executor_server = ProjectStoreUnixServer(
+        socket_path=config.executor_socket_path,
+        store=store,
+        allowed_projects=config.allowed_projects,
+        broker_uid=config.broker_uid,
+        executor_uid=config.executor_uid,
+        socket_gid=config.workspace_gid,
+    )
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: (broker_server.stop(), executor_server.stop()))
+    signal.signal(signal.SIGINT, lambda _signum, _frame: (broker_server.stop(), executor_server.stop()))
+    executor_thread = threading.Thread(
+        target=executor_server.serve_forever,
+        name="nexbridge-project-store-executor-socket",
+        daemon=True,
+    )
+    executor_thread.start()
+    print("NexBridge Project Store ready; Broker and Executor use separate authenticated sockets.")
+    try:
+        broker_server.serve_forever()
+    finally:
+        executor_server.stop()
+        executor_thread.join(timeout=5)
+        if executor_thread.is_alive():
+            raise RuntimeError("Project Store Executor socket server did not stop cleanly.")
 
 
 def run_broker(env: dict[str, str] | None = None) -> None:

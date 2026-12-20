@@ -13,14 +13,15 @@
     "cf:web:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "test:bridge": "node --test scripts/bridge-utils.test.mjs scripts/lan-address.test.mjs",
     "test:agent": "bash scripts/test-agent.sh",
-    "qa:local": "npm run verify:install && npm run lint && npm run build && npm run test:bridge && npm run test:worker && npm run test:agent",
+    "qa:local": "npm run verify:install && npm run validate:test-inventory && npm run lint && npm run build && npm run test:bridge && npm run test:worker && npm run test:agent",
     "start:lan": "npm run verify:install:lan && bash scripts/start-lan.sh",
     "setup:lan": "bash scripts/setup-lan.sh",
     "verify:install": "node scripts/verify-install.mjs",
     "test:worker": "node --check worker/src/index.js && node --test scripts/worker-room.test.mjs && python3 -c \"import tomllib; tomllib.load(open('worker/wrangler.toml', 'rb')); print('Wrangler TOML: PASS')\"",
     "verify:install:lan": "node scripts/verify-install.mjs --lan",
     "test:dashboard:browser": "playwright test",
-    "test:worker:runtime": "mkdir -p test-results && node --test --test-reporter=junit --test-reporter-destination=test-results/worker-runtime-junit.xml tests/worker-runtime.test.mjs"
+    "test:worker:runtime": "mkdir -p test-results && node --test --test-reporter=junit --test-reporter-destination=test-results/worker-runtime-junit.xml tests/worker-runtime.test.mjs",
+    "validate:test-inventory": "node scripts/validate-test-architecture.mjs"
   },
   "dependencies": {
     "next": "16.5.3",

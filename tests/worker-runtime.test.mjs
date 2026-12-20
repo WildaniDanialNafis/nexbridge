@@ -98,7 +98,7 @@ test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device 
 });
 
 
-test("RELAY-008 Worker reports offline and online transitions across Agent reconnect", async () => {
+test("Worker reports offline and online transitions across Agent reconnect", async () => {
   const agent = connect("agent", agentToken, "reconnect-device");
   await nextMessage(agent, value => value.type === "connected");
   const dashboard = connect("dashboard", dashboardToken, "reconnect-device");
@@ -119,7 +119,7 @@ after(() => {
   if (processHandle && processHandle.exitCode === null) processHandle.kill("SIGTERM");
 });
 
-test("Worker rejects invalid credentials before WebSocket upgrade", async () => {
+test("RELAY-001 Worker rejects invalid credentials before WebSocket upgrade", async () => {
   const response = await fetch(`${base}/ws/runtime-test-device?role=dashboard&token=wrong`, {
     headers: { Upgrade: "websocket" },
   });

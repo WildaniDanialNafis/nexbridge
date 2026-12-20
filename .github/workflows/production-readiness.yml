@@ -1,0 +1,96 @@
+name: NexBridge Production Readiness
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "security/**"
+      - "test/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-production-readiness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-agent:
+    name: Python Agent tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+
+      - name: Install Agent and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r agent/requirements.txt pytest
+
+      - name: Run complete Agent pytest suite
+        run: PYTHONPATH=agent python -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
+
+      - name: Run unittest discovery
+        working-directory: agent
+        run: python -W error -m unittest discover -s tests -v
+
+      - name: Compile Agent source and tests
+        run: python -W error -m compileall -q agent/nexbridge_agent agent/tests
+
+      - name: Upload Python test report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: python-agent-test-results
+          path: agent-pytest-results.xml
+          if-no-files-found: warn
+
+  application-qa:
+    name: Application, Worker and Agent regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci --strict-allow-scripts
+
+      - name: Run repository QA suite
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run qa:local
+
+  readiness-gate:
+    name: Production readiness CI gate
+    if: always()
+    needs:
+      - python-agent
+      - application-qa
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all automated test jobs to pass
+        env:
+          PYTHON_RESULT: ${{ needs.python-agent.result }}
+          APP_RESULT: ${{ needs.application-qa.result }}
+        run: |
+          printf 'Python Agent tests: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$APP_RESULT"
+          test "$PYTHON_RESULT" = success
+          test "$APP_RESULT" = success

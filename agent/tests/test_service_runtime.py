@@ -390,7 +390,7 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
                 "nexbridge_agent.service_runtime.subprocess.run",
                 return_value=subprocess.CompletedProcess([], 1, b"", b"Unknown assignment PrivateDevices=yes"),
             ):
-                with self.assertRaisesRegex(RuntimeError, "sandbox preflight failed"):
+                with self.assertRaisesRegex(RuntimeError, "Executor systemd sandbox"):
                     sandbox.verify(project)
 
 if __name__ == "__main__":

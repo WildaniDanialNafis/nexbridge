@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const sha = "a".repeat(64);
+const matrix = [
+  "| Test ID | Priority | Requirement / expected result | Existing coverage / target |",
+  "|---|---|---|---|",
+  "| E2E-001 | Critical | Browser round trip | browser suite |",
+  "| AUTH-001 | High | Grant rejection | Python suite |",
+  "| HOST-001 | Critical | Host identity | target Ubuntu |",
+].join("\n");
+
+async function fixture(t, xml = "") {
+  const root = await mkdtemp(path.join(os.tmpdir(), "nexbridge-ledger-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const matrixPath = path.join(root, "matrix.md");
+  const reports = path.join(root, "reports");
+  await mkdir(reports);
+  await writeFile(matrixPath, matrix);
+  if (xml) await writeFile(path.join(reports, "junit.xml"), xml);
+  return { root, matrixPath, reports, output: path.join(root, "ledger.json") };
+}
+
+function run(paths, extra = []) {
+  return spawnSync(process.execPath, [
+    "scripts/build-readiness-ledger.mjs",
+    "--matrix", paths.matrixPath,
+    "--reports", paths.reports,
+    "--output", paths.output,
+    "--sha", sha,
+    ...extra,
+  ], { encoding: "utf8" });
+}
+
+test("ledger binds evidence to the candidate and leaves missing IDs NOT RUN", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.candidate_sha, sha);
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "PASS");
+  assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
+  assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "BLOCKED");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("a tagged JUnit failure is never counted as PASS", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><failure message="denied"/></testcase></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "FAIL");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("stale host evidence is rejected instead of being reused", async t => {
+  const paths = await fixture(t);
+  const hostPath = path.join(paths.root, "host.json");
+  await writeFile(hostPath, JSON.stringify({
+    candidate_sha: "b".repeat(64),
+    cases: [{ test_id: "HOST-001", status: "PASS", evidence: "host-report", timestamp: "2026-12-20T00:00:00Z", environment: "Ubuntu" }],
+  }));
+  const result = run(paths, ["--host-evidence", hostPath]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /does not match this exact candidate/);
+});

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import os
+import subprocess
 import stat
 import tempfile
 import unittest
@@ -324,6 +325,73 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
                     systemd_run="/usr/bin/systemd-run",
                 )
 
+
+    def test_systemd_scope_applies_required_properties(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            cache_root = root / "cache"
+            hidden = root / "authority"
+            project.mkdir()
+            cache_root.mkdir(mode=0o700)
+            hidden.mkdir()
+            sandbox = ExecutorCommandSandbox(
+                cache_root=cache_root,
+                inaccessible_paths=[hidden],
+                systemd_run="/usr/bin/systemd-run",
+            )
+            with patch(
+                "nexbridge_agent.service_runtime.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 0, b"", b""),
+            ) as run:
+                sandbox.verify(project)
+            command = run.call_args.args[0]
+            properties = {
+                argument.removeprefix("--property=")
+                for argument in command
+                if argument.startswith("--property=")
+            }
+            self.assertTrue({
+                "NoNewPrivileges=yes",
+                "PrivateUsers=yes",
+                "ProtectSystem=strict",
+                "ProtectHome=yes",
+                "PrivateTmp=yes",
+                "PrivateDevices=yes",
+                "ProtectKernelTunables=yes",
+                "ProtectKernelModules=yes",
+                "ProtectControlGroups=yes",
+                "RestrictSUIDSGID=yes",
+                "LockPersonality=yes",
+                "RestrictRealtime=yes",
+                "ProtectProc=invisible",
+                "ProcSubset=pid",
+                "RestrictNamespaces=yes",
+                "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS",
+                "UMask=0077",
+            }.issubset(properties))
+            self.assertIn(f"ReadWritePaths={project.resolve()} {sandbox.cache_for(project)}", properties)
+            self.assertTrue(any(item.startswith("InaccessiblePaths=") for item in properties))
+
+    def test_systemd_sandbox_fails_closed_when_host_rejects_required_property(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            project.mkdir()
+            cache_root = root / "cache"
+            hidden = root / "authority"
+            hidden.mkdir()
+            sandbox = ExecutorCommandSandbox(
+                cache_root=cache_root,
+                inaccessible_paths=[hidden],
+                systemd_run="/usr/bin/systemd-run",
+            )
+            with patch(
+                "nexbridge_agent.service_runtime.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 1, b"", b"Unknown assignment PrivateDevices=yes"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "sandbox preflight failed"):
+                    sandbox.verify(project)
 
 if __name__ == "__main__":
     unittest.main()

@@ -110,8 +110,8 @@ def authorize_project_store_peer(
         or broker_uid == executor_uid
     ):
         raise ValueError("Project Store peer identity configuration is invalid.")
-    broker_operations = {"snapshot.create", "snapshot.inspect_script", "workspace.create", "workspace.open"}
-    executor_operations = {"workspace.release", "publication.publish"}
+    broker_operations = {"snapshot.create", "snapshot.inspect_script", "workspace.create"}
+    executor_operations = {"workspace.open", "workspace.release", "publication.publish"}
     shared_operations = {"publication.status"}
     if operation in broker_operations:
         expected = broker_uid

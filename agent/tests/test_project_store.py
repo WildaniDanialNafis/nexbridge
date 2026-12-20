@@ -242,7 +242,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             socket_path.unlink(missing_ok=True)
 
     def test_rejects_non_normalized_unicode_path_names(self):
-        decomposed_name = "e\\u0301.txt"
+        decomposed_name = "e" + chr(0x0301) + ".txt"
         (self.project / decomposed_name).write_text("ambiguous name", encoding="utf-8")
 
         with self.assertRaises(ProjectStoreError):

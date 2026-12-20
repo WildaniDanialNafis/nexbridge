@@ -70,6 +70,11 @@ export async function evaluateTestRun(bundlePath) {
   const missingRegistry = required.filter(id => !registryIds.includes(id));
   if (missingRegistry.length) fail("Required Test IDs absent from registry: " + missingRegistry.join(", "));
 
+  if (!Array.isArray(bundle.job_results)) fail("job_results must declare the outcome of every mapped CI job.");
+  const jobNames = bundle.job_results.map(item => item.job);
+  if (new Set(jobNames).size !== jobNames.length || bundle.job_results.some(item => !item.job || !["success", "failure", "cancelled", "skipped"].includes(item.status))) {
+    fail("job_results contains duplicate jobs or an unsupported job status.");
+  }
   if (!Array.isArray(bundle.results)) fail("results must be an array.");
   const resultIds = bundle.results.map(item => item.test_id);
   if (new Set(resultIds).size !== resultIds.length) fail("Duplicate Test ID results are invalid.");
@@ -79,6 +84,10 @@ export async function evaluateTestRun(bundlePath) {
   const extra = resultIds.filter(id => !expected.has(id));
   if (missing.length || extra.length) fail("Test result inventory mismatch; missing=" + missing.join(",") + "; extra=" + extra.join(","));
 
+  const expectedJobs = new Set(registry.tests.filter(item => required.includes(item.test_id)).flatMap(item => item.mappings.filter(mapping => mapping.kind === "automated").map(mapping => mapping.ci_job)));
+  if (expectedJobs.size !== jobNames.length || [...expectedJobs].some(name => !jobNames.includes(name))) {
+    fail("job_results must cover the exact CI job inventory required by the selected Test IDs.");
+  }
   const testResults = [];
   const evidence = [];
   for (const result of bundle.results) {
@@ -101,7 +110,10 @@ export async function evaluateTestRun(bundlePath) {
       if (mapping.test_selector !== mappingResult.selector ||
           mapping.test_path !== mappingResult.test_path ||
           mapping.ci_job !== mappingResult.job ||
-          mapping.layer !== mappingResult.layer) {
+          mapping.layer !== mappingResult.layer ||
+          mapping.environment !== bundle.environment.id ||
+          mapping.command !== mappingResult.command ||
+          mapping.report_path !== mappingResult.report?.path) {
         fail(result.test_id + " execution identity differs from its canonical registry mapping.");
       }
       if (!Array.isArray(mappingResult.assertions) || mappingResult.assertions.length === 0) fail(result.test_id + " mapping has no assertion evidence.");
@@ -111,8 +123,18 @@ export async function evaluateTestRun(bundlePath) {
         fail(result.test_id + " assertion evidence differs from its canonical registry mapping.");
       }
 
-      const report = await verifiedFile(root, mappingResult.report?.path, mappingResult.report?.sha256, result.test_id + " report");
+      const jobOutcome = bundle.job_results.find(item => item.job === mapping.ci_job);
+      if (!jobOutcome) fail(result.test_id + " mapping has no corresponding CI job result.");
       if (mapping.evidence_format !== "junit") fail(result.test_id + " uses an unsupported evidence format for this evaluator.");
+      let report;
+      try {
+        report = await verifiedFile(root, mappingResult.report?.path, mappingResult.report?.sha256, result.test_id + " report");
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        mappingResults.push({ mapping_id: mapping.mapping_id, status: "NOT RUN", reason: "Required JUnit report is missing.", selector: mappingResult.selector, job: mappingResult.job });
+        evidence.push({ test_id: result.test_id, mapping_id: mapping.mapping_id, selector: mappingResult.selector, job: mappingResult.job, report: { path: mappingResult.report?.path ?? null, missing: true } });
+        continue;
+      }
       const cases = parseJUnit(report.absolutePath);
       const matching = cases.filter(item =>
         item.taggedIds.includes(result.test_id) &&
@@ -121,7 +143,10 @@ export async function evaluateTestRun(bundlePath) {
       if (matching.length > 1) fail(result.test_id + " resolves to duplicate JUnit testcases for one canonical mapping.");
       let status = mappingResult.status;
       let reason = "Mapping execution did not PASS.";
-      if (matching.length === 0) {
+      if (jobOutcome.status !== "success") {
+        status = "FAIL";
+        reason = "Owning CI job did not complete successfully (" + jobOutcome.status + ").";
+      } else if (matching.length === 0) {
         status = "NOT RUN";
         reason = "No JUnit testcase matches the canonical Test ID and report_identity.";
       } else if (matching[0].failed) { status = "FAIL"; reason = "JUnit testcase contains failure/error."; }

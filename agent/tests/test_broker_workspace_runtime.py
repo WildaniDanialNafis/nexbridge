@@ -168,5 +168,79 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
             }))
 
 
+    def test_list_correlates_multiple_workspaces_by_workspace_identity(self):
+        first_process = "process_1234567890123456"
+        second_process = "process_2234567890123456"
+        second_workspace = BoundWorkspace(
+            workspace_id="workspace_identifier_456",
+            project_id="sample",
+            snapshot_id="snapshot_identifier_456",
+            digest="d" * 64,
+            source_generation="e" * 64,
+            executor_uid=1002,
+        )
+        self.broker._workspace_by_process_id[first_process] = self.store.workspace
+        self.broker._workspace_by_process_id[second_process] = second_workspace
+        with patch(
+            "nexbridge_agent.broker_service.execute_process_rpc",
+            new=AsyncMock(side_effect=[
+                {"ok": True, "processes": [{"process_id": first_process}]},
+                {"ok": True, "processes": [{"process_id": second_process}]},
+            ]),
+        ) as execute:
+            result = asyncio.run(self.broker._process_rpc({
+                "action": "list",
+                "request_id": "workspace-list-multi-0001",
+                "project": "sample",
+            }))
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            {item["process_id"] for item in result["processes"]},
+            {first_process, second_process},
+        )
+        calls = execute.await_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            {call.kwargs["rpc"]["workspace_id"] for call in calls},
+            {self.store.workspace.workspace_id, second_workspace.workspace_id},
+        )
+        self.assertEqual(
+            {call.kwargs["rpc"]["request_id"] for call in calls},
+            {"workspace-list-multi-0001"},
+        )
+        self.assertTrue(all(
+            not ({"project_path", "cwd"} & set(call.kwargs["rpc"]))
+            for call in calls
+        ))
+
+    def test_list_request_id_replay_is_rejected_after_a_prior_action(self):
+        request_id = "cross-action-replay-0001"
+        self.broker._claim_request_id(request_id)
+        with self.assertRaises(PermissionError):
+            asyncio.run(self.broker._process_rpc({
+                "action": "list",
+                "request_id": request_id,
+                "project": "sample",
+            }))
+
+    def test_request_id_replay_survives_broker_restart(self):
+        request_id = "durable-replay-after-restart-0001"
+        self.broker._claim_request_id(request_id)
+        restarted = OwnerBrokerServer(
+            socket_name="@nexbridge-workspace-runtime-restarted-test",
+            agent_uid=1001,
+            executor_socket_name=str(Path(self.temp.name) / "executor.sock"),
+            executor_uid=1002,
+            granted_root=self.broker.granted_root,
+            granted_projects={"sample"},
+            prompt=self.prompt,
+            authority=HMACGrantAuthority(b"w" * 32, "broker-workspace-runtime-restarted-test"),
+            project_store_client=self.store,  # type: ignore[arg-type]
+        )
+        with self.assertRaises(PermissionError):
+            restarted._claim_request_id(request_id)
+
+
 if __name__ == "__main__":
     unittest.main()

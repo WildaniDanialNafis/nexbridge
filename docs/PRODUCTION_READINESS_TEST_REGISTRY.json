@@ -38,9 +38,26 @@
       "priority": "High",
       "requirement": "Project discovery and explicit project allowlist remain enforced",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to a dedicated pytest adapter that executes the existing behavioral unittest assertion; candidate-SHA CI evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "base-004-project-allowlist",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_base_004_project_allowlist_rejects_ungranted_projects",
+          "assertion_id": "BASE-004-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_004_project_allowlist_rejects_ungranted_projects"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -242,9 +259,26 @@
       "priority": "Critical",
       "requirement": "Workspace is created from the selected immutable snapshot",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to a dedicated pytest adapter that executes the existing behavioral unittest assertion; candidate-SHA CI evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-001-distinct-workspace-inodes",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_001_workspace_uses_distinct_snapshot_and_source_inodes",
+          "assertion_id": "ISO-001-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_001_workspace_uses_distinct_snapshot_and_source_inodes"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -272,9 +306,26 @@
       "priority": "Critical",
       "requirement": "Symlink files and directories are rejected without following targets",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to a dedicated pytest adapter that executes the existing behavioral unittest assertion; candidate-SHA CI evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "iso-004-reject-symlink-hardlink",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_iso_004_snapshot_rejects_symlink_and_hardlink_inputs",
+          "assertion_id": "ISO-004-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_iso_004_snapshot_rejects_symlink_and_hardlink_inputs"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -539,9 +590,26 @@
       "priority": "Critical",
       "requirement": "Grant binds process ID for stop and cannot stop another process",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to a dedicated pytest adapter that executes the existing behavioral unittest assertion; candidate-SHA CI evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "auth-004-stop-grant-identity",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_004_stop_grant_is_bound_to_workspace_and_exact_process",
+          "assertion_id": "AUTH-004-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_004_stop_grant_is_bound_to_workspace_and_exact_process"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -649,9 +717,26 @@
       "priority": "Critical",
       "requirement": "List cannot disclose processes from another project/workspace",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to a dedicated pytest adapter that executes the existing behavioral unittest assertion; candidate-SHA CI evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "proc-003-workspace-bound-list",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_003_process_listing_is_workspace_bound",
+          "assertion_id": "PROC-003-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_003_process_listing_is_workspace_bound"
+        }
+      ],
       "required_for_test_go": true
     },
     {

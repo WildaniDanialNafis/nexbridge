@@ -43,7 +43,7 @@ if (!fullScope || fullScope.required_for_production_go !== true ||
     JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
   failures.push("full-production-readiness scope must be marked for Production GO and contain the exact canonical matrix inventory in order.");
 }
-const matrixPrefixes = [...new Set(rows.map(row => row.test_id.replace(/-\\d{3}$/, "")))];
+const matrixPrefixes = [...new Set(rows.map(row => row.test_id.replace(/-\d{3}$/, "")))];
 for (const prefix of matrixPrefixes) {
   const domainScope = scopes.find(scope => scope.scope_id === "domain:" + prefix);
   const expectedIds = rows.filter(row => row.test_id.startsWith(prefix + "-")).map(row => row.test_id);

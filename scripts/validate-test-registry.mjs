@@ -20,6 +20,28 @@ const registrySet = new Set(registryIds);
 const globalMappingIds = new Set();
 const mapped = [];
 const incomplete = [];
+const scopes = Array.isArray(registry.scopes) ? registry.scopes : [];
+const scopeIds = new Set();
+if (!scopes.length) failures.push("Registry must declare at least one canonical test scope.");
+for (const scope of scopes) {
+  if (!scope.scope_id || scopeIds.has(scope.scope_id)) failures.push("Missing or duplicate canonical scope_id.");
+  scopeIds.add(scope.scope_id);
+  if (!Array.isArray(scope.required_test_ids) || scope.required_test_ids.length === 0) {
+    failures.push((scope.scope_id ?? "unknown scope") + ": required_test_ids must be non-empty.");
+    continue;
+  }
+  if (new Set(scope.required_test_ids).size !== scope.required_test_ids.length) {
+    failures.push(scope.scope_id + ": duplicate Test IDs in scope inventory.");
+  }
+  for (const id of scope.required_test_ids) if (!matrixIds.has(id)) failures.push(scope.scope_id + ": unknown Test ID " + id + ".");
+  if (scope.required_for_production_go && scope.scope_id !== "full-production-readiness") {
+    failures.push(scope.scope_id + ": only the full production scope may satisfy Production GO.");
+  }
+}
+const fullScope = scopes.find(scope => scope.scope_id === "full-production-readiness");
+if (!fullScope || JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
+  failures.push("full-production-readiness scope must contain the exact canonical matrix inventory in order.");
+}
 for (const row of rows) {
   const matches = registryTests.filter(item => item.test_id === row.test_id);
   if (matches.length !== 1) {

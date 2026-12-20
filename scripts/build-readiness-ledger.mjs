@@ -17,7 +17,7 @@ if (!/^[a-f0-9]{40,64}$/i.test(candidateSha)) {
 }
 
 const matrix = await readFile(matrixPath, "utf8");
-const rows = [...matrix.matchAll(/^\|\s*([A-Z]+-\d{3})\s*\|\s*(Critical|High|Medium|Low)\s*\|\s*([^|]+)\|\s*([^|]+)\|/gm)];
+const rows = [...matrix.matchAll(/^\|\s*([A-Z][A-Z0-9]*-\d{3})\s*\|\s*(Critical|High|Medium|Low)\s*\|\s*([^|]+)\|\s*([^|]+)\|/gm)];
 if (!rows.length) throw new Error("No Test ID rows were found in the production readiness matrix.");
 const matrixIds = new Set(rows.map(row => row[1]));
 if (matrixIds.size !== rows.length) throw new Error("Duplicate Test IDs exist in the production readiness matrix.");

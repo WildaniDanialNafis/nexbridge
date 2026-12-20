@@ -34,16 +34,13 @@ function run(paths, extra = []) {
     "--output", paths.output,
     "--sha", sha,
     ...extra,
-  ], {
-    encoding: "utf8",
-    env: { ...process.env, READINESS_JOB_RESULTS: JSON.stringify({
-      "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
-      "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
-    }) },
-  });
+  ], { encoding: "utf8", env: { ...process.env, READINESS_JOB_RESULTS: JSON.stringify({
+    "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
+    "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
+  }) } });
 }
 
-test("ledger binds evidence to the candidate and leaves missing IDs NOT RUN", async t => {
+test("only explicitly tagged passing JUnit cases produce PASS", async t => {
   const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>');
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
@@ -51,7 +48,19 @@ test("ledger binds evidence to the candidate and leaves missing IDs NOT RUN", as
   assert.equal(ledger.candidate_sha, sha);
   assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "PASS");
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
+  assert.equal(ledger.entries.find(item => item.test_id === "BASE-008").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "BLOCKED");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("successful CI job outputs and report-file presence never substitute for Test ID assertions", async t => {
+  const paths = await fixture(t);
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  for (const id of ["BASE-008", "AUTH-001", "E2E-001"]) {
+    assert.equal(ledger.entries.find(item => item.test_id === id).status, "NOT RUN");
+  }
   assert.equal(ledger.decision, "NO-GO");
 });
 
@@ -62,6 +71,14 @@ test("a tagged JUnit failure is never counted as PASS", async t => {
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "FAIL");
   assert.equal(ledger.decision, "NO-GO");
+});
+
+test("skipped tagged tests remain NOT RUN", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><skipped/></testcase></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
 });
 
 test("stale host evidence is rejected instead of being reused", async t => {
@@ -76,12 +93,16 @@ test("stale host evidence is rejected instead of being reused", async t => {
   assert.match(result.stderr, /does not match this exact candidate/);
 });
 
-test("quality IDs use explicit CI step outcomes", async t => {
+test("host PASS requires evidence, valid timestamp and environment", async t => {
   const paths = await fixture(t);
-  const result = run(paths);
-  assert.equal(result.status, 0, result.stderr);
-  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
-  assert.equal(ledger.entries.find(item => item.test_id === "BASE-008")?.status, "PASS");
+  const hostPath = path.join(paths.root, "host.json");
+  await writeFile(hostPath, JSON.stringify({
+    candidate_sha: sha,
+    cases: [{ test_id: "HOST-001", status: "PASS", evidence: "report.json", timestamp: "not-a-date", environment: "Ubuntu" }],
+  }));
+  const result = run(paths, ["--host-evidence", hostPath]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /timestamp is invalid/);
 });
 
 test("unknown Test IDs in JUnit reports are rejected", async t => {

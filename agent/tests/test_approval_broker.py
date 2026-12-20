@@ -50,7 +50,10 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
             granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project,
-            package_manifest_sha256=self.snapshot_script.package_json_sha256)
+            package_manifest_sha256=self.snapshot_script.package_json_sha256,
+            snapshot_id=self.snapshot_script.snapshot_id,
+            snapshot_digest=self.snapshot_script.digest,
+            source_generation=self.snapshot_script.source_generation)
         self.assertTrue(self.verifier.consume(grant, request))
 
     async def test_package_script_prompt_escapes_terminal_control_sequences(self):
@@ -112,6 +115,9 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             operation="package_script",
             argv=["/usr/bin/npm", "run", "build"],
             working_directory=self.project,
+            snapshot_id=snapshot_script.snapshot_id,
+            snapshot_digest=snapshot_script.digest,
+            source_generation=snapshot_script.source_generation,
         )
         self.assertFalse(self.verifier.consume(grant, executor_request))
 

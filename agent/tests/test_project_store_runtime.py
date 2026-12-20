@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.project_store_runtime import load_project_store_config
+
+
+class ProjectStoreRuntimeConfigTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        self.storage = self.root / "storage"
+        self.runtime = self.root / "runtime"
+        self.source.mkdir()
+        self.storage.mkdir(mode=0o700)
+        self.runtime.mkdir(mode=0o710)
+        project = self.source / "demo"
+        project.mkdir()
+        (project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
+        self.env = {
+            "NEXBRIDGE_PROJECT_STORE_UID": "993",
+            "NEXBRIDGE_BROKER_UID": "1000",
+            "NEXBRIDGE_EXECUTOR_UID": "994",
+            "NEXBRIDGE_PROJECT_STORE_SOCKET_GID": "1001",
+            "NEXBRIDGE_PROJECTS": "demo",
+            "NEXBRIDGE_PROJECT_ROOT": str(self.source),
+            "NEXBRIDGE_PROJECT_STORE_ROOT": str(self.storage),
+            "NEXBRIDGE_PROJECT_STORE_SOCKET": str(self.runtime / "project-store.sock"),
+        }
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_loads_explicit_runtime_configuration(self):
+        config = load_project_store_config(self.env)
+        self.assertEqual(config.service_uid, 993)
+        self.assertEqual(config.broker_uid, 1000)
+        self.assertEqual(config.executor_uid, 994)
+        self.assertEqual(config.socket_gid, 1001)
+        self.assertEqual(config.allowed_projects, frozenset({"demo"}))
+        self.assertEqual(config.source_root, self.source.resolve())
+        self.assertEqual(config.store_root, self.storage.resolve())
+        self.assertEqual(config.socket_path, self.runtime / "project-store.sock")
+
+    def test_requires_every_security_critical_setting(self):
+        for name in self.env:
+            with self.subTest(name=name):
+                incomplete = dict(self.env)
+                del incomplete[name]
+                with self.assertRaises(RuntimeError):
+                    load_project_store_config(incomplete)
+
+    def test_rejects_identity_collisions_and_root_identity(self):
+        for key, value in (
+            ("NEXBRIDGE_PROJECT_STORE_UID", "1000"),
+            ("NEXBRIDGE_PROJECT_STORE_UID", "0"),
+            ("NEXBRIDGE_EXECUTOR_UID", "993"),
+            ("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", "0"),
+        ):
+            with self.subTest(key=key, value=value):
+                invalid = dict(self.env)
+                invalid[key] = value
+                with self.assertRaises(ValueError):
+                    load_project_store_config(invalid)
+
+    def test_rejects_duplicate_or_ungranted_projects(self):
+        invalid = dict(self.env, NEXBRIDGE_PROJECTS="demo,demo")
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+        invalid = dict(self.env, NEXBRIDGE_PROJECTS="missing")
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+
+    def test_rejects_source_storage_overlap(self):
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_ROOT=str(self.source / "nested"))
+        (self.source / "nested").mkdir()
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+
+    def test_rejects_socket_inside_source_or_storage_tree(self):
+        for path in (self.source / "project-store.sock", self.storage / "project-store.sock"):
+            with self.subTest(path=path):
+                invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET=str(path))
+                with self.assertRaises(ValueError):
+                    load_project_store_config(invalid)
+
+    def test_rejects_relative_and_overlong_socket_paths(self):
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET="relative.sock")
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET=str(self.runtime / ("x" * 120)))
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()

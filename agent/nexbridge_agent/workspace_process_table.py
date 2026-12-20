@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import signal
+import sqlite3
+import stat
 import subprocess
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Mapping, Sequence
 
 from .workspace_process_identity import WorkspaceProcessIdentity
@@ -18,6 +22,7 @@ _MAX_ACTIVE = 8
 _MAX_LINES = 100
 _MAX_LINE_CHARS = 3000
 _MAX_RUNTIME_SECONDS = 24 * 60 * 60
+_PROCESS_ID = __import__("re").compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
 @dataclass
@@ -26,7 +31,8 @@ class _WorkspaceRecord:
     identity: WorkspaceProcessIdentity
     script: str
     package_manager: str
-    process: subprocess.Popen[bytes]
+    process: subprocess.Popen[bytes] | None
+    pid: int
     started_at: float
     deadline: float
     output: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
@@ -41,22 +47,219 @@ class _WorkspaceRecord:
 
 
 class WorkspaceProcessTable:
-    """In-memory managed-process table keyed only by immutable workspace identity.
+    """Managed process table with optional durable, workspace-bound restart history."""
 
-    This first integration layer intentionally has no legacy project-path
-    fallback or SQLite migration. Durable workspace history is added only
-    after the path-free lifecycle contract is established and tested.
-    """
-
-    def __init__(self, *, max_active: int = _MAX_ACTIVE, max_runtime_seconds: int = _MAX_RUNTIME_SECONDS):
+    def __init__(
+        self,
+        *,
+        max_active: int = _MAX_ACTIVE,
+        max_runtime_seconds: int = _MAX_RUNTIME_SECONDS,
+        history_path: Path | None = None,
+    ):
         if type(max_active) is not int or not 1 <= max_active <= _MAX_ACTIVE:
             raise ValueError("Workspace process active limit is invalid.")
         if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= _MAX_RUNTIME_SECONDS:
             raise ValueError("Workspace process runtime limit is invalid.")
         self.max_active = max_active
         self.max_runtime_seconds = max_runtime_seconds
+        self.history_path = Path(history_path) if history_path is not None else None
         self._records: dict[str, _WorkspaceRecord] = {}
         self._lock = threading.RLock()
+        self._db_lock = threading.RLock()
+        if self.history_path is not None:
+            self._initialize_history()
+            self._load_history()
+
+    def _initialize_history(self) -> None:
+        path = self.history_path
+        if path is None or not path.is_absolute() or path.is_symlink():
+            raise ValueError("Workspace process history path must be absolute and must not be a symlink.")
+        parent = path.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        parent_info = parent.lstat()
+        if (
+            not stat.S_ISDIR(parent_info.st_mode)
+            or parent_info.st_uid != os.geteuid()
+            or stat.S_IMODE(parent_info.st_mode) != 0o700
+        ):
+            raise PermissionError("Workspace process history directory must be private and Executor-owned.")
+        if path.exists():
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+                raise PermissionError("Workspace process history database is not a trusted regular file.")
+            os.chmod(path, 0o600)
+        previous_umask = os.umask(0o077)
+        try:
+            with sqlite3.connect(path, timeout=5) as database:
+                database.execute("PRAGMA journal_mode=DELETE")
+                database.execute("PRAGMA synchronous=FULL")
+                database.execute("PRAGMA trusted_schema=OFF")
+                database.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS workspace_processes (
+                        process_id TEXT PRIMARY KEY,
+                        workspace_id TEXT NOT NULL,
+                        project_id TEXT NOT NULL,
+                        snapshot_id TEXT NOT NULL,
+                        snapshot_digest TEXT NOT NULL,
+                        source_generation TEXT NOT NULL,
+                        script TEXT NOT NULL,
+                        package_manager TEXT NOT NULL,
+                        pid INTEGER NOT NULL,
+                        started_at_utc TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        exit_code INTEGER,
+                        output_json TEXT NOT NULL,
+                        next_sequence INTEGER NOT NULL
+                    )
+                    """
+                )
+                check = database.execute("PRAGMA quick_check").fetchone()
+                if check is None or check[0] != "ok":
+                    raise RuntimeError("Workspace process history database integrity check failed.")
+        except sqlite3.Error as exc:
+            raise RuntimeError("Workspace process history database could not be initialized.") from exc
+        finally:
+            os.umask(previous_umask)
+        os.chmod(path, 0o600)
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+            raise PermissionError("Workspace process history database permissions are not private.")
+
+    def _load_history(self) -> None:
+        if self.history_path is None:
+            return
+        try:
+            with sqlite3.connect(self.history_path, timeout=5) as database:
+                rows = database.execute(
+                    """
+                    SELECT process_id, workspace_id, project_id, snapshot_id,
+                           snapshot_digest, source_generation, script,
+                           package_manager, pid, started_at_utc, status,
+                           exit_code, output_json, next_sequence
+                    FROM workspace_processes
+                    """
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise RuntimeError("Workspace process history could not be read.") from exc
+        for row in rows:
+            (
+                process_id, workspace_id, project_id, snapshot_id,
+                snapshot_digest, source_generation, script, package_manager,
+                pid, started_at_utc, status, exit_code, output_json, next_sequence,
+            ) = row
+            if (
+                not isinstance(process_id, str)
+                or not _PROCESS_ID.fullmatch(process_id)
+                or type(pid) is not int
+                or pid <= 0
+                or status not in {"running", "stopping", "completed", "failed", "stopped", "interrupted"}
+                or type(next_sequence) is not int
+                or next_sequence < 1
+            ):
+                raise RuntimeError("Workspace process history contains invalid identity or state.")
+            try:
+                identity = WorkspaceProcessIdentity(
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    snapshot_id=snapshot_id,
+                    snapshot_digest=snapshot_digest,
+                    source_generation=source_generation,
+                )
+                stored_output = json.loads(output_json)
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise RuntimeError("Workspace process history contains invalid workspace or output data.") from exc
+            if not isinstance(stored_output, list) or len(stored_output) > _MAX_LINES:
+                raise RuntimeError("Workspace process history output ring buffer is invalid.")
+            output: deque[tuple[int, str]] = deque(maxlen=_MAX_LINES)
+            for item in stored_output:
+                if (
+                    not isinstance(item, dict)
+                    or type(item.get("sequence")) is not int
+                    or item["sequence"] < 1
+                    or not isinstance(item.get("line"), str)
+                    or len(item["line"]) > _MAX_LINE_CHARS + 32
+                ):
+                    raise RuntimeError("Workspace process history output entry is invalid.")
+                output.append((item["sequence"], item["line"]))
+            recovered_status = "interrupted" if status in {"running", "stopping"} else status
+            record = _WorkspaceRecord(
+                process_id=process_id,
+                identity=identity,
+                script=script,
+                package_manager=package_manager,
+                process=None,
+                pid=pid,
+                started_at=time.monotonic(),
+                deadline=time.monotonic() + self.max_runtime_seconds,
+                output=output,
+                next_sequence=next_sequence,
+                status=recovered_status,
+                exit_code=None if recovered_status == "interrupted" else exit_code,
+                started_at_utc=started_at_utc,
+            )
+            self._records[process_id] = record
+            if recovered_status != status:
+                self._persist_record(record)
+
+    def _persist_record(self, record: _WorkspaceRecord) -> None:
+        if self.history_path is None:
+            return
+        with record.lock:
+            identity = record.identity
+            output = [
+                {"sequence": sequence, "line": line}
+                for sequence, line in record.output
+            ]
+            values = (
+                record.process_id,
+                identity.workspace_id,
+                identity.project_id,
+                identity.snapshot_id,
+                identity.snapshot_digest,
+                identity.source_generation,
+                record.script,
+                record.package_manager,
+                record.pid,
+                record.started_at_utc,
+                record.status,
+                record.exit_code,
+                json.dumps(output, ensure_ascii=False, separators=(",", ":")),
+                record.next_sequence,
+            )
+        try:
+            with self._db_lock:
+                with sqlite3.connect(self.history_path, timeout=5, isolation_level=None) as database:
+                    database.execute("PRAGMA synchronous=FULL")
+                    database.execute("BEGIN IMMEDIATE")
+                    database.execute(
+                        """
+                        INSERT INTO workspace_processes (
+                            process_id, workspace_id, project_id, snapshot_id,
+                            snapshot_digest, source_generation, script,
+                            package_manager, pid, started_at_utc, status,
+                            exit_code, output_json, next_sequence
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(process_id) DO UPDATE SET
+                            workspace_id=excluded.workspace_id,
+                            project_id=excluded.project_id,
+                            snapshot_id=excluded.snapshot_id,
+                            snapshot_digest=excluded.snapshot_digest,
+                            source_generation=excluded.source_generation,
+                            script=excluded.script,
+                            package_manager=excluded.package_manager,
+                            pid=excluded.pid,
+                            started_at_utc=excluded.started_at_utc,
+                            status=excluded.status,
+                            exit_code=excluded.exit_code,
+                            output_json=excluded.output_json,
+                            next_sequence=excluded.next_sequence
+                        """,
+                        values,
+                    )
+                    database.execute("COMMIT")
+        except sqlite3.Error as exc:
+            raise RuntimeError("Workspace process history write failed closed.") from exc
 
     def start(
         self,
@@ -87,10 +290,18 @@ class WorkspaceProcessTable:
                 script=script,
                 package_manager=package_manager,
                 process=process,
+                pid=process.pid,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
             )
             self._records[record.process_id] = record
+            try:
+                self._persist_record(record)
+            except Exception:
+                self._signal_group(record, signal.SIGKILL)
+                process.wait()
+                self._records.pop(record.process_id, None)
+                raise
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True)
             record.reader.start()
             record.watcher = threading.Thread(target=self._watch, args=(record,), daemon=True)
@@ -101,6 +312,7 @@ class WorkspaceProcessTable:
         with record.lock:
             record.output.append((record.next_sequence, line))
             record.next_sequence += 1
+        self._persist_record(record)
 
     @staticmethod
     def _decode_output_line(raw: bytes) -> str:
@@ -110,7 +322,8 @@ class WorkspaceProcessTable:
         return line
 
     def _drain(self, record: _WorkspaceRecord) -> None:
-        stream = record.process.stdout
+        process = record.process
+        stream = process.stdout if process is not None else None
         if stream is None:
             return
         pending = bytearray()
@@ -125,31 +338,44 @@ class WorkspaceProcessTable:
                     pending = bytearray(remainder)
                     self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:
-                    self._append(record, pending[:_MAX_LINE_CHARS].decode("utf-8", errors="replace") + " … [line truncated]")
+                    self._append(record, self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS])))
                     pending.clear()
             if pending:
                 self._append(record, self._decode_output_line(bytes(pending)))
+        except Exception:
+            self._signal_group(record, signal.SIGKILL)
+            with record.lock:
+                record.status = "failed"
+            try:
+                self._persist_record(record)
+            except RuntimeError:
+                pass
         finally:
             stream.close()
 
     @staticmethod
     def _signal_group(record: _WorkspaceRecord, sig: int) -> None:
         try:
-            os.killpg(record.process.pid, sig)
+            os.killpg(record.pid, sig)
         except ProcessLookupError:
             pass
 
     def _watch(self, record: _WorkspaceRecord) -> None:
+        process = record.process
+        if process is None:
+            return
         try:
-            code = record.process.wait(timeout=max(0.0, record.deadline - time.monotonic()))
+            code = process.wait(timeout=max(0.0, record.deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             self._signal_group(record, signal.SIGKILL)
-            code = record.process.wait()
+            code = process.wait()
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
             record.exit_code = code
-            record.status = "stopped" if record.stop_requested else ("completed" if code == 0 else "failed")
+            if record.status != "failed":
+                record.status = "stopped" if record.stop_requested else ("completed" if code == 0 else "failed")
+        self._persist_record(record)
 
     def _get(self, process_id: str, identity: WorkspaceProcessIdentity) -> _WorkspaceRecord:
         if not isinstance(identity, WorkspaceProcessIdentity):
@@ -179,25 +405,30 @@ class WorkspaceProcessTable:
         if not isinstance(grace_seconds, (int, float)) or not 0 <= grace_seconds <= 10:
             raise ValueError("Stop grace period is invalid.")
         record = self._get(process_id, identity)
+        process = record.process
+        if process is None:
+            return self._public(record)
         with record.lock:
-            if record.status not in {"running", "stopping"} or record.process.poll() is not None:
+            if record.status not in {"running", "stopping"} or process.poll() is not None:
                 return self._public(record)
             record.stop_requested = True
             record.status = "stopping"
+        self._persist_record(record)
         self._signal_group(record, signal.SIGTERM)
         try:
-            record.process.wait(timeout=grace_seconds)
+            process.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
             self._signal_group(record, signal.SIGKILL)
-            record.process.wait()
+            process.wait()
         if record.reader is not None:
             record.reader.join(timeout=5)
         if record.watcher is not None:
             record.watcher.join(timeout=5)
         with record.lock:
-            record.exit_code = record.process.returncode
+            record.exit_code = process.returncode
             record.status = "stopped"
-            return self._public(record)
+        self._persist_record(record)
+        return self._public(record)
 
     def list(self, *, identity: WorkspaceProcessIdentity) -> list[dict[str, object]]:
         if not isinstance(identity, WorkspaceProcessIdentity):
@@ -213,7 +444,7 @@ class WorkspaceProcessTable:
             "workspace_id": record.identity.workspace_id,
             "script": record.script,
             "package_manager": record.package_manager,
-            "pid": record.process.pid,
+            "pid": record.pid,
             "started_at": record.started_at_utc,
             "status": record.status,
             "exit_code": record.exit_code,
@@ -223,17 +454,31 @@ class WorkspaceProcessTable:
         with self._lock:
             active = [r for r in self._records.values() if r.status in {"running", "stopping"}]
         for record in active:
+            process = record.process
+            if process is None:
+                with record.lock:
+                    record.status = "interrupted"
+                    record.exit_code = None
+                self._persist_record(record)
+                continue
             with record.lock:
-                record.stop_requested = True
                 record.status = "stopping"
+            self._persist_record(record)
             self._signal_group(record, signal.SIGTERM)
         for record in active:
+            process = record.process
+            if process is None:
+                continue
             try:
-                record.process.wait(timeout=3)
+                process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self._signal_group(record, signal.SIGKILL)
-                record.process.wait()
+                process.wait()
             if record.reader is not None:
                 record.reader.join(timeout=5)
             if record.watcher is not None:
                 record.watcher.join(timeout=5)
+            with record.lock:
+                record.status = "interrupted"
+                record.exit_code = process.returncode
+            self._persist_record(record)

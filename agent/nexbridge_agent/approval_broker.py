@@ -282,3 +282,44 @@ class OwnerApprovalBroker:
         if not approved:
             raise PermissionError("Persetujuan pemilik untuk menghentikan proses ditolak.")
         return self.authority.issue(request)
+
+
+    async def approve_workspace_git(
+        self,
+        *,
+        request_id: str,
+        workspace: BoundWorkspace,
+        process_id: str,
+        argv: list[str],
+        operator_email: str | None = None,
+    ) -> SignedApprovalGrant:
+        """Approve one exact Git index mutation in a single managed workspace."""
+        if not isinstance(workspace, BoundWorkspace) or workspace.project_id not in self.granted_projects:
+            raise PermissionError("Git mutation requires an authorized Project Store workspace.")
+        request = WorkspaceApprovalRequest.create_git_operation(
+            request_id=request_id,
+            argv=argv,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            snapshot_digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            workspace_id=workspace.workspace_id,
+            process_id=process_id,
+        )
+        rendered = (
+            f"Approved Git mutation in workspace: {_safe_argv_display(argv)}\n"
+            f"project ID: {workspace.project_id}\n"
+            f"snapshot ID: {workspace.snapshot_id}\n"
+            f"workspace ID: {workspace.workspace_id}\n"
+            f"managed process ID: {process_id}\n"
+            f"approval fingerprint: {request.command_sha256}"
+        )
+        approved = await self.prompt.approve(
+            project=workspace.project_id,
+            operation="git_operation",
+            command=rendered,
+            operator=self._operator_label(operator_email),
+        )
+        if not approved:
+            raise PermissionError("Persetujuan pemilik untuk Git mutation ditolak.")
+        return self.authority.issue(request)

@@ -45,7 +45,7 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
     if (typeof message.type !== "string") return;
     received.push(message.type);
     if (message.type === "list_folders") {
-      agent.send(JSON.stringify({
+      (event.currentTarget as WebSocket).send(JSON.stringify({
         type: "folder_list",
         request_id: message.request_id,
         folders: [{ name: "e2e-fixture" }],

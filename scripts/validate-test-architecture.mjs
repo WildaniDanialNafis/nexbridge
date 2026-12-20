@@ -1,4 +1,4 @@
-import { readFile, access } from "node:fs/promises";
+import { readFile, access, readdir } from "node:fs/promises";
 
 const matrixPath = "docs/PRODUCTION_READINESS_TEST_MATRIX.md";
 const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
@@ -19,9 +19,9 @@ const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "RE
 const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(prefix + "-")));
 const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "evidence-ledger", "readiness-gate"];
+const requiredJobs = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
-const gateNeeds = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "evidence-ledger"];
+const gateNeeds = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
 const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
@@ -59,7 +59,37 @@ const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
 
+// Test IDs must occur in executable source, not merely in the matrix or runbook.
+async function sourceFiles(directory) {
+  let entries;
+  try { entries = await readdir(directory, { withFileTypes: true }); }
+  catch { return []; }
+  const files = [];
+  for (const entry of entries) {
+    const full = directory + "/" + entry.name;
+    if (entry.isDirectory()) files.push(...await sourceFiles(full));
+    else if (entry.isFile() && /\\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
+  }
+  return files;
+}
+const executableFiles = (await Promise.all(["agent/tests", "tests", "scripts"].map(sourceFiles))).flat();
+const executableText = (await Promise.all(executableFiles.map(file => readFile(file, "utf8")))).join("\\n");
+const executableIds = new Set(executableText.match(/\\b[A-Z][A-Z0-9]*-\\d{3}\\b/g) ?? []);
+const unboundIds = ids.filter(testId => !executableIds.has(testId));
+const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
+const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
+  .filter(testId => !new RegExp("\\\\b" + testId + "\\\\b").test(fullGraphText));
+const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
+const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\\\b" + testId + "\\\\b").test(hostFixtureText));
+const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
+const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
+
 const problems = [];
+if (unboundIds.length) problems.push("Test IDs without explicit executable-source mapping: " + unboundIds.join(", "));
+if (missingGraphCases.length) problems.push("Full service-graph harness lacks explicit cases: " + missingGraphCases.join(", "));
+if (missingFixtureCases.length) problems.push("Host fixture lacks explicit cases: " + missingFixtureCases.join(", "));
+if (!graphJobWired) problems.push("Full service-graph harness is not executed by a dedicated CI job.");
+if (!hostJobWired) problems.push("Host fixture is not executed by a dedicated Linux CI job.");
 if (!ids.length) problems.push("No Test ID rows found in the canonical matrix.");
 if (uniqueIds.size !== ids.length) problems.push("Duplicate Test IDs found in the canonical matrix.");
 if (missingPrefixes.length) problems.push("Missing matrix domains: " + missingPrefixes.join(", "));
@@ -78,7 +108,7 @@ if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is no
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));
 console.log("CI gate dependencies: " + gateNeeds.join(", "));
-console.log("Host runbook cases: " + hostIds.length);
+console.log("Host runbook cases: " + hostIds.length);\nconsole.log("Test IDs explicitly referenced by executable sources: " + executableIds.size + "/" + ids.length);
 console.log("Full service-graph E2E harness: " + (fullGraphHarnessExists ? "present" : "MISSING"));
 console.log("Controlled host fixture: " + (hostFixtureExists ? "present" : "MISSING"));
 console.log("Machine-readable report wiring: " + (reportWiringValid ? "present" : "MISSING"));

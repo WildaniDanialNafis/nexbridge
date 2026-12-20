@@ -96,7 +96,7 @@ jobs:
         if: always()
         run: |
           if [ ! -f agent-pytest-results.xml ]; then
-            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > agent-pytest-results.xml
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > agent-pytest-results.xml
           fi
       - name: Write Python evidence provenance
         if: always()
@@ -188,7 +188,7 @@ jobs:
         run: |
           mkdir -p test-results
           if [ ! -f test-results/dashboard-junit.xml ]; then
-            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > test-results/dashboard-junit.xml
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/dashboard-junit.xml
           fi
       - name: Write Dashboard evidence provenance
         if: always()
@@ -228,7 +228,7 @@ jobs:
         run: |
           mkdir -p test-results
           if [ ! -f test-results/worker-runtime-junit.xml ]; then
-            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > test-results/worker-runtime-junit.xml
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/worker-runtime-junit.xml
           fi
       - name: Write Worker evidence provenance
         if: always()

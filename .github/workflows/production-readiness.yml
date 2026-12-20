@@ -103,7 +103,32 @@ jobs:
       - name: Write Python evidence provenance
         if: always()
         run: |
-          printf '{"schema_version":1,"candidate_sha":"%s","job":"python-agent","reports":["agent-pytest-results.xml"]}\n' "$GITHUB_SHA" > python-agent-evidence.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["agent-pytest-results.xml"];
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (manifest.job !== "python-agent") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("python-agent-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
       - name: Upload Python test report and provenance
         if: always()
         uses: actions/upload-artifact@v6
@@ -211,7 +236,32 @@ jobs:
       - name: Write Dashboard evidence provenance
         if: always()
         run: |
-          printf '{"schema_version":1,"candidate_sha":"%s","job":"dashboard-browser","reports":["test-results/dashboard-junit.xml"]}\n' "$GITHUB_SHA" > dashboard-browser-evidence.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/dashboard-junit.xml"];
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (manifest.job !== "dashboard-browser") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("dashboard-browser-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
       - name: Upload Dashboard browser report and provenance
         if: always()
         uses: actions/upload-artifact@v6
@@ -251,7 +301,32 @@ jobs:
       - name: Write Worker evidence provenance
         if: always()
         run: |
-          printf '{"schema_version":1,"candidate_sha":"%s","job":"worker-runtime","reports":["test-results/worker-runtime-junit.xml"]}\n' "$GITHUB_SHA" > worker-runtime-evidence.json
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/worker-runtime-junit.xml"];
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (manifest.job !== "worker-runtime") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("worker-runtime-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
       - name: Upload Worker runtime report and provenance
         if: always()
         uses: actions/upload-artifact@v6

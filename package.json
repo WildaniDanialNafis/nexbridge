@@ -21,7 +21,8 @@
     "verify:install:lan": "node scripts/verify-install.mjs --lan",
     "test:dashboard:browser": "playwright test",
     "test:worker:runtime": "mkdir -p test-results && node --test --test-reporter=junit --test-reporter-destination=test-results/worker-runtime-junit.xml tests/worker-runtime.test.mjs",
-    "validate:test-inventory": "node scripts/validate-test-architecture.mjs && node --test scripts/build-readiness-ledger.test.mjs"
+    "validate:test-inventory": "node scripts/validate-test-architecture.mjs && node --test scripts/build-readiness-ledger.test.mjs",
+    "qa:ci": "npm run verify:install && npm run validate:test-inventory && npm run lint && npm run build && npm run test:bridge && npm run test:worker"
   },
   "dependencies": {
     "next": "16.5.3",

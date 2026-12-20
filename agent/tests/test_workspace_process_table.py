@@ -4,7 +4,6 @@ import os
 import tempfile
 import time
 import unittest
-from pathlib import Path
 
 from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
@@ -30,7 +29,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                     identity=identity(),
                     workspace_fd=fd,
                     argv=["/usr/bin/python3", "-c", "print('workspace-ok')"],
-                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1", "PYTHONPATH": os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))},
                 )
             finally:
                 os.close(fd)

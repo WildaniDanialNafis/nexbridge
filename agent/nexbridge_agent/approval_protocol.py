@@ -202,8 +202,11 @@ class ApprovalRequest:
                 raise ValueError("Snapshot digest is invalid.")
             if not re.fullmatch(r"[a-f0-9]{64}", source_generation):
                 raise ValueError("Source generation is invalid.")
-        if operation == "package_script" and not all(isinstance(value, str) for value in snapshot_values):
-            raise ValueError("Package script approval requires an immutable snapshot identity.")
+        if operation == "package_script":
+            if not all(isinstance(value, str) for value in snapshot_values):
+                raise ValueError("Package script approval requires an immutable snapshot identity.")
+            if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", project_path.name):
+                raise ValueError("Package script project ID is invalid.")
         if operation != "package_script" and any(value is not None for value in snapshot_values):
             raise ValueError("Snapshot identity is only valid for package_script.")
         project = canonical_project_path(project_path, granted_root)
@@ -408,7 +411,7 @@ class HMACGrantAuthority:
         if not math.isfinite(now):
             raise RuntimeError("Clock broker tidak valid.")
         claims = {
-            "v": 1,
+            "v": 2,
             "instance": self._instance_id,
             "nonce": secrets.token_urlsafe(24),
             "request": {
@@ -492,7 +495,7 @@ class HMACGrantAuthority:
             not isinstance(claims, dict)
             or set(claims) != required_claims
             or type(claims.get("v")) is not int
-            or claims["v"] != 1
+            or claims["v"] != 2
             or claims.get("instance") != self._instance_id
         ):
             return False

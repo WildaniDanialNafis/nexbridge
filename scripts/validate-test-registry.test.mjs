@@ -89,7 +89,7 @@ test("incomplete requirement coverage is diagnostic, not registry-integrity fail
   const root = await fixture(t);
   const result = await run(root);
   assert.equal(result.status, 2, result.stderr);
-  assert.match(result.stdout, /Registry coverage: INCOMPLETE/);
+  assert.match(result.stderr, /Registry coverage: INCOMPLETE/);
   assert.match(result.stderr, /UNMAPPED: BASE-001/);
   assert.doesNotMatch(result.stderr, /Registry integrity: FAIL/);
 });

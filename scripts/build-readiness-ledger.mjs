@@ -1,5 +1,6 @@
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const args = process.argv.slice(2);
 function option(name, fallback) {
@@ -21,36 +22,14 @@ if (!rows.length) throw new Error("No Test ID rows were found in the production 
 const matrixIds = new Set(rows.map(row => row[1]));
 if (matrixIds.size !== rows.length) throw new Error("Duplicate Test IDs exist in the production readiness matrix.");
 
-async function collectXmlFiles(target) {
-  let info;
-  try { info = await readdir(target, { withFileTypes: true }); }
-  catch { return []; }
-  const files = [];
-  for (const entry of info) {
-    const full = path.join(target, entry.name);
-    if (entry.isDirectory()) files.push(...await collectXmlFiles(full));
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith(".xml")) files.push(full);
-  }
-  return files;
+const parser = spawnSync("python3", ["scripts/parse-junit-reports.py", reportsRoot], { encoding: "utf8" });
+if (parser.error) throw parser.error;
+if (parser.status !== 0) {
+  throw new Error("JUnit report parsing failed: " + (parser.stderr || parser.stdout || "unknown parser error"));
 }
-const reportFiles = await collectXmlFiles(reportsRoot);
-const reportCases = [];
-for (const file of reportFiles) {
-  const xml = await readFile(file, "utf8");
-  for (const match of xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const attrs = match[1];
-    const body = match[2] ?? "";
-    const name = attrs.match(/\bname="([^"]*)"/)?.[1] ?? "";
-    const classname = attrs.match(/\bclassname="([^"]*)"/)?.[1] ?? "";
-    const identity = `${classname} ${name}`;
-    const taggedIds = identity.match(/\b[A-Z]+-\d{3}\b/g) ?? [];
-    reportCases.push({
-      file, name, classname, identity, taggedIds,
-      failed: /<(failure|error)\b/.test(body),
-      skipped: /<skipped\b/.test(body),
-    });
-  }
-}
+const parsedReports = JSON.parse(parser.stdout);
+const reportFiles = parsedReports.reportFiles;
+const reportCases = parsedReports.reportCases;
 const reportedIds = new Set(reportCases.flatMap(item => item.taggedIds));
 const unknownReportIds = [...reportedIds].filter(testId => !matrixIds.has(testId));
 if (unknownReportIds.length) {

@@ -34,7 +34,7 @@ def main() -> int:
                 classname = element.attrib.get("classname", "")
                 identity = f"{classname} {name}"
                 import re
-                ids = re.findall(r"\b[A-Z][A-Z0-9]*-\\d{3}\b", identity)
+                ids = re.findall(r"\b[A-Z][A-Z0-9]*-\d{3}\b", identity)
                 descendants = {local_name(child.tag) for child in element.iter() if child is not element}
                 cases.append({
                     "file": path.as_posix(),

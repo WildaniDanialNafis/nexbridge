@@ -19,7 +19,7 @@ const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "RE
 const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(`${prefix}-`)));
 const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "readiness-gate"];
+const requiredJobs = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes(`  ${job}:`));
 const gateNeeds = ["python-agent", "application-qa", "dashboard-browser", "worker-runtime"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes(`      - ${job}`));
@@ -31,6 +31,8 @@ const harnesses = [
   "tests/worker-runtime.test.mjs",
   "agent/tests",
   "scripts/bridge-utils.test.mjs",
+  "scripts/build-readiness-ledger.mjs",
+  "scripts/build-readiness-ledger.test.mjs",
 ];
 const missingHarnesses = [];
 for (const harness of harnesses) {
@@ -48,13 +50,13 @@ if (missingJobs.length) problems.push(`Missing CI jobs: ${missingJobs.join(", ")
 if (missingGateDependencies.length) problems.push(`Readiness gate omits jobs: ${missingGateDependencies.join(", ")}`);
 if (missingHostCases.length) problems.push(`Host runbook cases missing: ${missingHostCases.join(", ")}`);
 if (missingHarnesses.length) problems.push(`Harness paths missing: ${missingHarnesses.join(", ")}`);
-if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");
+if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");\nif (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
 
 console.log(`Test architecture inventory: ${ids.length} unique Test IDs`);
 console.log(`Layers: ${requiredLayers.join(", ")}`);
 console.log(`CI gate dependencies: ${gateNeeds.join(", ")}`);
 console.log(`Host runbook cases: ${hostIds.length}`);
-console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");
+console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");\nconsole.log("Commit-bound per-Test-ID evidence ledger: wired into CI");
 if (problems.length) {
   for (const problem of problems) console.error(`FAIL: ${problem}`);
   process.exitCode = 1;

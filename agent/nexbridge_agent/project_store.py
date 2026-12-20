@@ -80,6 +80,7 @@ class ProjectStore:
         max_depth: int = _DEFAULT_MAX_DEPTH,
         max_path_bytes: int = _DEFAULT_MAX_PATH_BYTES,
         workspace_gid: int | None = None,
+        project_write_gid: int | None = None,
     ) -> None:
         self.source_root = self._existing_directory(source_root, "source root")
         selected_workspace_gid = os.getegid() if workspace_gid is None else workspace_gid
@@ -88,6 +89,12 @@ class ProjectStore:
         if selected_workspace_gid not in {os.getegid(), *os.getgroups()}:
             raise PermissionError("Project Store must belong to the dedicated workspace group.")
         self.workspace_gid = selected_workspace_gid
+        selected_project_write_gid = os.getegid() if project_write_gid is None else project_write_gid
+        if type(selected_project_write_gid) is not int or selected_project_write_gid <= 0:
+            raise ValueError("Project-write group must be a non-root numeric GID.")
+        if selected_project_write_gid not in (set(os.getgroups()) | {os.getegid()}):
+            raise PermissionError("Project Store must belong to the dedicated project-write group.")
+        self.project_write_gid = selected_project_write_gid
         self.store_root = self._existing_directory(store_root, "store root")
         if self.source_root == self.store_root:
             raise ValueError("Source and Project Store roots must be separate.")
@@ -111,8 +118,10 @@ class ProjectStore:
         self.workspaces_root = self.store_root / "workspaces"
         self.staging_root = self.store_root / "staging"
         self.workspace_records_root = self.store_root / "workspace-records"
+        self.transactions_root = self.store_root / "publication-transactions"
         self._workspace_lock = threading.RLock()
-        for directory in (self.snapshots_root, self.workspaces_root, self.staging_root, self.workspace_records_root):
+        self._publication_lock = threading.RLock()
+        for directory in (self.snapshots_root, self.workspaces_root, self.staging_root, self.workspace_records_root, self.transactions_root):
             directory.mkdir(mode=0o700, exist_ok=True)
             reject_extended_acl(directory, f"Project Store {directory.name} directory")
             info = directory.lstat()

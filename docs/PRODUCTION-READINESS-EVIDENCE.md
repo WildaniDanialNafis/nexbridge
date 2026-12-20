@@ -14,7 +14,7 @@
 - Managed Executor process metadata and the bounded output tail are stored in a separate Executor-owned SQLite history database with private directory/file permissions. Interrupted active records are marked failed with an explicit recovery log entry after an Executor restart; this is repository-level implementation and still requires host restart validation.
 - Agent and Executor systemd unit templates are provided under deploy/systemd. The Executor unit requires a dedicated user manager; the command launcher applies a transient systemd user-scope sandbox with PrivateUsers, NoNewPrivileges, ProtectSystem, ProtectHome, private temporary/device namespaces, kernel hardening, and project/cache-only writable paths. Protected key/state/socket paths are hidden from command subprocesses.
 - The templates and entrypoints are repository code only. No Linux users/groups, ACLs, project mounts, keys, environment files, services, or host permissions have been created or validated by this change.
-- Package-script approval fingerprints include the exact package.json bytes, but the source tree is still mutable between approval and package-manager file access. Immutable Executor-owned snapshots are not implemented.
+- Package-script approval fingerprints include the exact package.json bytes, but the source tree is still mutable between approval and package-manager file access. Immutable snapshots, a trusted Project Store / Snapshot Publisher, and isolated per-execution workspaces are not implemented. The Executor must not retain source-project access in the replacement model.
 - CI success does not establish actual SO_PEERCRED UID separation, systemd user-manager behavior, mount/ACL isolation, or command-sandbox enforcement on the target Ubuntu host.
 
 ## Release-blocking requirements
@@ -26,10 +26,10 @@ A production release MUST remain blocked until every requirement below has repro
 | Agent identity | Dedicated non-login UID; no owner home, SSH, cloud, or browser credentials; service-level filesystem restrictions | PARTIAL — unit template only; no host account or test |
 | Owner Broker | Owner-session TTY approval; kernel peer UID verification; private IPC lifecycle; fail closed if unavailable | PARTIAL — runtime entrypoint exists; no real owner/Agent UID test |
 | Executor identity | Dedicated non-login UID/container; no Agent-readable grant key; minimal environment and explicit mounts | PARTIAL — runtime entrypoint, replay DB, and unit template exist; no host validation |
-| Project grants | Explicit grant/revoke workflow; per-project isolation; no wildcard Downloads access; symlink and race-resistant path handling | BLOCKED — static allowlists only; no provisioning/revocation or race-safe handoff |
+| Project grants and source custody | Explicit grant/revoke workflow; trusted Project Store; no Executor source access; race-resistant snapshot and workspace handoff | BLOCKED — static allowlists only; legacy direct-source provisioning is disabled; replacement service and grant lifecycle are not implemented |
 | All execution paths | Package scripts, Bash, terminal, Git, process start/read/stop/restart use Broker→Executor; no direct Agent subprocess fallback | PARTIAL — code paths migrated; live service integration not host-tested |
 | Approval integrity | Owner sees exact executable, argv, script content/digest, project and cwd; grant binds all of them, executor instance and expiry; replay/mismatch rejected | PARTIAL — signed grants and persistent Executor nonce storage implemented; no host adversarial proof |
-| Long-running processes | Broker-mediated start/read/stop; stop requires fresh approval; bounded output, process groups, cleanup and restart semantics | PARTIAL — lifecycle RPC, sandbox command builder, and bounded persistent process history exist; live service restart, process cleanup, and host recovery unverified on Ubuntu |
+| Long-running processes and publication | Broker-mediated start/read/stop; bounded output; process-group termination; publish once after normal exit/owner stop; generation conflict detection; separate execution/publication status; crash recovery | BLOCKED — process lifecycle exists, but workspace publication and durable publication status/recovery are not implemented |
 | Audit | Local and remote append-oriented records; audit failure blocks mutations; retention and operational access documented | PARTIAL — local/remote records exist; cryptographic tamper evidence and key lifecycle remain |
 | Network identity | Cloudflare Access enforced for remote dashboard/operator; separate Agent service identity; rate limits and audit verified | PARTIAL — Worker controls exist; account configuration and end-to-end host verification remain |
 | Host integration | Real Ubuntu multi-UID tests for file reads/writes, socket peer identity, grant secrecy, service restart, shutdown and failure injection | BLOCKED — not run |
@@ -60,11 +60,11 @@ A production release MUST remain blocked until every requirement below has repro
 
 ## Next implementation sequence
 
-1. Implement immutable Executor-owned project snapshots and bind the complete snapshot digest to owner approval before launch.
-2. Implement a safe owner-managed project grant/revoke workflow and reversible per-project ACL/mount provisioning.
-3. Run adversarial multi-UID Ubuntu tests for Agent/Broker/Executor socket identity, key secrecy, project metadata ACLs, command sandbox boundaries, replay persistence, shutdown, and failure injection.
-4. Verify actual systemd user-manager behavior and transient-scope cleanup on supported Ubuntu versions.
-5. Complete secure Git remote/config binding, credential provisioning/rotation, and tamper-evident audit lifecycle.
+1. Implement the separately isolated trusted Project Store / Snapshot Publisher; remove all Executor source-project access and replace the legacy provisioning/service model.
+2. Implement race-resistant immutable snapshot capture, canonical full-tree manifests, snapshot-bound owner approval, isolated workspaces, and a tested atomic source-generation switch.
+3. Implement owner-managed project grant/revoke and reversible per-project access provisioning; implement the approved publish-after-exit contract with conflict retention and crash recovery.
+4. Run adversarial multi-UID Ubuntu tests for Agent/Broker/Project Store/Executor identities, IPC, key secrecy, snapshot/workspace boundaries, publication conflicts, replay persistence, shutdown, and failure injection.
+5. Verify actual systemd service/user-manager behavior, transient-scope cleanup, atomic publication and crash recovery on the target Ubuntu host.
 6. Complete Cloudflare/deployment operations review, rollback/restore procedure, monitoring, and independent security review.
 7. Only then reconsider the production fail-closed guard.
 

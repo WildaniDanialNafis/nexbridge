@@ -1,0 +1,175 @@
+# NexBridge Production Readiness Test Matrix
+
+This is the canonical inventory of required tests for a Production GO decision. "Existing coverage" means a related test file exists; it does not mean the entire requirement is proven. Every case must eventually have an executable assertion and commit-specific evidence.
+
+**Statuses at matrix creation:** all new GO acceptance cases are **NOT RUN** until an actual execution is recorded. Existing suite status must be taken from a real CI run.
+
+## A. Baseline, build and regression
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| BASE-001 | Critical | Accepted Dashboard → Relay → Agent route remains functional | Existing bridge/worker tests + authorized staging E2E |
+| BASE-002 | Critical | Agent outbound WSS and correct device routing remain intact | Worker tests + host/staging E2E |
+| BASE-003 | High | Existing local approval cannot be bypassed | `test_approval*.py`, Agent integration |
+| BASE-004 | High | Project discovery and explicit project allowlist remain enforced | Agent tests |
+| BASE-005 | High | Package scripts, output, stop and restart behavior remain compatible | Agent/process tests |
+| BASE-006 | High | Git Manager fixed-argv and approval behavior remains intact | Existing Agent tests |
+| BASE-007 | High | LAN startup and host selection do not regress | bridge/LAN tests |
+| BASE-008 | Critical | Full repository QA passes on candidate SHA | `npm run qa:local` |
+| BASE-009 | High | Python compile emits no warning/error under `-W error` | compileall CI step |
+| BASE-010 | High | Lint reports zero warnings | ESLint CI step |
+
+## B. Active runtime integration
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| RUN-001 | Critical | Production entrypoint starts Broker, Project Store and Executor with expected socket identities | `test_service_runtime.py`, integration fixture |
+| RUN-002 | Critical | Broker workspace start obtains snapshot and creates workspace through Project Store | `test_broker_workspace_runtime.py` partial |
+| RUN-003 | Critical | Project Store opens workspace FD for the exact workspace identity | `test_project_store_service.py`, `test_unix_ipc.py` |
+| RUN-004 | Critical | FD transfer reaches active Executor runtime via SCM_RIGHTS | `test_workspace_executor_service.py` partial |
+| RUN-005 | Critical | Active Executor dispatches workspace RPC handler, not legacy handler | New runtime integration test |
+| RUN-006 | Critical | start/read/list/stop operate only on the same workspace identity | `test_executor_process_rpc.py`, `test_broker_process_rpc.py` partial |
+| RUN-007 | Critical | No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC | Existing Broker workspace tests; expand |
+| RUN-008 | Critical | Legacy path-based process routes are unreachable or fail closed | `test_production_entrypoint_guard.py` partial |
+| RUN-009 | High | Unknown, extra, missing, mistyped and oversized RPC fields fail closed | RPC protocol tests |
+| RUN-010 | High | RPC request IDs are correlated and replay-protected across all actions | Existing approval/RPC tests; expand |
+
+## C. Workspace filesystem isolation
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| ISO-001 | Critical | Workspace is created from the selected immutable snapshot | `test_project_store.py` |
+| ISO-002 | Critical | Workspace files have distinct inodes from source files | New Project Store adversarial test |
+| ISO-003 | Critical | Hardlinked source files are rejected before snapshot | `test_project_store.py` expand |
+| ISO-004 | Critical | Symlink files and directories are rejected without following targets | `test_project_store.py` expand |
+| ISO-005 | Critical | FIFO, socket, device and other special files are rejected | `test_project_store.py` expand |
+| ISO-006 | Critical | Traversal, absolute paths and normalized path collisions are rejected | `test_project_store.py` expand |
+| ISO-007 | Critical | Same-device bind mount / mount crossing is detected | Linux mount fixture + host test |
+| ISO-008 | High | File count, file size, total bytes, depth and path byte limits are enforced | `test_project_store.py` |
+| ISO-009 | Critical | Source mutation during snapshot is detected (TOCTOU) | `test_project_store.py` expand |
+| ISO-010 | Critical | Executor cannot read or write source project by path | Linux multi-UID integration |
+| ISO-011 | Critical | Executor cannot access another workspace | Linux multi-workspace integration |
+| ISO-012 | Critical | Executor cannot access Project Store internals or grant/replay state | Linux multi-UID integration |
+| ISO-013 | Critical | No source FD is inherited by Executor or child process | FD inheritance integration |
+| ISO-014 | High | Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused | `test_unix_ipc.py` + host |
+| ISO-015 | High | Workspace release cannot remove a workspace with active process/transaction | lifecycle integration |
+
+## D. Linux identity, IPC and sandbox
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| OS-001 | Critical | Agent, Broker, Project Store and Executor identities are distinct as designed | Host identity acceptance |
+| OS-002 | Critical | Unix socket peer credentials enforce the expected UID | `test_access_identity.py`, IPC tests |
+| OS-003 | Critical | Socket owner, group and mode reject unauthorized peers | IPC tests + host |
+| OS-004 | Critical | Executor privilege drop occurs before untrusted child execution | launcher integration |
+| OS-005 | Critical | Landlock rules are applied before child exec and failure is fail-closed | `test_landlock.py` + runtime integration |
+| OS-006 | Critical | Landlock allows required workspace/cache operations only | `test_landlock.py` + host |
+| OS-007 | Critical | Child process cannot escape restrictions or regain privileges | host adversarial process test |
+| OS-008 | High | Unsupported Landlock ABI or missing kernel support blocks production startup | Landlock tests |
+| OS-009 | High | systemd properties actually applied match the supported host configuration | host service test |
+| OS-010 | High | No assumption that user-scope PrivateDevices/mount namespaces work when host denies them | host service test |
+
+## E. Approval, grants, audit and replay resistance
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| AUTH-001 | Critical | Grant binds operation and exact argv | `test_approval_protocol.py` |
+| AUTH-002 | Critical | Grant binds project, snapshot ID and snapshot digest | approval/workspace tests |
+| AUTH-003 | Critical | Grant binds source generation and workspace ID | workspace grant tests |
+| AUTH-004 | Critical | Grant binds process ID for stop and cannot stop another process | `test_workspace_process_stop_approval.py` |
+| AUTH-005 | Critical | Any altered grant field invalidates signature | `test_approval_protocol.py` expand |
+| AUTH-006 | Critical | One-time grant cannot be replayed after success or failure | approval/replay tests |
+| AUTH-007 | Critical | Expired, malformed, wrong-UID and wrong-socket grants are rejected | approval/IPC tests |
+| AUTH-008 | Critical | Agent never receives signing key or raw grant | broker boundary integration |
+| AUTH-009 | High | Approval denial and timeout do not leak workspace/process resources | Broker lifecycle tests |
+| AUTH-010 | Critical | Audit persistence failure blocks protected execution | audit fail-closed test |
+| AUTH-011 | High | Audit records contain identity and outcome but no command secrets | `test_agent_audit.py`, audit tests |
+| AUTH-012 | High | Request ID replay is prevented across restart using durable state | durable replay integration |
+
+## F. Process lifecycle and concurrency
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| PROC-001 | Critical | Start returns unique process ID bound to workspace | `test_workspace_process_table.py`, controller tests |
+| PROC-002 | Critical | Read returns only output for authorized workspace/process | process RPC tests |
+| PROC-003 | Critical | List cannot disclose processes from another project/workspace | process RPC tests |
+| PROC-004 | Critical | Stop requires one-time workspace/process-bound approval | stop approval tests |
+| PROC-005 | Critical | Stop terminates entire process group and descendants | `test_workspace_process_launcher.py` expand |
+| PROC-006 | High | Final stdout/stderr and exit status remain readable after termination | lifecycle tests |
+| PROC-007 | High | Output size and sequence cursor limits are enforced | process table tests |
+| PROC-008 | High | One-shot terminal/Bash/Git operations do not enter managed process history | Agent/Broker integration |
+| PROC-009 | High | Duplicate process IDs and malformed status records fail closed | process table tests |
+| PROC-010 | Critical | Concurrent start/stop/read/list cannot corrupt lifecycle state | race tests |
+| PROC-011 | High | Broker list request correlation is unambiguous across multiple workspaces | Broker RPC tests |
+| PROC-012 | High | Repeated stop is idempotent or returns a defined safe terminal result | lifecycle tests |
+
+## G. Publication and source consistency
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| PUB-001 | Critical | Only Project Store can publish workspace changes | Project Store publisher integration |
+| PUB-002 | Critical | Publication requires eligible process terminal state | lifecycle/publication integration |
+| PUB-003 | Critical | Source generation is checked immediately before publication | generation tests |
+| PUB-004 | Critical | ABA source mutation changes generation and rejects stale publication | generation tests |
+| PUB-005 | Critical | Conflict rejects publication without partial source writes | atomic publication tests |
+| PUB-006 | Critical | Interrupted publication is recoverable and idempotent | transaction journal tests |
+| PUB-007 | High | Workspace remains available after conflict/failure for owner recovery | lifecycle tests |
+| PUB-008 | High | Execution and publication statuses are independently observable | API contract tests |
+| PUB-009 | High | Publication rejects unsafe output entries and metadata changes | filesystem adversarial tests |
+| PUB-010 | High | Successful publication preserves expected modes and content digest | publisher tests |
+
+## H. Durability, crash recovery and cleanup
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| REC-001 | Critical | Broker restart restores process-to-workspace mappings | durable Broker registry test |
+| REC-002 | Critical | Executor restart restores process state/output or marks recovery-required safely | durable Executor state test |
+| REC-003 | Critical | Crash before process start leaves no leaked workspace | failure injection |
+| REC-004 | Critical | Crash after workspace creation but before approval is recoverable/cleanable | failure injection |
+| REC-005 | Critical | Crash after approval but before Executor start cannot reuse stale grant | failure injection |
+| REC-006 | Critical | Crash during process execution preserves workspace and recovery state | failure injection |
+| REC-007 | Critical | Crash during publication yields atomic recoverable transaction | failure injection |
+| REC-008 | High | Crash after publication but before acknowledgement does not publish twice | idempotency test |
+| REC-009 | High | Approval rejection/timeout cleans up only safe unstarted workspace | Broker tests |
+| REC-010 | High | Cleanup never deletes workspace with active process or pending transaction | lifecycle tests |
+| REC-011 | High | Disk-full, permission and journal corruption fail closed | storage fault injection |
+| REC-012 | High | Recovery and cleanup are safe under concurrent restart/retry | race tests |
+
+## I. Quality, supply chain and delivery controls
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| QUAL-001 | Critical | Existing full QA suite passes on exact candidate SHA | Production Readiness CI |
+| QUAL-002 | High | All Python tests pass with warnings treated as errors | pytest CI |
+| QUAL-003 | High | Python compileall passes with warnings treated as errors | compileall CI |
+| QUAL-004 | High | ESLint has zero warnings | ESLint CI |
+| QUAL-005 | High | TypeScript and production build pass | existing QA |
+| QUAL-006 | High | npm audit has no unresolved moderate/high/critical vulnerabilities | dependency audit |
+| QUAL-007 | High | No secrets appear in test artifacts or logs | secret-safe CI review |
+| QUAL-008 | High | CI is triggered on feature branch pushes and pull requests | workflow trigger test |
+| QUAL-009 | High | CI token is read-only and workflow cannot push code | workflow permission review |
+| QUAL-010 | High | Test evidence is attached to exact commit and reproducible | CI evidence review |
+
+## J. Target Ubuntu host acceptance
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| HOST-001 | Critical | Dedicated service identities exist with correct UID/GID and no interactive login | target Ubuntu |
+| HOST-002 | Critical | Agent cannot access Executor socket/key/store; Executor can access only approved IPC | target Ubuntu |
+| HOST-003 | Critical | SCM_RIGHTS workspace FD transfer works with real peer credentials | target Ubuntu |
+| HOST-004 | Critical | Source descriptors are absent from Executor and descendants | target Ubuntu |
+| HOST-005 | Critical | Landlock kernel ABI and actual enforcement are verified | target Ubuntu |
+| HOST-006 | Critical | Source read/write attempts fail while workspace operations succeed | target Ubuntu |
+| HOST-007 | Critical | Mount/bind-mount crossing behavior is verified on target kernel | target Ubuntu |
+| HOST-008 | Critical | Process group stop/reap works with real child trees | target Ubuntu |
+| HOST-009 | High | Broker/Executor service restart and recovery work under systemd | target Ubuntu |
+| HOST-010 | High | Service startup fails closed when required security properties are unavailable | target Ubuntu |
+
+## Test inventory rules
+
+1. Keep IDs stable; never reuse an ID for a different requirement.
+2. Add new cases rather than silently changing expected behavior.
+3. Link each executable test to one or more IDs in its docstring or test parameter ID.
+4. If a requirement cannot yet be tested, record the missing prerequisite and mark BLOCKED; do not omit it.
+5. A passing unit test cannot close a runtime, host, recovery, or end-to-end requirement by itself.
+6. The GO report must list all Critical/High IDs and their latest evidence.

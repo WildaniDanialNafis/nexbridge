@@ -53,7 +53,7 @@ async function fixture(t, xml = "", mapped = {}) {
   return { root, matrixPath, registryPath, reports, output: path.join(root, "ledger.json") };
 }
 
-function run(paths, extra = []) {
+function run(paths, extra = [], jobResults = {
   return spawnSync(process.execPath, [
     "scripts/build-readiness-ledger.mjs",
     "--matrix", paths.matrixPath,
@@ -65,7 +65,7 @@ function run(paths, extra = []) {
   ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify({
     "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
     "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
-  }),
+  }) }) {
     GITHUB_REPOSITORY: "WildaniDanialNafis/nexbridge",
     GITHUB_WORKFLOW: "NexBridge Production Readiness",
     GITHUB_WORKFLOW_SHA: sha,
@@ -88,6 +88,24 @@ test("only explicitly tagged passing JUnit cases produce PASS", async t => {
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "BASE-008").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "BLOCKED");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("CI job failures remain visible separately from unmapped Test ID evidence", async t => {
+  const paths = await fixture(t);
+  const result = run(paths, [], {
+    "python-agent": { result: "failure", outputs: { pytest_result: "failure", compile_result: "success" } },
+    "dashboard-browser": { result: "failure", outputs: {} },
+    "worker-runtime": { result: "success", outputs: {} },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.deepEqual(ledger.ci_job_summary.counts, {
+    success: 1, failure: 2, cancelled: 0, skipped: 0,
+  });
+  assert.equal(ledger.ci_job_summary.jobs["python-agent"].conclusion, "failure");
+  assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
+  assert.equal(ledger.counts.FAIL, 0);
   assert.equal(ledger.decision, "NO-GO");
 });
 

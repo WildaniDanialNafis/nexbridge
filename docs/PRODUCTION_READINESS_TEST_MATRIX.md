@@ -206,3 +206,49 @@ This is the canonical inventory of required tests for a Production GO decision. 
 - Overall readiness CI gate: **FAIL / NO-GO**, correctly blocked by the three active-runtime architecture failures.
 
 The compile step is configured with `if: always()` after dependency installation so syntax/compile evidence is still collected when pytest fails. A failing test suite must not prevent independent checks from running.
+
+## K. Dashboard and browser behavior
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| UI-001 | Critical | Dashboard renders in configured and unconfigured states without runtime errors | Browser component/E2E suite; currently NOT RUN |
+| UI-002 | High | Connection state transitions correctly across connecting, online and offline | Dashboard component tests + controlled WebSocket |
+| UI-003 | Critical | Dashboard validates WebSocket messages and ignores malformed payloads safely | Dashboard protocol tests |
+| UI-004 | High | Project, folder and process lists render empty, populated and error states | Component tests |
+| UI-005 | High | Start, stop and restart actions send correctly correlated requests and update state only from valid responses | Component/contract tests |
+| UI-006 | Critical | Script and shell execution require explicit user confirmation; denial sends no execution request | Browser interaction tests |
+| UI-007 | High | Git mutations require confirmation and validate required branch/commit fields | Browser interaction tests |
+| UI-008 | High | Long output, large lists and repeated events remain bounded and do not corrupt UI state | Component stress tests |
+| UI-009 | High | Reconnect and component unmount clean up timers and sockets without duplicate connections | Browser lifecycle tests |
+| UI-010 | High | Keyboard navigation, accessible names, focus and error/status announcements work | Automated accessibility + manual review |
+
+## L. Worker, Relay and bridge contracts
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | Worker runtime tests |
+| RELAY-002 | Critical | Device identity and role are bound to the connection and cannot be spoofed by later messages | Worker integration tests |
+| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | Multi-client Worker tests |
+| RELAY-004 | Critical | Agent messages route only to the authorized Dashboard/device | Multi-client Worker tests |
+| RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
+| RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |
+| RELAY-007 | High | Oversized messages and excessive connection/message rates are bounded | Worker runtime abuse tests |
+| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | Worker lifecycle tests |
+| RELAY-009 | High | One disconnected client cannot interrupt unrelated devices or sessions | Multi-device integration tests |
+| RELAY-010 | High | Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs | Existing bridge unit tests; expand where needed |
+
+## M. Cross-component end-to-end workflows
+
+| Test ID | Priority | Requirement / expected result | Existing coverage / target |
+|---|---|---|---|
+| E2E-001 | Critical | Dashboard establishes an authenticated session through Relay and observes the correct Agent status | Disposable local system E2E |
+| E2E-002 | Critical | Dashboard refresh loads folders, projects and processes from the intended Agent | Disposable local system E2E |
+| E2E-003 | Critical | Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard | Full local integration E2E |
+| E2E-004 | Critical | Approval denial or timeout prevents Executor launch and is observable by Dashboard | Full local integration E2E |
+| E2E-005 | Critical | Stop targets only the authorized process/workspace and final output/exit status return correctly | Full local integration E2E |
+| E2E-006 | High | Agent or Relay reconnect restores status and refreshes without duplicate process events | Fault-injection E2E |
+| E2E-007 | High | Two devices remain isolated during concurrent requests and reconnects | Multi-device E2E |
+| E2E-008 | High | Git status and approved Git mutation traverse the intended route and return accurate results | Disposable repository E2E |
+| E2E-009 | High | Malformed, stale and replayed requests fail closed across component boundaries | Adversarial integration |
+| E2E-010 | Critical | Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace | Recovery E2E |
+

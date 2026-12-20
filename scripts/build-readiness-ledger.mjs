@@ -175,7 +175,10 @@ if (args.includes("--require-manifests")) {
           throw new Error("Collection manifest contains a non-canonical selector: " + collectionPath);
         }
       }
-      collectionRecordsByJob.set(manifest.job, new Set([...seenCollectionKeys]));
+      collectionRecordsByJob.set(manifest.job, {
+        mappingKeys: new Set([...seenCollectionKeys]),
+        executionCommand: collection.execution_command,
+      });
     }
     manifests.push(manifest);
   }
@@ -245,9 +248,10 @@ function mappedCasesFor(testId) {
       item.identity === mapping.report_identity
     );
     if (matches.length > 1) throw new Error("Duplicate JUnit testcase evidence for canonical mapping: " + mapping.mapping_id);
-    const collectedKeys = collectionRecordsByJob.get(mapping.ci_job);
+    const collectionEvidence = collectionRecordsByJob.get(mapping.ci_job);
     const collectionVerified = !args.includes("--require-manifests") ||
-      (collectedKeys?.has(testId + "::" + mapping.mapping_id) ?? false);
+      (collectionEvidence?.mappingKeys.has(testId + "::" + mapping.mapping_id) === true &&
+       collectionEvidence.executionCommand === mapping.command);
     return { mapping, testcase: matches[0] ?? null, collectionVerified };
   });
 }

@@ -292,15 +292,16 @@ jobs:
           if (manifest.job !== "dashboard-browser") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("dashboard-browser-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
           NODE
-      - name: Upload Dashboard browser report and provenance
+      - name: Upload Dashboard browser reports, traces, screenshots and provenance
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: dashboard-browser-results
           path: |
-            test-results/dashboard-junit.xml
+            test-results/
             dashboard-browser-evidence.json
           if-no-files-found: error
+          retention-days: 14
 
   worker-runtime:
     name: Cloudflare Worker runtime integration

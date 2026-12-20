@@ -1943,9 +1943,26 @@
       "priority": "Critical",
       "requirement": "Dashboard renders in configured and unconfigured states without runtime errors",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright browser assertion with explicit Test ID title; candidate-SHA JUnit evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "ui-001-configured-dashboard-render",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-001 Dashboard renders configured state without browser runtime errors",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-001 Dashboard renders configured state without browser runtime errors",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-001.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1953,9 +1970,26 @@
       "priority": "High",
       "requirement": "Connection state transitions correctly across connecting, online and offline",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright browser assertion with explicit Test ID title; candidate-SHA JUnit evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "ui-002-online-offline-transition",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-002 Dashboard reports online then offline when its Relay connection closes",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-002 Dashboard reports online then offline when its Relay connection closes",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-002.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1963,9 +1997,26 @@
       "priority": "Critical",
       "requirement": "Dashboard validates WebSocket messages and ignores malformed payloads safely",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright browser assertion with explicit Test ID title; candidate-SHA JUnit evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "ui-003-malformed-relay-message",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-003 Dashboard safely ignores malformed Relay messages",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-003 Dashboard safely ignores malformed Relay messages",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-003.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1973,9 +2024,26 @@
       "priority": "High",
       "requirement": "Project, folder and process lists render empty, populated and error states",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright browser assertion with explicit Test ID title; candidate-SHA JUnit evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "ui-004-empty-workspace-states",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-004 Dashboard renders empty project, process and folder states from Agent responses",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-004 Dashboard renders empty project, process and folder states from Agent responses",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-004.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2033,9 +2101,26 @@
       "priority": "High",
       "requirement": "Keyboard navigation, accessible names, focus and error/status announcements work",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright browser assertion with explicit Test ID title; candidate-SHA JUnit evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "ui-010-keyboard-accessibility",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-010 Dashboard refresh and primary navigation are keyboard accessible",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-010 Dashboard refresh and primary navigation are keyboard accessible",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-010.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

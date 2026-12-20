@@ -27,6 +27,13 @@ function parseJUnit(reportPath) {
   return document.reportCases.filter(item => path.resolve(item.file) === path.resolve(reportPath));
 }
 
+function aggregateMappingStatuses(items) {
+  for (const status of ["INVALID", "FAIL", "BLOCKED", "NOT RUN"]) {
+    if (items.some(item => item.status === status)) return status;
+  }
+  return items.every(item => item.status === "PASS") ? "PASS" : "INVALID";
+}
+
 export async function evaluateTestRun(bundlePath) {
   const absoluteBundle = path.resolve(bundlePath);
   const bundle = JSON.parse(await readFile(absoluteBundle, "utf8"));
@@ -72,56 +79,73 @@ export async function evaluateTestRun(bundlePath) {
   const extra = resultIds.filter(id => !expected.has(id));
   if (missing.length || extra.length) fail("Test result inventory mismatch; missing=" + missing.join(",") + "; extra=" + extra.join(","));
 
+  const testResults = [];
   const evidence = [];
-  const statuses = [];
   for (const result of bundle.results) {
-    const validStatuses = ["PASS", "FAIL", "BLOCKED", "NOT RUN", "INVALID"];
-    if (!validStatuses.includes(result.status)) fail(result.test_id + " has an unknown status.");
     const registryEntry = registry.tests.find(item => item.test_id === result.test_id);
     if (registryEntry.lifecycle !== "implemented") fail(result.test_id + " is not marked implemented in the registry.");
-    if (!Array.isArray(registryEntry.mappings)) fail(result.test_id + " registry mappings are invalid.");
-    const mapping = registryEntry.mappings.find(item => item.mapping_id === result.mapping_id);
-    if (!mapping || mapping.kind !== "automated") fail(result.test_id + " has no matching automated registry mapping.");
-    if (mapping.test_selector !== result.selector ||
-        mapping.test_path !== result.test_path ||
-        mapping.ci_job !== result.job ||
-        mapping.layer !== result.layer) {
-      fail(result.test_id + " execution identity differs from its canonical registry mapping.");
+    if (!Array.isArray(registryEntry.mappings) || registryEntry.mappings.length === 0) fail(result.test_id + " has no canonical mappings.");
+    if (!Array.isArray(result.mappings)) fail(result.test_id + " result mappings must be an array.");
+    const expectedMappingIds = registryEntry.mappings.map(item => item.mapping_id);
+    const actualMappingIds = result.mappings.map(item => item.mapping_id);
+    if (new Set(actualMappingIds).size !== actualMappingIds.length ||
+        expectedMappingIds.length !== actualMappingIds.length ||
+        expectedMappingIds.some(id => !actualMappingIds.includes(id))) {
+      fail(result.test_id + " execution does not cover the exact canonical mapping inventory.");
     }
-    if (!Array.isArray(result.assertions) || result.assertions.length === 0) fail(result.test_id + " has no assertion evidence.");
-    const expectedAssertions = new Set([mapping.assertion_id]);
-    const actualAssertions = result.assertions.map(item => item.assertion_id);
-    if (actualAssertions.length !== expectedAssertions.size || actualAssertions.some(id => !expectedAssertions.has(id))) {
-      fail(result.test_id + " assertion evidence differs from the canonical registry mapping.");
-    }
-    if (result.assertions.some(item => !validStatuses.includes(item.status))) fail(result.test_id + " has an unknown assertion status.");
 
-    const report = await verifiedFile(root, result.report?.path, result.report?.sha256, result.test_id + " report");
-    if (mapping.evidence_format !== "junit") fail(result.test_id + " uses an unsupported evidence format for this evaluator.");
-    const cases = parseJUnit(report.absolutePath);
-    const matching = cases.filter(item =>
-      item.taggedIds.includes(result.test_id) &&
-      item.identity.includes(mapping.report_identity)
-    );
-    if (matching.length !== 1) fail(result.test_id + " must resolve to exactly one JUnit testcase matching its Test ID and report_identity.");
-    if (matching[0].failed) statuses.push({ test_id: result.test_id, status: "FAIL", reason: "JUnit testcase contains failure/error." });
-    else if (matching[0].skipped) statuses.push({ test_id: result.test_id, status: "NOT RUN", reason: "JUnit testcase was skipped." });
-    else if (result.status !== "PASS") statuses.push({ test_id: result.test_id, status: result.status, reason: "Execution result is not PASS." });
-    else if (result.assertions.some(item => item.status !== "PASS")) {
-      const first = result.assertions.find(item => item.status !== "PASS");
-      statuses.push({ test_id: result.test_id, status: first.status, reason: "A required assertion did not PASS." });
-    } else statuses.push({ test_id: result.test_id, status: "PASS", reason: "Registry mapping, assertion, JUnit testcase and SHA-bound evidence all verified." });
-    evidence.push({ test_id: result.test_id, mapping_id: result.mapping_id, selector: result.selector, job: result.job, report: { path: report.path, sha256: report.sha256 } });
+    const mappingResults = [];
+    for (const mappingResult of result.mappings) {
+      const mapping = registryEntry.mappings.find(item => item.mapping_id === mappingResult.mapping_id);
+      if (!mapping || mapping.kind !== "automated") fail(result.test_id + " has no matching automated registry mapping.");
+      if (mapping.test_selector !== mappingResult.selector ||
+          mapping.test_path !== mappingResult.test_path ||
+          mapping.ci_job !== mappingResult.job ||
+          mapping.layer !== mappingResult.layer) {
+        fail(result.test_id + " execution identity differs from its canonical registry mapping.");
+      }
+      if (!Array.isArray(mappingResult.assertions) || mappingResult.assertions.length === 0) fail(result.test_id + " mapping has no assertion evidence.");
+      const expectedAssertions = new Set([mapping.assertion_id]);
+      const actualAssertions = mappingResult.assertions.map(item => item.assertion_id);
+      if (actualAssertions.length !== expectedAssertions.size || actualAssertions.some(id => !expectedAssertions.has(id))) {
+        fail(result.test_id + " assertion evidence differs from its canonical registry mapping.");
+      }
+
+      const report = await verifiedFile(root, mappingResult.report?.path, mappingResult.report?.sha256, result.test_id + " report");
+      if (mapping.evidence_format !== "junit") fail(result.test_id + " uses an unsupported evidence format for this evaluator.");
+      const cases = parseJUnit(report.absolutePath);
+      const matching = cases.filter(item =>
+        item.taggedIds.includes(result.test_id) &&
+        item.identity.includes(mapping.report_identity)
+      );
+      if (matching.length !== 1) fail(result.test_id + " must resolve to exactly one JUnit testcase matching its Test ID and report_identity.");
+      let status = mappingResult.status;
+      let reason = "Mapping execution did not PASS.";
+      if (matching[0].failed) { status = "FAIL"; reason = "JUnit testcase contains failure/error."; }
+      else if (matching[0].skipped) { status = "NOT RUN"; reason = "JUnit testcase was skipped."; }
+      else if (mappingResult.assertions.some(item => item.status !== "PASS")) {
+        status = mappingResult.assertions.find(item => item.status !== "PASS").status;
+        reason = "A required assertion did not PASS.";
+      } else if (status === "PASS") reason = "Registry mapping, assertion, JUnit testcase and SHA-bound evidence all verified.";
+      if (!["PASS", "FAIL", "BLOCKED", "NOT RUN", "INVALID"].includes(status)) fail(result.test_id + " has an unknown mapping status.");
+      mappingResults.push({ mapping_id: mapping.mapping_id, status, reason, selector: mappingResult.selector, job: mappingResult.job });
+      evidence.push({ test_id: result.test_id, mapping_id: mapping.mapping_id, selector: mappingResult.selector, job: mappingResult.job, report: { path: report.path, sha256: report.sha256 } });
+    }
+    testResults.push({
+      test_id: result.test_id,
+      status: aggregateMappingStatuses(mappingResults),
+      mappings: mappingResults,
+    });
   }
 
-  const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN", "INVALID"].map(status => [status, statuses.filter(item => item.status === status).length]));
+  const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN", "INVALID"].map(status => [status, testResults.filter(item => item.status === status).length]));
   counts.required = required.length;
-  const decision = statuses.every(item => item.status === "PASS") ? "GO" : "NO-GO";
+  const decision = testResults.every(item => item.status === "PASS") ? "GO" : "NO-GO";
   return {
     schema_version: 1, decision_type: "TEST-RUN", decision,
     repository: bundle.repository, candidate_sha: bundle.candidate_sha, scope_id: bundle.scope_id,
     environment: bundle.environment, workflow: bundle.workflow, counts,
-    results: statuses, evidence, provenance: bundle.provenance, registry: bundle.registry,
+    results: testResults, evidence, provenance: bundle.provenance, registry: bundle.registry,
   };
 }
 

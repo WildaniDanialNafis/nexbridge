@@ -9,6 +9,11 @@ on:
       - "test/**"
   pull_request:
   workflow_dispatch:
+    inputs:
+      host_evidence_json:
+        description: "Optional target-host evidence JSON for this exact candidate SHA"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -193,7 +198,14 @@ jobs:
         env:
           GITHUB_SHA: ${{ github.sha }}
           READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
-        run: node scripts/build-readiness-ledger.mjs --reports readiness-reports --output production-readiness-ledger.json
+          HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
+        run: |
+          if [ -n "$HOST_EVIDENCE_JSON" ]; then
+            printf '%s' "$HOST_EVIDENCE_JSON" > host-acceptance-evidence.json
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
+          else
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --output production-readiness-ledger.json
+          fi
       - name: Upload commit-bound evidence ledger
         if: always()
         uses: actions/upload-artifact@v6

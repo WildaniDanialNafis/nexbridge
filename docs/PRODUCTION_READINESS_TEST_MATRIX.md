@@ -2,7 +2,7 @@
 
 This is the canonical inventory of required tests for a Production GO decision. "Existing coverage" means a related test file exists; it does not mean the entire requirement is proven. Every case must eventually have an executable assertion and commit-specific evidence.
 
-**Statuses at matrix creation:** all new GO acceptance cases are **NOT RUN** until an actual execution is recorded. Existing suite status must be taken from a real CI run. Test implementation/mapping is not itself execution evidence.
+**Statuses:** additions in this revision are implemented but CI execution is pending; no new Test ID is marked PASS until its exact candidate commit completes. Existing suite status must be taken from a real CI run. Test implementation/mapping is not itself execution evidence.
 
 ## A. Baseline, build and regression
 

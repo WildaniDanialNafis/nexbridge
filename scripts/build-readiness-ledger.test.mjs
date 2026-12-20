@@ -37,7 +37,17 @@ function run(paths, extra = []) {
   ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify({
     "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
     "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
-  }) } });
+  }) },
+    GITHUB_REPOSITORY: "WildaniDanialNafis/nexbridge",
+    GITHUB_WORKFLOW: "NexBridge Production Readiness",
+    GITHUB_WORKFLOW_SHA: sha,
+    GITHUB_RUN_ID: "50595808944",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_JOB: "ledger-test",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    RUNNER_OS: "Linux",
+    RUNNER_ARCH: "X64",
+  } });
 }
 
 test("only explicitly tagged passing JUnit cases produce PASS", async t => {
@@ -141,12 +151,24 @@ test("CI report provenance must cover every required job and exact candidate SHA
   for (const [job, report] of jobs) {
     await mkdir(path.dirname(path.join(paths.reports, report)), { recursive: true });
     await writeFile(path.join(paths.reports, report), "<testsuite/>");
-    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
-      schema_version: 1,
+    const { createHash } = await import("node:crypto");
+    const manifest = {
+      schema_version: 2,
       candidate_sha: sha,
+      repository: "WildaniDanialNafis/nexbridge",
+      workflow: "NexBridge Production Readiness",
+      workflow_sha: sha,
+      run_id: "50595808944",
+      run_attempt: "1",
       job,
+      job_id: job,
+      runner_environment: "github-hosted",
+      runner_os: "Linux",
+      runner_arch: "X64",
       reports: [report],
-    }));
+      report_sha256: { [report]: createHash("sha256").update(await readFile(path.join(paths.reports, report))).digest("hex") },
+    };
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify(manifest));
   }
   const result = run(paths, ["--require-manifests"]);
   assert.equal(result.status, 0, result.stderr);
@@ -163,13 +185,77 @@ test("CI report provenance rejects a stale SHA", async t => {
     await mkdir(path.dirname(path.join(paths.reports, report)), { recursive: true });
     await writeFile(path.join(paths.reports, report), "<testsuite/>");
     await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
-      schema_version: 1,
+      schema_version: 2,
       candidate_sha: job === "worker-runtime" ? "b".repeat(64) : sha,
+      repository: "WildaniDanialNafis/nexbridge",
+      workflow: "NexBridge Production Readiness",
+      workflow_sha: sha,
+      run_id: "50595808944",
+      run_attempt: "1",
       job,
+      job_id: job,
+      runner_environment: "github-hosted",
+      runner_os: "Linux",
+      runner_arch: "X64",
       reports: [report],
+      report_sha256: { [report]: "0".repeat(64) },
     }));
   }
   const result = run(paths, ["--require-manifests"]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /stale candidate SHA/);
+});
+
+test("CI report provenance rejects evidence from another workflow run attempt", async t => {
+  const paths = await fixture(t);
+  const jobs = [
+    ["python-agent", "agent-pytest-results.xml"],
+    ["dashboard-browser", "test-results/dashboard-junit.xml"],
+    ["worker-runtime", "test-results/worker-runtime-junit.xml"],
+  ];
+  for (const [job, report] of jobs) {
+    await mkdir(path.dirname(path.join(paths.reports, report)), { recursive: true });
+    await writeFile(path.join(paths.reports, report), "<testsuite/>");
+    const { createHash } = await import("node:crypto");
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
+      schema_version: 2, candidate_sha: sha,
+      repository: "WildaniDanialNafis/nexbridge",
+      workflow: "NexBridge Production Readiness", workflow_sha: sha,
+      run_id: "50595808944", run_attempt: job === "worker-runtime" ? "2" : "1",
+      job, job_id: job, runner_environment: "github-hosted",
+      runner_os: "Linux", runner_arch: "X64", reports: [report],
+      report_sha256: { [report]: createHash("sha256").update(await readFile(path.join(paths.reports, report))).digest("hex") },
+    }));
+  }
+  const result = run(paths, ["--require-manifests"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /run_attempt does not match this workflow run/);
+});
+
+test("CI report provenance rejects a report whose bytes changed after manifest creation", async t => {
+  const paths = await fixture(t);
+  const jobs = [
+    ["python-agent", "agent-pytest-results.xml"],
+    ["dashboard-browser", "test-results/dashboard-junit.xml"],
+    ["worker-runtime", "test-results/worker-runtime-junit.xml"],
+  ];
+  for (const [job, report] of jobs) {
+    await mkdir(path.dirname(path.join(paths.reports, report)), { recursive: true });
+    await writeFile(path.join(paths.reports, report), "<testsuite/>");
+    const { createHash } = await import("node:crypto");
+    const reportBytes = await readFile(path.join(paths.reports, report));
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
+      schema_version: 2, candidate_sha: sha,
+      repository: "WildaniDanialNafis/nexbridge",
+      workflow: "NexBridge Production Readiness", workflow_sha: sha,
+      run_id: "50595808944", run_attempt: "1",
+      job, job_id: job, runner_environment: "github-hosted",
+      runner_os: "Linux", runner_arch: "X64", reports: [report],
+      report_sha256: { [report]: createHash("sha256").update(reportBytes).digest("hex") },
+    }));
+  }
+  await writeFile(path.join(paths.reports, "test-results/dashboard-junit.xml"), "<testsuite><testcase/></testsuite>");
+  const result = run(paths, ["--require-manifests"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /content digest does not match provenance/);
 });

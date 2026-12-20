@@ -259,6 +259,9 @@ export default function Home() {
         }
         if (data.type === "processes_list") {
           setProcesses(Array.isArray(data.processes) ? data.processes : []);
+          // The Agent replays a bounded log tail immediately after this list.
+          // Reset first so manual refreshes replace the tail instead of duplicating it.
+          setLogs({});
         }
         if (data.type === "process_started") {
           const item: ManagedProcess = {

@@ -620,12 +620,12 @@ class ProjectStore:
         workspace = self.workspaces_root / workspace_id
         staging_created = False
         try:
-            staging.mkdir(mode=0o2770)
+            staging.mkdir(mode=0o770)
             staging_created = True
             staging_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             try:
                 os.fchown(staging_fd, -1, self.workspace_gid)
-                os.fchmod(staging_fd, 0o2770)
+                os.fchmod(staging_fd, 0o770)
             finally:
                 os.close(staging_fd)
             source_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -839,7 +839,7 @@ class ProjectStore:
             or (info.st_dev, info.st_ino) != (before.st_dev, before.st_ino)
             or info.st_uid != os.geteuid()
             or info.st_gid != self.workspace_gid
-            or stat.S_IMODE(info.st_mode) != 0o2770
+            or stat.S_IMODE(info.st_mode) != 0o770
         ):
             os.close(descriptor)
             raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
@@ -898,13 +898,13 @@ class ProjectStore:
             if metadata.st_dev != device:
                 raise ProjectStoreError("Snapshot workspace rejects mount crossings.")
             if stat.S_ISDIR(metadata.st_mode):
-                os.mkdir(name, 0o2770, dir_fd=destination_fd)
+                os.mkdir(name, 0o770, dir_fd=destination_fd)
                 src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
                 dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
                 try:
                     os.fchown(dst_child, -1, self.workspace_gid)
                     self._copy_workspace(src_child, dst_child, device)
-                    os.fchmod(dst_child, 0o2770)
+                    os.fchmod(dst_child, 0o770)
                 finally:
                     os.close(src_child)
                     os.close(dst_child)

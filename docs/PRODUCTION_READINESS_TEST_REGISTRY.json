@@ -2187,9 +2187,26 @@
       "priority": "High",
       "requirement": "Start, stop and restart actions send correctly correlated requests and update state only from valid responses",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright UI assertion with explicit Test ID title; exact candidate-SHA JUnit and selector collection determine status.",
+      "mappings": [
+        {
+          "mapping_id": "ui-005-process-start-stop",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-005 Dashboard start and stop actions are correlated with Agent process events",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-005 Dashboard start and stop actions are correlated with Agent process events",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-005.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2197,9 +2214,26 @@
       "priority": "Critical",
       "requirement": "Script and shell execution require explicit user confirmation; denial sends no execution request",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright UI assertion with explicit Test ID title; exact candidate-SHA JUnit and selector collection determine status.",
+      "mappings": [
+        {
+          "mapping_id": "ui-006-denied-approval",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-006 Dashboard approval denial does not send an execution request",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-006 Dashboard approval denial does not send an execution request",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-006.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2207,9 +2241,26 @@
       "priority": "High",
       "requirement": "Git mutations require confirmation and validate required branch/commit fields",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright UI assertion with explicit Test ID title; exact candidate-SHA JUnit and selector collection determine status.",
+      "mappings": [
+        {
+          "mapping_id": "ui-007-git-action-confirmation",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-007 Git Manager requires confirmation and displays the correlated operation result",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-007 Git Manager requires confirmation and displays the correlated operation result",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-007.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2217,9 +2268,26 @@
       "priority": "High",
       "requirement": "Long output, large lists and repeated events remain bounded and do not corrupt UI state",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright UI assertion with explicit Test ID title; exact candidate-SHA JUnit and selector collection determine status.",
+      "mappings": [
+        {
+          "mapping_id": "ui-008-output-ring-buffer",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-008 Dashboard keeps process output within its bounded visible ring buffer",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-008 Dashboard keeps process output within its bounded visible ring buffer",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-008.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2227,9 +2295,26 @@
       "priority": "High",
       "requirement": "Reconnect and component unmount clean up timers and sockets without duplicate connections",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Playwright UI assertion with explicit Test ID title; exact candidate-SHA JUnit and selector collection determine status.",
+      "mappings": [
+        {
+          "mapping_id": "ui-009-relay-reconnect",
+          "kind": "automated",
+          "test_path": "e2e/dashboard-ui-contract.spec.ts",
+          "test_selector": "UI-009 Dashboard reconnects and restores online state after Relay interruption",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-009 Dashboard reconnects and restores online state after Relay interruption",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "evidence_format": "junit",
+          "assertion_id": "ui-009.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

@@ -209,3 +209,8 @@ A TEST-RUN caller may not invent or narrow its own required Test ID list. Every 
 
 TEST-RUN GO is therefore scoped and meaningful: a fully mapped, passing domain can receive TEST-RUN GO without claiming that the complete product is production-ready. Missing mappings in other domains do not contaminate that domain's run. They still prevent the full-production-readiness scope and Production GO.
 
+
+## 16. Test discovery and execution provenance
+
+A passing JUnit testcase is not sufficient proof that the canonical selector was actually selected by the runner. Every mapped CI job must publish a SHA-bound collection manifest before execution. The manifest identifies repository, candidate SHA, workflow run and attempt, environment, job, and the exact collected tuple (Test ID, mapping ID, source path, stable selector, command). The decision bundle references each manifest by relative path and SHA-256 digest. The evaluator rejects stale or duplicate manifests, selectors that differ from the registry, unknown Test IDs, mappings collected by the wrong job, and extra unregistered collection entries. A canonical selector absent from collection is NOT RUN. JUnit then independently proves the corresponding collected testcase actually completed and passed.
+

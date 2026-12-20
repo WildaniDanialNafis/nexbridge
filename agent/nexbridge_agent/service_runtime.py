@@ -65,8 +65,18 @@ def require_distinct_service_uids(*, agent_uid: int, broker_uid: int, executor_u
         raise ValueError("Agent, Broker, and Executor UIDs must be distinct.")
 
 
+def require_distinct_project_store_uids(
+    *, project_store_uid: int, broker_uid: int, executor_uid: int
+) -> None:
+    values = (project_store_uid, broker_uid, executor_uid)
+    if any(type(value) is not int or value <= 0 for value in values):
+        raise ValueError("Project Store, Broker, and Executor must use non-root numeric UIDs.")
+    if len(set(values)) != 3:
+        raise ValueError("Project Store, Broker, and Executor UIDs must be distinct.")
+
+
 def validate_service_identity(role: str, *, expected_uid: int, current_uid: int | None = None) -> None:
-    if role not in {"agent", "broker", "executor"}:
+    if role not in {"agent", "broker", "executor", "project-store"}:
         raise ValueError("Unknown NexBridge service role.")
     if type(expected_uid) is not int or expected_uid <= 0:
         raise ValueError(f"{role} expected UID must be non-root.")

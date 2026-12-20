@@ -73,7 +73,7 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
     if store_root == source_root or store_root.is_relative_to(source_root) or source_root.is_relative_to(store_root):
         raise ValueError("Project Store storage and source roots must not contain one another.")
     socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_SOCKET")
-    if socket_path.parent in {source_root, store_root}:
+    if socket_path.is_relative_to(source_root) or socket_path.is_relative_to(store_root):
         raise ValueError("Project Store socket must be outside source and storage roots.")
 
     return ProjectStoreRuntimeConfig(

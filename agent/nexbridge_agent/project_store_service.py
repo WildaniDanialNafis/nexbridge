@@ -176,7 +176,6 @@ class ProjectStoreUnixServer:
                 executor_uid=peer_uid,
                 execution_status=request.payload["execution_status"],
                 transaction_id=request.payload["transaction_id"],
-                workspace_digest=request.payload["workspace_digest"],
             )
         if request.operation == "publication.status":
             return self.store.publication_status(

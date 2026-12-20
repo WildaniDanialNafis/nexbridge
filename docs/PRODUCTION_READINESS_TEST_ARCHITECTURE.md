@@ -121,3 +121,12 @@ Production GO requires all of the following on the same candidate SHA:
 - Product Owner accepts the evidence and release scope.
 
 A green CI workflow alone is never sufficient for Production GO.
+
+
+## 13. Normative GO contract and executable registry
+
+The binding decision rules are defined in [PRODUCTION_READINESS_GO_CONTRACT.md](./PRODUCTION_READINESS_GO_CONTRACT.md). The machine-readable mapping contract is defined by [PRODUCTION_READINESS_TEST_REGISTRY.schema.json](./PRODUCTION_READINESS_TEST_REGISTRY.schema.json), and the current per-requirement registry is [PRODUCTION_READINESS_TEST_REGISTRY.json](./PRODUCTION_READINESS_TEST_REGISTRY.json).
+
+The registry is bound to the exact Git blob identity of the canonical matrix. `scripts/validate-test-registry.mjs` checks matrix/registry parity, duplicate and unknown IDs, priority/requirement drift, mandatory mapping presence, stable selectors, assertion identity, layer, environment, CI job, evidence format, and host-procedure declaration. CI runs this validator as an independent architecture-validation step.
+
+The initial registry deliberately records all 141 requirements as `not_implemented` with no mappings. This is an honest baseline, not fabricated coverage. Consequently, registry validation is expected to fail until every mandatory requirement is mapped to a verified executable test or controlled host procedure. The failure is intentional and fail-closed; it must not be bypassed to obtain a green workflow.

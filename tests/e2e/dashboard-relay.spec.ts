@@ -3,12 +3,18 @@ import { expect, test } from "@playwright/test";
 const agentToken = "e2e-agent-token";
 const deviceId = "ubuntu-main";
 
-function connectAgent(): Promise<WebSocket> {
+function connectAgent(onMessage?: (event: MessageEvent) => void): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(
       `ws://127.0.0.1:8787/ws/${deviceId}?role=agent&token=${agentToken}`,
     );
-    const timeout = setTimeout(() => reject(new Error("Agent did not connect to local Relay")), 10_000);
+    // Register the protocol listener before the socket opens. The Worker may
+    // send initial list_* requests immediately after the authenticated upgrade.
+    if (onMessage) socket.addEventListener("message", onMessage);
+    const timeout = setTimeout(() => {
+      socket.close();
+      reject(new Error("Agent did not connect to local Relay"));
+    }, 10_000);
     socket.addEventListener("open", () => {
       clearTimeout(timeout);
       resolve(socket);
@@ -32,9 +38,8 @@ test("E2E-001 Dashboard observes the authenticated Agent through the real local 
 });
 
 test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through the real local Worker", async ({ page }) => {
-  const agent = await connectAgent();
   const received: string[] = [];
-  agent.addEventListener("message", event => {
+  const agent = await connectAgent(event => {
     let message: { type?: string; request_id?: string };
     try { message = JSON.parse(String(event.data)); } catch { return; }
     if (typeof message.type !== "string") return;

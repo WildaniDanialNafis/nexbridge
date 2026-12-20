@@ -1,6 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import path from "node:path";
 
 function option(name) {
   const index = process.argv.indexOf(name);

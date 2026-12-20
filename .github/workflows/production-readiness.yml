@@ -21,6 +21,9 @@ jobs:
   python-agent:
     name: Python Agent tests (Linux)
     runs-on: ubuntu-24.04
+    outputs:
+      pytest_result: ${{ steps.pytest.outcome }}
+      compile_result: ${{ steps.compile.outcome }}
     timeout-minutes: 20
     steps:
       - name: Configure Git SHA-256 object format
@@ -36,6 +39,7 @@ jobs:
           sudo apt-get install --yes python3-pytest python3-cryptography
 
       - name: Run complete Agent pytest suite
+        id: pytest
         run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
 
       - name: Run unittest discovery
@@ -44,6 +48,7 @@ jobs:
         run: /usr/bin/python3 -W error -m unittest discover -s tests -v
 
       - name: Compile Agent source and tests
+        id: compile
         if: always() && steps.python-dependencies.outcome == 'success'
         run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
 
@@ -58,6 +63,10 @@ jobs:
   application-qa:
     name: Application, Worker and Agent regression
     runs-on: ubuntu-24.04
+    outputs:
+      lint_result: ${{ steps.lint.outcome }}
+      audit_result: ${{ steps.audit.outcome }}
+      qa_result: ${{ steps.qa.outcome }}
     timeout-minutes: 35
     steps:
       - name: Configure Git SHA-256 object format
@@ -84,12 +93,15 @@ jobs:
         run: npm install --no-save --package-lock=false @playwright/test@1.57.0
 
       - name: Require zero ESLint warnings
+        id: lint
         run: npx eslint . --max-warnings=0
 
       - name: Require no moderate-or-higher npm vulnerabilities
+        id: audit
         run: npm audit --audit-level=moderate
 
       - name: Run repository QA suite
+        id: qa
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run qa:local
@@ -180,6 +192,7 @@ jobs:
       - name: Build per-Test-ID evidence ledger
         env:
           GITHUB_SHA: ${{ github.sha }}
+          READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
         run: node scripts/build-readiness-ledger.mjs --reports readiness-reports --output production-readiness-ledger.json
       - name: Upload commit-bound evidence ledger
         if: always()

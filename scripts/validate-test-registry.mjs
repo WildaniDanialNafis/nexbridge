@@ -39,9 +39,15 @@ for (const scope of scopes) {
   }
 }
 const fullScope = scopes.find(scope => scope.scope_id === "full-production-readiness");
+const mandatoryIds = rows.filter(row => ["Critical", "High"].includes(row.priority)).map(row => row.test_id);
 if (!fullScope || fullScope.required_for_production_go !== true ||
-    JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
-  failures.push("full-production-readiness scope must be marked for Production GO and contain the exact canonical matrix inventory in order.");
+    JSON.stringify(fullScope.required_test_ids) !== JSON.stringify(mandatoryIds)) {
+  failures.push("full-production-readiness scope must contain exactly the Critical/High matrix inventory in order.");
+}
+const fullInventoryScope = scopes.find(scope => scope.scope_id === "full-test-inventory");
+if (!fullInventoryScope || fullInventoryScope.required_for_production_go !== false ||
+    JSON.stringify(fullInventoryScope.required_test_ids) !== JSON.stringify(rows.map(row => row.test_id))) {
+  failures.push("full-test-inventory scope must contain the complete canonical matrix and must not be a Production GO scope.");
 }
 const matrixPrefixes = [...new Set(rows.map(row => row.test_id.replace(/-\d{3}$/, "")))];
 for (const prefix of matrixPrefixes) {

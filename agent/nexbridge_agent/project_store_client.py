@@ -16,11 +16,17 @@ _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
 
 
 @dataclass(frozen=True, slots=True)
-class SnapshotScript:
+class SnapshotIdentity:
     project_id: str
     snapshot_id: str
     digest: str
     source_generation: str
+    file_count: int
+    total_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotScript(SnapshotIdentity):
     script_name: str
     script_body: str
     package_json_sha256: str
@@ -83,17 +89,15 @@ class ProjectStoreClient:
             raise PermissionError(f"Project Store rejected the request ({code or 'invalid response'}).")
         return response["result"]
 
-    def inspect_script(self, *, project_id: str, script_name: str) -> SnapshotScript:
+    def create_snapshot(self, *, project_id: str) -> SnapshotIdentity:
         if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
             raise ValueError("Project Store project ID is invalid.")
-        if not isinstance(script_name, str) or not _SCRIPT_NAME.fullmatch(script_name):
-            raise ValueError("Project Store script name is invalid.")
-
         snapshot = self._request("snapshot.create", {"project_id": project_id})
+        expected_fields = {
+            "project_id", "snapshot_id", "digest", "source_generation", "file_count", "total_bytes",
+        }
         if (
-            set(snapshot) != {
-                "project_id", "snapshot_id", "digest", "source_generation", "file_count", "total_bytes",
-            }
+            set(snapshot) != expected_fields
             or snapshot.get("project_id") != project_id
             or not isinstance(snapshot.get("snapshot_id"), str)
             or not _OPAQUE_ID.fullmatch(snapshot["snapshot_id"])
@@ -107,14 +111,26 @@ class ProjectStoreClient:
             or snapshot["total_bytes"] < 0
         ):
             raise PermissionError("Project Store returned invalid snapshot identity metadata.")
+        return SnapshotIdentity(
+            project_id=project_id,
+            snapshot_id=snapshot["snapshot_id"],
+            digest=snapshot["digest"],
+            source_generation=snapshot["source_generation"],
+            file_count=snapshot["file_count"],
+            total_bytes=snapshot["total_bytes"],
+        )
 
+    def inspect_script(self, *, project_id: str, script_name: str) -> SnapshotScript:
+        if not isinstance(script_name, str) or not _SCRIPT_NAME.fullmatch(script_name):
+            raise ValueError("Project Store script name is invalid.")
+        snapshot = self.create_snapshot(project_id=project_id)
         inspected = self._request(
             "snapshot.inspect_script",
             {
                 "project_id": project_id,
-                "snapshot_id": snapshot["snapshot_id"],
-                "digest": snapshot["digest"],
-                "source_generation": snapshot["source_generation"],
+                "snapshot_id": snapshot.snapshot_id,
+                "digest": snapshot.digest,
+                "source_generation": snapshot.source_generation,
                 "script_name": script_name,
             },
         )
@@ -124,9 +140,9 @@ class ProjectStoreClient:
                 "script_name", "script_body", "package_json_sha256",
             }
             or inspected.get("project_id") != project_id
-            or inspected.get("snapshot_id") != snapshot["snapshot_id"]
-            or inspected.get("digest") != snapshot["digest"]
-            or inspected.get("source_generation") != snapshot["source_generation"]
+            or inspected.get("snapshot_id") != snapshot.snapshot_id
+            or inspected.get("digest") != snapshot.digest
+            or inspected.get("source_generation") != snapshot.source_generation
             or inspected.get("script_name") != script_name
             or not isinstance(inspected.get("script_body"), str)
             or len(inspected["script_body"]) > 8_000
@@ -135,18 +151,20 @@ class ProjectStoreClient:
         ):
             raise PermissionError("Project Store returned script data outside the requested snapshot binding.")
         return SnapshotScript(
-            project_id=project_id,
-            snapshot_id=snapshot["snapshot_id"],
-            digest=snapshot["digest"],
-            source_generation=snapshot["source_generation"],
+            project_id=snapshot.project_id,
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            file_count=snapshot.file_count,
+            total_bytes=snapshot.total_bytes,
             script_name=script_name,
             script_body=inspected["script_body"],
             package_json_sha256=inspected["package_json_sha256"],
         )
 
 
-    def create_workspace(self, snapshot: SnapshotScript, *, executor_uid: int) -> BoundWorkspace:
-        if not isinstance(snapshot, SnapshotScript) or type(executor_uid) is not int or executor_uid <= 0:
+    def create_workspace(self, snapshot: SnapshotIdentity, *, executor_uid: int) -> BoundWorkspace:
+        if not isinstance(snapshot, SnapshotIdentity) or type(executor_uid) is not int or executor_uid <= 0:
             raise ValueError("Snapshot-bound workspace request is invalid.")
         result = self._request(
             "workspace.create",

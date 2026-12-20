@@ -152,7 +152,7 @@ jobs:
         if: always()
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["agent-pytest-results.xml"];
           const collection = "python-agent-collection.json";
@@ -174,11 +174,13 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
-            collection_manifest: {
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
               path: collection,
               sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
-            },
-          };
+            };
+          }
           if (manifest.job !== "python-agent") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("python-agent-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
           NODE
@@ -308,7 +310,7 @@ jobs:
         if: always()
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["test-results/dashboard-junit.xml"];
           const collection = "dashboard-browser-collection.json";
@@ -330,11 +332,13 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
-            collection_manifest: {
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
               path: collection,
               sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
-            },
-          };
+            };
+          }
           if (manifest.job !== "dashboard-browser") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("dashboard-browser-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
           NODE
@@ -393,7 +397,7 @@ jobs:
         if: always()
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["test-results/worker-runtime-junit.xml"];
           const collection = "worker-runtime-collection.json";
@@ -415,11 +419,13 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
-            collection_manifest: {
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
               path: collection,
               sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
-            },
-          };
+            };
+          }
           if (manifest.job !== "worker-runtime") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("worker-runtime-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
           NODE

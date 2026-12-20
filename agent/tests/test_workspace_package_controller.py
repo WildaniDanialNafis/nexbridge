@@ -153,11 +153,12 @@ class WorkspacePackageControllerTests(unittest.TestCase):
                     )
             finally:
                 os.close(original_fd)
-                if opened_fd:
-                    os.close(opened_fd[0])
 
         self.assertEqual(result["status"], "running")
         self.assertIsNotNone(self.table.started)
+        self.assertEqual(len(opened_fd), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened_fd[0])
 
     def test_manifest_change_rejects_before_consuming_grant(self) -> None:
         request = self._approved_request()

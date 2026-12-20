@@ -343,3 +343,89 @@ test("unmapped JUnit executions remain visible without being promoted to require
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
   assert.equal(ledger.decision, "NO-GO");
 });
+
+
+async function addMappedCiProvenance(paths, { includeCollection }) {
+  const { createHash } = await import("node:crypto");
+  const registry = JSON.parse(await readFile(paths.registryPath, "utf8"));
+  const mapping = registry.tests.find(item => item.test_id === "E2E-001").mappings[0];
+  mapping.report_path = "test-results/dashboard-junit.xml";
+  await writeFile(paths.registryPath, JSON.stringify(registry));
+  const reports = [
+    ["python-agent", "agent-pytest-results.xml", "<testsuite/>"],
+    ["dashboard-browser", "test-results/dashboard-junit.xml",
+      '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>'],
+    ["worker-runtime", "test-results/worker-runtime-junit.xml", "<testsuite/>"],
+  ];
+  for (const [job, report, xml] of reports) {
+    const full = path.join(paths.reports, report);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, xml);
+    const manifest = {
+      schema_version: 2,
+      candidate_sha: sha,
+      repository: "WildaniDanialNafis/nexbridge",
+      workflow: "NexBridge Production Readiness",
+      workflow_sha: sha,
+      run_id: "50595808944",
+      run_attempt: "1",
+      job,
+      job_id: job,
+      runner_environment: "github-hosted",
+      runner_os: "Linux",
+      runner_arch: "X64",
+      reports: [report],
+      report_sha256: { [report]: createHash("sha256").update(await readFile(full)).digest("hex") },
+    };
+    if (job === "dashboard-browser" && includeCollection) {
+      const collection = {
+        schema_version: 1,
+        candidate_sha: sha,
+        repository: "WildaniDanialNafis/nexbridge",
+        workflow: "NexBridge Production Readiness",
+        workflow_sha: sha,
+        run_id: "50595808944",
+        run_attempt: "1",
+        job,
+        collected_tests: [{
+          test_id: "E2E-001",
+          mapping_id: mapping.mapping_id,
+          test_path: mapping.test_path,
+          selector: mapping.test_selector,
+          command: mapping.command,
+        }],
+      };
+      const collectionPath = "dashboard-collection.json";
+      const bytes = JSON.stringify(collection);
+      await writeFile(path.join(paths.reports, collectionPath), bytes);
+      manifest.collection_manifest = {
+        path: collectionPath,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    }
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify(manifest));
+  }
+}
+
+test("a passing JUnit testcase without a SHA-bound selector collection remains NOT RUN", async t => {
+  const paths = await fixture(t, "", {
+    "E2E-001": { identity: "browser E2E-001 browser round trip" },
+  });
+  await addMappedCiProvenance(paths, { includeCollection: false });
+  const result = run(paths, ["--require-manifests"]);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+  assert.match(ledger.entries.find(item => item.test_id === "E2E-001").reason, /SHA-bound CI test-collection manifest/);
+});
+
+test("a passing JUnit testcase with exact SHA-bound selector collection can produce PASS", async t => {
+  const paths = await fixture(t, "", {
+    "E2E-001": { identity: "browser E2E-001 browser round trip" },
+  });
+  await addMappedCiProvenance(paths, { includeCollection: true });
+  const result = run(paths, ["--require-manifests"]);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "PASS");
+});

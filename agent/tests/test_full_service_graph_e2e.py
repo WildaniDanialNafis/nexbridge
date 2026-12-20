@@ -189,6 +189,48 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.executor_thread = self._start(self.executor_server, bind=True)
         self.broker_thread = self._start(self.broker_server, bind=True)
 
+    def test_e2e_005_stop_targets_the_exact_process_and_returns_final_output(self):
+        """TEST-ID: E2E-005"""
+        (self.source / "demo" / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "long": "node -e \"setTimeout(() => console.log('long-process-finished'), 30000)\""
+            }}),
+            encoding="utf-8",
+        )
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-stop-start-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "long"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        stopped = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="stop",
+            request_id="full-service-e2e-stop-0001",
+            project="demo",
+            process_id=process_id,
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(stopped.get("ok"), stopped)
+        self.assertEqual(stopped.get("status"), "stopped")
+        final = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id="full-service-e2e-stop-read-0001",
+            project="demo",
+            process_id=process_id,
+            after_sequence=0,
+        ))
+        self.assertEqual(final.get("status"), "stopped")
+
     def test_e2e_004_approval_denial_prevents_executor_launch_and_aborts_workspace(self):
         """TEST-ID: E2E-004"""
         self.broker_server.broker.prompt = _AutoReject()

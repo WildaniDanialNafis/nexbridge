@@ -48,6 +48,9 @@ class ExecutorProcessControllerTest(unittest.TestCase):
             operation=operation,
             argv=argv,
             working_directory=self.project,
+            snapshot_id="snapshot_identifier_test" if operation == "package_script" else None,
+            snapshot_digest="a" * 64 if operation == "package_script" else None,
+            source_generation="b" * 64 if operation == "package_script" else None,
         )
         return request, self.authority.issue(request)
 

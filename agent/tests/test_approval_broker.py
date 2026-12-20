@@ -219,5 +219,24 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             )
         self.prompt.approve.assert_not_awaited()
 
+
+    async def test_workspace_approval_rejects_non_package_manager_argv_before_prompt(self):
+        workspace = BoundWorkspace(
+            workspace_id="workspace_identifier_789",
+            project_id="sample-app",
+            snapshot_id=self.snapshot_script.snapshot_id,
+            digest=self.snapshot_script.digest,
+            source_generation=self.snapshot_script.source_generation,
+            executor_uid=993,
+        )
+        with self.assertRaisesRegex(ValueError, "Argumen package script"):
+            await self.broker.approve_workspace(
+                request_id="workspace-approval-invalid-argv",
+                workspace=workspace,
+                argv=["/bin/bash", "-c", "build"],
+                snapshot_script=self.snapshot_script,
+            )
+        self.prompt.approve.assert_not_awaited()
+
 if __name__ == "__main__":
     unittest.main()

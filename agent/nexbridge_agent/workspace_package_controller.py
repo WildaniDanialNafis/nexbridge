@@ -5,6 +5,8 @@ import json
 import os
 import re
 import stat
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from .approval_protocol import Ed25519GrantVerifier, SignedApprovalGrant, Worksp
 from .project_store_client import BoundWorkspace, ProjectStoreClient
 from .workspace_process_identity import WorkspaceProcessIdentity
 from .workspace_process_table import WorkspaceProcessTable
+from .workspace_process_launcher import workspace_launcher_argv
 
 _MAX_PACKAGE_JSON_BYTES = 1_048_576
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
@@ -269,6 +272,101 @@ class WorkspacePackageScriptController:
             raise PermissionError("Process-stop grant is invalid, expired, mismatched, or already consumed.")
         result = self.process_table.stop(process_id=process_id, identity=identity)
         return self._publish_terminal(workspace=workspace, process_id=process_id, result=result)
+
+
+    def _run_workspace_git(
+        self,
+        *,
+        workspace: BoundWorkspace,
+        process_id: str,
+        argv: list[str],
+    ) -> dict[str, object]:
+        identity = self._verified_identity(workspace)
+        self.process_table.read(process_id=process_id, identity=identity, after_sequence=0)
+        git_path = shutil.which("git")
+        if not isinstance(git_path, str) or not Path(git_path).is_absolute():
+            raise RuntimeError("Git executable is not available to the isolated Executor.")
+        workspace_fd = self.project_store_client.open_workspace(workspace)
+        try:
+            info = os.fstat(workspace_fd)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.project_store_client.expected_uid:
+                raise PermissionError("Project Store returned an untrusted Git workspace descriptor.")
+            command = workspace_launcher_argv(workspace_fd, [git_path, *argv])
+            environment = {
+                "PATH": os.defpath,
+                "HOME": ".",
+                "LANG": "C.UTF-8",
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_OPTIONAL_LOCKS": "0",
+                "PYTHONNOUSERSITE": "1",
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            }
+            try:
+                completed = subprocess.run(
+                    command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    pass_fds=(workspace_fd,),
+                    timeout=20,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError("Workspace Git operation exceeded its execution deadline.") from exc
+            output = completed.stdout[:48 * 1024].decode("utf-8", errors="replace")
+            if len(completed.stdout) > 48 * 1024:
+                output += "\n… [Git output truncated]"
+            return {
+                "process_id": process_id,
+                "exit_code": completed.returncode,
+                "status": "completed" if completed.returncode == 0 else "failed",
+                "output": output,
+            }
+        finally:
+            os.close(workspace_fd)
+
+    def git_status(self, *, workspace: BoundWorkspace, process_id: str) -> dict[str, object]:
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
+            raise ValueError("Workspace process ID is invalid.")
+        return self._run_workspace_git(
+            workspace=workspace,
+            process_id=process_id,
+            argv=["status", "--short", "--branch"],
+        )
+
+    def git_mutation(
+        self,
+        *,
+        workspace: BoundWorkspace,
+        process_id: str,
+        argv: list[str],
+        request: WorkspaceApprovalRequest,
+        grant: SignedApprovalGrant,
+    ) -> dict[str, object]:
+        if not isinstance(request, WorkspaceApprovalRequest) or not isinstance(grant, SignedApprovalGrant):
+            raise PermissionError("Git mutation requires an exact workspace-bound signed grant.")
+        expected = WorkspaceApprovalRequest.create_git_operation(
+            request_id=request.request_id,
+            argv=argv,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            snapshot_digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            workspace_id=workspace.workspace_id,
+            process_id=process_id,
+        )
+        if request != expected or request.operation != "git_operation":
+            raise PermissionError("Git mutation grant does not match the exact workspace and argv.")
+        if not self.authority.consume(grant, request):
+            raise PermissionError("Git mutation grant is invalid, expired, mismatched, or already consumed.")
+        return self._run_workspace_git(
+            workspace=workspace,
+            process_id=process_id,
+            argv=argv[1:],
+        )
 
     def shutdown(self) -> None:
         self.process_table.shutdown()

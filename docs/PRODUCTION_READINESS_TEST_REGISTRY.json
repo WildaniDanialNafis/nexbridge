@@ -995,9 +995,26 @@
       "priority": "Critical",
       "requirement": "Executor privilege drop occurs before untrusted child execution",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Linux subprocess integration verifies the untrusted command executes as the non-root Executor service identity; exact JUnit and selector discovery evidence is required for PASS.",
+      "mappings": [
+        {
+          "mapping_id": "os-004-child-runs-as-nonroot-executor",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_missing_requirements.py",
+          "test_selector": "ExecutorIsolationReadinessTests::test_os_004_untrusted_child_runs_without_root_privileges",
+          "assertion_id": "OS-004.nonroot-child-identity",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_missing_requirements.ExecutorIsolationReadinessTests test_os_004_untrusted_child_runs_without_root_privileges",
+          "layer": "L3",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux subprocess integration runner",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

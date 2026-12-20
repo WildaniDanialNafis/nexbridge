@@ -72,5 +72,5 @@ const manifest = {
   },
   collected_tests: collected,
 };
-await writeFile(outputPath, JSON.stringify(manifest, null, 2) + "\\n");
+await writeFile(outputPath, JSON.stringify(manifest, null, 2) + "\n");
 console.log("Collection manifest: " + collected.length + " canonical selector(s) found for " + job);

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from nexbridge_agent.project_store import ProjectStore
 from nexbridge_agent.project_store_service import ProjectStoreUnixServer
+from nexbridge_agent.project_store_client import ProjectStoreClient
 from nexbridge_agent.project_store_protocol import ProjectStoreRequest
 from nexbridge_agent.unix_ipc import PeerCredentials, receive_json, receive_json_with_fd, send_json
 
@@ -114,48 +115,21 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
             thread.join(timeout=2)
 
     def test_broker_receives_only_record_bound_workspace_descriptor(self):
-        snapshot = self.store.create_snapshot("demo")
         thread = self._start()
         try:
-            created = self._request({
-                "version": 1,
-                "request_id": "workspace-create-001",
-                "operation": "workspace.create",
-                "payload": {
-                    "project_id": "demo",
-                    "snapshot_id": snapshot.snapshot_id,
-                    "digest": snapshot.digest,
-                    "source_generation": snapshot.source_generation,
-                    "executor_uid": self.executor_uid,
-                },
-            })
-            self.assertTrue(created["ok"])
-            workspace_id = created["result"]["workspace_id"]
-            request = {
-                "version": 1,
-                "request_id": "workspace-open-001",
-                "operation": "workspace.open",
-                "payload": {
-                    "workspace_id": workspace_id,
-                    "project_id": "demo",
-                    "snapshot_id": snapshot.snapshot_id,
-                    "digest": snapshot.digest,
-                    "source_generation": snapshot.source_generation,
-                    "executor_uid": self.executor_uid,
-                },
-            }
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-                client.settimeout(2)
-                client.connect(str(self.socket_path))
-                send_json(client, request)
-                response, descriptor = receive_json_with_fd(client)
-                try:
-                    self.assertTrue(response["ok"])
-                    self.assertEqual(response["result"]["workspace_id"], workspace_id)
-                    info = os.fstat(descriptor)
-                    self.assertEqual(info.st_mode & 0o777, 0o770)
-                finally:
-                    os.close(descriptor)
+            client = ProjectStoreClient(
+                socket_path=self.socket_path,
+                expected_uid=os.getuid(),
+            )
+            snapshot = client.inspect_script(project_id="demo", script_name="test")
+            workspace = client.create_workspace(snapshot, executor_uid=self.executor_uid)
+            descriptor = client.open_workspace(workspace)
+            try:
+                info = os.fstat(descriptor)
+                self.assertEqual(info.st_mode & 0o777, 0o770)
+                self.assertEqual(info.st_gid, os.getegid())
+            finally:
+                os.close(descriptor)
         finally:
             self.server.stop()
             thread.join(timeout=2)

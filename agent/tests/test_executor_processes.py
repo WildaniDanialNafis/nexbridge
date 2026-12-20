@@ -119,5 +119,40 @@ class ExecutorProcessTableTest(unittest.TestCase):
             self.table.read(process_id=started["process_id"], project=self.project, after_sequence=-1)
 
 
+    def test_interrupted_process_restart_is_marked_failed_with_output(self):
+        state = self.project / "executor-recovery-state"
+        state.mkdir(mode=0o700)
+        history = state / "process-history.sqlite3"
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        started = table.start(
+            project=self.project,
+            argv=[sys.executable, "-c", "import time; print('recovery-output', flush=True); time.sleep(30)"],
+            environment=self.environment,
+        )
+        deadline = time.monotonic() + 3
+        result = table.read(process_id=started["process_id"], project=self.project)
+        while not any(line["line"] == "recovery-output" for line in result["lines"]) and time.monotonic() < deadline:
+            time.sleep(0.02)
+            result = table.read(process_id=started["process_id"], project=self.project)
+        self.assertIn("recovery-output", [line["line"] for line in result["lines"]])
+        table.shutdown()
+
+        with sqlite3.connect(history) as database:
+            database.execute(
+                "UPDATE process_history SET status='running', exit_code=NULL WHERE process_id=?",
+                (started["process_id"],),
+            )
+
+        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        try:
+            interrupted = recovered.read(process_id=started["process_id"], project=self.project)
+            self.assertEqual(interrupted["status"], "failed")
+            self.assertEqual(interrupted["exit_code"], 255)
+            lines = [line["line"] for line in interrupted["lines"]]
+            self.assertIn("recovery-output", lines)
+            self.assertIn("Executor restarted while process was active; recovery required.", lines[-1])
+        finally:
+            recovered.shutdown()
+
 if __name__ == "__main__":
     unittest.main()

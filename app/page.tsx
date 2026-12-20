@@ -259,6 +259,9 @@ export default function Home() {
         }
         if (data.type === "processes_list") {
           setProcesses(Array.isArray(data.processes) ? data.processes : []);
+          // The Agent replays a bounded log tail immediately after this list.
+          // Reset first so manual refreshes replace the tail instead of duplicating it.
+          setLogs({});
         }
         if (data.type === "process_started") {
           const item: ManagedProcess = {
@@ -493,7 +496,7 @@ Pastikan repository dan branch sudah benar.`)) return;
             {sortedProcesses.length === 0 ? <div className="empty-panel"><div className="empty-icon">▣</div><strong>No managed processes</strong><p>Open Projects and press Run on a package script to start a process.</p></div> : <div className="process-list">{sortedProcesses.map((item) => <article className="process-card" key={item.process_id}>
               <div className="process-head"><div><div className="process-title">{item.project} <span className={`process-status ${item.status}`}>{statusText(item.status)}</span></div><p>{item.command} <span>· PID {item.pid}</span></p></div><div className="process-actions">{item.status === "running" && <><button className="outline-button small" onClick={() => restartProcess(item)}>Restart</button><button className="stop-button" onClick={() => stopProcess(item)}>Stop</button></>}{item.status !== "running" && item.status !== "stopping" && <button className="outline-button small" onClick={() => { if (item.kind === "shell" || item.kind === "terminal") { restartProcess(item); return; } const project = projects.find((p) => p.name === item.project); const script = project?.scripts.find((s) => s.name === item.script); if (project && script) runScript(project, script); else send({ type: "run_script", request_id: createRequestId(), project: item.project, script: item.script }); }}>Run again</button>}</div></div>
               <div className="process-meta"><span>Working directory: {item.cwd}</span><span>Started: {new Date(item.started_at).toLocaleTimeString()}</span>{(item.status === "running" || item.status === "stopping") && <span>Running for: {formatElapsed(item.started_at, clockNow)}</span>}{item.exit_code !== null && <span>Exit code: {item.exit_code}</span>}</div>
-              <details className="terminal-output" open={item.status === "running"}><summary>Live output <span>{(logs[item.process_id] ?? []).length} lines captured in this session</span></summary><pre>{(logs[item.process_id] ?? []).join("\n") || "Waiting for process output…"}</pre></details>
+              <details className="terminal-output" open={item.status === "running"}><summary>Live output <span>{(logs[item.process_id] ?? []).length} lines available</span></summary><pre>{(logs[item.process_id] ?? []).join("\n") || "Waiting for process output…"}</pre></details>
             </article>)}</div>}
           </section>}
 

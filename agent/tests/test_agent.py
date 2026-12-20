@@ -213,6 +213,25 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(record.watcher, timeout=5)
         self.assertEqual(record.status, "stopped")
 
+    async def test_list_processes_replays_completed_process_output(self):
+        record = await self.manager.start("sample-app", "build")
+        await asyncio.wait_for(record.watcher, timeout=5)
+        self.assertEqual(record.status, "completed")
+
+        websocket = RecordingWebSocket()
+        self.manager.set_websocket(websocket)
+        await self.manager.handle(json.dumps({"type": "list_processes", "request_id": "history-1"}))
+
+        self.assertEqual(websocket.messages[0]["type"], "processes_list")
+        self.assertEqual(websocket.messages[0]["request_id"], "history-1")
+        replayed = [
+            message for message in websocket.messages
+            if message["type"] == "process_log" and message.get("process_id") == record.process_id
+        ]
+        self.assertTrue(replayed)
+        self.assertTrue(all(message.get("replay") is True for message in replayed))
+        self.assertTrue(any("fake npm: run build" in message["line"] for message in replayed))
+
     async def test_command_console_requires_approval_for_package_scripts(self):
         with self.assertRaises(ValueError):
             await self.manager.start_terminal("sample-app", "npm run build", approved=False)

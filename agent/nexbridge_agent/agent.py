@@ -34,6 +34,7 @@ ALLOWED_MESSAGES = {
     "git_status", "git_action", "run_terminal_command", "run_shell_script",
 }
 MAX_ACTIVE_PROCESSES = 8
+MAX_PROCESS_LOG_REPLAY = 8
 MAX_PROCESS_HISTORY = 40
 MAX_LOG_LINE = 3000
 MAX_TERMINAL_COMMAND = 1000
@@ -689,8 +690,11 @@ class ProcessManager:
                 records = sorted(self.processes.values(), key=lambda p: p.started_at, reverse=True)[:MAX_PROCESS_HISTORY]
                 items = [p.public() for p in records]
                 await self.send({"type": "processes_list", "request_id": request_id, "processes": items})
-                # Replay a short tail so a dashboard opened after process start can still inspect logs.
-                replayable = [p for p in records if p.status in {"running", "stopping"}][:MAX_ACTIVE_PROCESSES]
+                # Replay bounded log tails for recent processes, including completed ones,
+                # so refresh/reconnect does not hide output still retained in Agent memory.
+                active_records = [p for p in records if p.status in {"running", "stopping"}]
+                completed_records = [p for p in records if p.status not in {"running", "stopping"}]
+                replayable = (active_records + completed_records)[:MAX_PROCESS_LOG_REPLAY]
                 for record in replayable:
                     for line in list(record.output)[-20:]:
                         await self.send({"type": "process_log", "process_id": record.process_id, "line": line, "replay": True})

@@ -47,7 +47,7 @@ before(async () => {
     "--ip", "127.0.0.1", "--port", String(port),
     "--var", `AGENT_TOKEN:${agentToken}`,
     "--var", `DASHBOARD_TOKEN:${dashboardToken}`,
-  ], { stdio: ["ignore", "pipe", "pipe"] });
+  ], { stdio: ["ignore", "pipe", "pipe"], detached: true });
   processHandle.stdout.on("data", chunk => { output += chunk.toString(); });
   processHandle.stderr.on("data", chunk => { output += chunk.toString(); });
   await waitForServer();
@@ -116,7 +116,17 @@ test("Worker reports offline and online transitions across Agent reconnect", asy
 });
 
 after(() => {
-  if (processHandle && processHandle.exitCode === null) processHandle.kill("SIGTERM");
+  if (processHandle && processHandle.exitCode === null && processHandle.pid) {
+    try { process.kill(-processHandle.pid, "SIGTERM"); } catch (error) {
+      if (error?.code !== "ESRCH") throw error;
+    }
+    const hardStop = setTimeout(() => {
+      try { process.kill(-processHandle.pid, "SIGKILL"); } catch (error) {
+        if (error?.code !== "ESRCH") throw error;
+      }
+    }, 3_000);
+    hardStop.unref();
+  }
 });
 
 test("RELAY-001 Worker rejects invalid credentials before WebSocket upgrade", async () => {

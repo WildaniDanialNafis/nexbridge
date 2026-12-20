@@ -137,9 +137,13 @@ test("Worker reports offline and online transitions across Agent reconnect", asy
   agent.close();
   await offline;
 
+  const replacementOnline = nextMessage(
+    dashboard,
+    value => value.type === "agent_status" && value.message === "online",
+  );
   const replacement = connect("agent", agentToken, "reconnect-device");
   await nextMessage(replacement, value => value.type === "connected");
-  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+  await replacementOnline;
   replacement.close();
   dashboard.close();
 });

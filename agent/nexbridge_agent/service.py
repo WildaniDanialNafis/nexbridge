@@ -14,6 +14,7 @@ from .executor_process_control import ExecutorProcessController
 from .executor_processes import ExecutorProcessTable
 from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
 from .project_store import ProjectStore
+from .project_store_client import ProjectStoreClient
 from .project_store_runtime import load_project_store_config
 from .project_store_service import ProjectStoreUnixServer
 from .service_runtime import (
@@ -250,6 +251,22 @@ def run_broker(env: dict[str, str] | None = None) -> None:
     if not socket_name.startswith("@"):
         raise RuntimeError("NEXBRIDGE_BROKER_SOCKET must be an abstract @nexbridge-* socket name.")
     executor_socket = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
+    project_store_socket = _absolute_path(values, "NEXBRIDGE_PROJECT_STORE_SOCKET")
+    project_store_uid = parse_uid(
+        "NEXBRIDGE_PROJECT_STORE_UID",
+        _required(values, "NEXBRIDGE_PROJECT_STORE_UID"),
+    )
+    project_store_gid = parse_uid(
+        "NEXBRIDGE_PROJECT_STORE_SOCKET_GID",
+        _required(values, "NEXBRIDGE_PROJECT_STORE_SOCKET_GID"),
+    )
+    validate_named_group_id("nexbridge-approval", project_store_gid)
+    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval"})
+    _require_group(project_store_gid)
+    project_store_client = ProjectStoreClient(
+        socket_path=project_store_socket,
+        expected_uid=project_store_uid,
+    )
     key = load_grant_key(
         config["key_file"],
         expected_gid=config["approval_gid"],
@@ -265,6 +282,7 @@ def run_broker(env: dict[str, str] | None = None) -> None:
         granted_projects=config["projects"],
         prompt=LocalApprovalGate(),
         authority=authority,
+        project_store_client=project_store_client,
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())

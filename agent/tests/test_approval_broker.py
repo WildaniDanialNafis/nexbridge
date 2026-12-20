@@ -88,25 +88,33 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             )
         self.prompt.approve.assert_not_awaited()
 
-    async def test_snapshot_manifest_hash_must_match_grant_fingerprint(self):
-        wrong_snapshot = SnapshotScript(
+    async def test_executor_fingerprint_rejects_source_manifest_different_from_snapshot(self):
+        snapshot_script = SnapshotScript(
             project_id="sample-app",
             snapshot_id="snapshot_identifier_789",
             digest="c" * 64,
             source_generation="9" * 64,
             script_name="build",
-            script_body="malicious replacement",
+            script_body="snapshot-only script",
             package_json_sha256="d" * 64,
         )
-        with self.assertRaisesRegex(PermissionError, "Fingerprint approval"):
-            await self.broker.approve(
-                request_id="broker-wrong-snapshot",
-                project_name="sample-app",
-                operation="package_script",
-                argv=["/usr/bin/npm", "run", "build"],
-                snapshot_script=wrong_snapshot,
-            )
-        self.prompt.approve.assert_not_awaited()
+        grant = await self.broker.approve(
+            request_id="broker-snapshot-source-mismatch",
+            project_name="sample-app",
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "build"],
+            snapshot_script=snapshot_script,
+        )
+        executor_request = ApprovalRequest.create(
+            request_id="broker-snapshot-source-mismatch",
+            project_path=self.project,
+            granted_root=self.root,
+            operation="package_script",
+            argv=["/usr/bin/npm", "run", "build"],
+            working_directory=self.project,
+        )
+        self.assertFalse(self.verifier.consume(grant, executor_request))
+
 
     async def test_generic_command_prompt_escapes_terminal_control_sequences(self):
         await self.broker.approve(

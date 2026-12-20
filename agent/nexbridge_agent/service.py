@@ -13,6 +13,9 @@ from .broker_service import OwnerBrokerServer
 from .executor_process_control import ExecutorProcessController
 from .executor_processes import ExecutorProcessTable
 from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
+from .project_store import ProjectStore
+from .project_store_runtime import load_project_store_config
+from .project_store_service import ProjectStoreUnixServer
 from .service_runtime import (
     ExecutorCommandSandbox,
     load_grant_key,
@@ -198,6 +201,36 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         process_table.shutdown()
 
 
+def run_project_store(env: dict[str, str] | None = None) -> None:
+    values = dict(os.environ if env is None else env)
+    config = load_project_store_config(values)
+    validate_service_identity("project-store", expected_uid=config.service_uid)
+    validate_named_group_id("nexbridge-approval", config.socket_gid)
+    validate_account_groups(
+        config.service_uid,
+        required_groups={"nexbridge-approval"},
+        forbidden_groups={"nexbridge-project-read", "nexbridge-project-write"},
+    )
+    _require_group(config.socket_gid)
+
+    store = ProjectStore(
+        source_root=config.source_root,
+        store_root=config.store_root,
+    )
+    server = ProjectStoreUnixServer(
+        socket_path=config.socket_path,
+        store=store,
+        allowed_projects=config.allowed_projects,
+        broker_uid=config.broker_uid,
+        executor_uid=config.executor_uid,
+        socket_gid=config.socket_gid,
+    )
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
+    signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
+    print("NexBridge Project Store ready; only authenticated allowlisted snapshot requests are enabled.")
+    server.serve_forever()
+
+
 def run_broker(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = _common_config(values)
@@ -234,12 +267,14 @@ def run_broker(env: dict[str, str] | None = None) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"broker", "executor"}:
-        raise SystemExit("Usage: python -m nexbridge_agent.service {broker|executor}")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"broker", "executor", "project-store"}:
+        raise SystemExit("Usage: python -m nexbridge_agent.service {broker|executor|project-store}")
     if sys.argv[1] == "broker":
         run_broker()
-    else:
+    elif sys.argv[1] == "executor":
         run_executor()
+    else:
+        run_project_store()
 
 
 if __name__ == "__main__":

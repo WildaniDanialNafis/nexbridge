@@ -1,6 +1,6 @@
 # Immutable Project Snapshot and Publication Design
 
-**Status:** Proposed design for PR #46; Product Owner decision recorded; implementation and host validation are not complete.
+**Status:** Partial repository implementation in PR #46; Product Owner decision recorded; service boundary, Broker/Executor integration, publication, recovery and host validation are not complete.
 **Release impact:** Production remains NO-GO until every invariant and acceptance test below is implemented and evidenced.
 
 ## 1. Context and observed constraints
@@ -116,3 +116,23 @@ This decision preserves a single, predictable publication point and avoids synci
 This design does not authorize host provisioning, service installation, project migration, merge, or deployment. It does not assume root privilege for the Broker or Agent. It does not permit Executor direct access to original project storage. It does not change Cloudflare workflows, dashboard design, or the golden baseline.
 
 Production remains NO-GO until implementation, unit/adversarial tests, real Ubuntu multi-UID integration, operational recovery, independent security review, and deployment/rollback evidence all pass.
+
+
+## 10. Repository implementation progress — partial, not production-ready
+
+agent/nexbridge_agent/project_store.py now provides a bounded snapshot/workspace primitive:
+- Project IDs and snapshot IDs are validated; source and store roots must be separate, and the store root/internal directories must be private and owned by the running service identity.
+- Traversal uses directory file descriptors and no-follow opens for entries. Symlinks, hardlinks, special files, mount/device crossings, non-NFC names, invalid UTF-8 paths, excessive depth/path length, excessive file count and byte limits are rejected.
+- Snapshot capture hashes a canonical versioned manifest, copies to private staging, re-scans both source and copied content, rejects mismatches, fsyncs, and renames the completed snapshot into the snapshot store.
+- Snapshot tree files/directories are made read-only. Workspace creation verifies the stored content digest and materializes a separate writable copy.
+- Unit tests cover ordinary snapshot/workspace behavior, symlink/hardlink/special-file rejection, limits, source mutation during capture, snapshot tampering and identifier/path validation.
+
+This is deliberately only a filesystem primitive. It does not yet establish a production Project Store:
+- It is not running as a dedicated OS identity or separate service; no authenticated typed IPC exists.
+- Broker approval grants do not bind project ID, snapshot ID, digest or source-generation token; Executor still consumes original project paths.
+- No per-workspace disk quota or durable transaction journal exists.
+- No atomic source-generation publication, conflict retention, publication status or crash recovery exists.
+- The repeated pre/post manifest checks detect observed changes but are not a kernel point-in-time snapshot or a substitute for source-generation locking. A hostile ABA mutation cannot be ruled out by this mechanism alone.
+- openat2 resolution policy, mount namespace enforcement and real multi-UID tests remain outstanding.
+
+Therefore this progress is PARTIAL only. The new module must not be wired into production execution or used to enable the Executor service until the remaining boundaries and acceptance tests are complete.

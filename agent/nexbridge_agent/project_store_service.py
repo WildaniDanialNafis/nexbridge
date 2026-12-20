@@ -9,6 +9,7 @@ from typing import Any
 
 from .project_store import ProjectStore, ProjectStoreError
 from .project_store_protocol import ProjectStoreRequest, authorize_project_store_peer
+from .service_runtime import reject_extended_acl
 from .unix_ipc import peer_credentials, receive_json, send_json
 
 _PROTOCOL_VERSION = 1
@@ -44,12 +45,12 @@ class ProjectStoreUnixServer:
         if (
             parent_info.st_uid != os.geteuid()
             or parent_info.st_gid != socket_gid
-            or parent_mode & 0o022
-            or not parent_mode & 0o010
+            or parent_mode != 0o710
         ):
             raise PermissionError(
                 "Project Store socket parent must be service-owned, broker-group traversable, and not group/world writable."
             )
+        reject_extended_acl(parent, "Project Store socket parent")
         if len(os.fsencode(self.socket_path)) >= 108:
             raise ValueError("Project Store socket path exceeds the Linux AF_UNIX path limit.")
         if self.socket_path.exists() or self.socket_path.is_symlink():

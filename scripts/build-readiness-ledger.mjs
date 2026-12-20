@@ -150,7 +150,6 @@ if (args.includes("--require-manifests")) {
       if (createHash("sha256").update(discoveryBytes).digest("hex") !== collection.discovery_report.sha256) {
         throw new Error("Collection discovery report digest does not match: " + discoveryPath);
       }
-      const collection = JSON.parse(collectionBytes.toString("utf8"));
       if (collection.schema_version !== 1 ||
           collection.repository !== manifest.repository ||
           collection.candidate_sha !== manifest.candidate_sha ||

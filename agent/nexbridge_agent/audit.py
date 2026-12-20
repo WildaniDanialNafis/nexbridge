@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
@@ -47,8 +48,13 @@ class AuditLog:
             metadata = os.fstat(descriptor)
             if not stat.S_ISREG(metadata.st_mode):
                 raise OSError("Audit log target must be a regular file.")
-            if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
-                raise PermissionError("Audit log must be owned by the service account and private.")
+            if metadata.st_uid != os.geteuid():
+                raise PermissionError("Audit log must be owned by the service account.")
+            # Serialize validation and append across threads and processes. Repair
+            # only permissions on a file already owned by this service account.
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            if stat.S_IMODE(metadata.st_mode) & 0o077:
+                os.fchmod(descriptor, 0o600)
             # Validate the complete existing journal before appending. A corrupt
             # prefix must never be made to look healthy by adding a valid record.
             with os.fdopen(os.dup(descriptor), "rb") as existing:

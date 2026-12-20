@@ -98,13 +98,13 @@ for (const row of rows) {
   for (const mapping of item.mappings) {
     if (!mapping.mapping_id || globalMappingIds.has(mapping.mapping_id)) failures.push(`${row.test_id}: missing or globally duplicated mapping_id.`);
     globalMappingIds.add(mapping.mapping_id);
-    if (!["automated", "host_procedure", "manual_attestation"].includes(mapping.kind)) failures.push(`${row.test_id}: invalid mapping kind.`);
+    if (!["automated", "host_procedure"].includes(mapping.kind)) failures.push(`${row.test_id}: invalid mapping kind.`);
     if (!/^L[0-6]$/.test(mapping.layer ?? "")) failures.push(`${row.test_id}: invalid/missing test layer.`);
     if (!mapping.environment || !mapping.ci_job || !mapping.evidence_format) failures.push(`${row.test_id}: mapping lacks environment, CI job, or evidence format.`);
     if (mapping.kind === "automated" && (!mapping.test_path || !mapping.test_selector || !mapping.assertion_id || !mapping.command || !mapping.report_path || !mapping.report_identity)) {
       failures.push(`${row.test_id}: automated mapping must identify path, stable selector, assertion, command, report path, and report identity.`);
     }
-    if (mapping.kind === "host_procedure" && (!mapping.requires_target_host || !mapping.procedure)) {
+    if (mapping.kind === "host_procedure" && (!mapping.requires_target_host || !mapping.procedure || mapping.evidence_format !== "host-attestation")) {
       failures.push(`${row.test_id}: host procedure must declare target-host requirement and procedure.`);
     }
   }

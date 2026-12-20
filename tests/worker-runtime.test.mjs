@@ -98,7 +98,7 @@ test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device 
 });
 
 
-test("Worker reports offline and online transitions across Agent reconnect", async () => {
+test("RELAY-008 Worker reports offline and online transitions across Agent reconnect", async () => {
   const agent = connect("agent", agentToken, "reconnect-device");
   await nextMessage(agent, value => value.type === "connected");
   const dashboard = connect("dashboard", dashboardToken, "reconnect-device");

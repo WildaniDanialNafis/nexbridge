@@ -102,6 +102,13 @@ class WorkspaceProcessTable:
             record.output.append((record.next_sequence, line))
             record.next_sequence += 1
 
+    @staticmethod
+    def _decode_output_line(raw: bytes) -> str:
+        line = raw.decode("utf-8", errors="replace").rstrip("\r")
+        if len(line) > _MAX_LINE_CHARS:
+            return line[:_MAX_LINE_CHARS] + " … [line truncated]"
+        return line
+
     def _drain(self, record: _WorkspaceRecord) -> None:
         stream = record.process.stdout
         if stream is None:
@@ -116,12 +123,12 @@ class WorkspaceProcessTable:
                 while b"\n" in pending:
                     raw, _, remainder = pending.partition(b"\n")
                     pending = bytearray(remainder)
-                    self._append(record, raw.decode("utf-8", errors="replace").rstrip("\r"))
+                    self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:
                     self._append(record, pending[:_MAX_LINE_CHARS].decode("utf-8", errors="replace") + " … [line truncated]")
                     pending.clear()
             if pending:
-                self._append(record, pending.decode("utf-8", errors="replace").rstrip("\r"))
+                self._append(record, self._decode_output_line(bytes(pending)))
         finally:
             stream.close()
 

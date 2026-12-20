@@ -99,6 +99,15 @@ class ProjectStoreUnixServer:
             "total_bytes": snapshot.total_bytes,
         }
 
+    @staticmethod
+    def _error_response(request_id: str | None, code: str) -> dict[str, Any]:
+        return {
+            "version": _PROTOCOL_VERSION,
+            "request_id": request_id,
+            "ok": False,
+            "error_code": code,
+        }
+
     def handle_connection(self, connection: socket.socket) -> None:
         request_id: str | None = None
         try:
@@ -113,22 +122,18 @@ class ProjectStoreUnixServer:
                 "ok": True,
                 "result": result,
             }
-        except (ValueError, PermissionError, NotImplementedError, ProjectStoreError) as exc:
-            response = {
-                "version": _PROTOCOL_VERSION,
-                "request_id": request_id,
-                "ok": False,
-                "error": str(exc),
-            }
+        except PermissionError:
+            response = self._error_response(request_id, "not_authorized")
+        except ValueError:
+            response = self._error_response(request_id, "invalid_request")
+        except NotImplementedError:
+            response = self._error_response(request_id, "operation_unavailable")
+        except ProjectStoreError:
+            response = self._error_response(request_id, "snapshot_rejected")
         except (OSError, ConnectionError, TimeoutError):
             return
         except Exception:
-            response = {
-                "version": _PROTOCOL_VERSION,
-                "request_id": request_id,
-                "ok": False,
-                "error": "Project Store request failed closed.",
-            }
+            response = self._error_response(request_id, "internal_error")
         try:
             send_json(connection, response)
         except (OSError, ConnectionError, ValueError):

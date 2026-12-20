@@ -33,7 +33,13 @@ function run(paths, extra = []) {
     "--output", paths.output,
     "--sha", sha,
     ...extra,
-  ], { encoding: "utf8" });
+  ], {
+    encoding: "utf8",
+    env: { ...process.env, READINESS_JOB_RESULTS: JSON.stringify({
+      "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
+      "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
+    }) },
+  });
 }
 
 test("ledger binds evidence to the candidate and leaves missing IDs NOT RUN", async t => {
@@ -67,4 +73,12 @@ test("stale host evidence is rejected instead of being reused", async t => {
   const result = run(paths, ["--host-evidence", hostPath]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /does not match this exact candidate/);
+});
+
+test("quality IDs use explicit CI step outcomes", async t => {
+  const paths = await fixture(t);
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "BASE-008")?.status, "PASS");
 });

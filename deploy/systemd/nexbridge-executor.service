@@ -1,5 +1,8 @@
 [Unit]
-Description=NexBridge isolated command Executor
+# Fail closed: the legacy direct-source Executor must not start. No component
+# currently creates this readiness marker; only the future Project Store may.
+Description=NexBridge Executor (DISABLED until Project Store is implemented)
+ConditionPathExists=/run/nexbridge/project-store-ready
 Requires=user@%U.service
 After=user@%U.service network-online.target
 Wants=network-online.target
@@ -8,7 +11,6 @@ Wants=network-online.target
 Type=simple
 User=nexbridge-executor
 Group=nexbridge-approval
-SupplementaryGroups=nexbridge-project-read nexbridge-project-write
 WorkingDirectory=/opt/nexbridge/agent
 Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%U/bus
@@ -37,7 +39,8 @@ ProtectProc=invisible
 ProcSubset=pid
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadWritePaths=/srv/nexbridge/projects /var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
+InaccessiblePaths=/srv/nexbridge/projects
+ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
 RestrictAddressFamilies=AF_UNIX
 UMask=0077
 

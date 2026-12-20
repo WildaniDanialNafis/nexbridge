@@ -25,13 +25,13 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> ApprovalRequest:
     required = {"request_id", "project_path", "operation", "argv", "cwd"}
     operation = payload.get("operation")
-    snapshot_fields = {"snapshot_id", "snapshot_digest", "source_generation"}
+    snapshot_fields = {"project_id", "snapshot_id", "snapshot_digest", "source_generation"}
     expected = required | (snapshot_fields if operation == "package_script" else set())
     if set(payload) != expected:
         raise ValueError("Skema permintaan executor tidak valid.")
     if not isinstance(payload["argv"], list):
         raise ValueError("Argumen executor tidak valid.")
-    return ApprovalRequest.create(
+    request = ApprovalRequest.create(
         request_id=payload["request_id"],
         project_path=Path(payload["project_path"]),
         granted_root=granted_root,
@@ -42,6 +42,9 @@ def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> Approv
         snapshot_digest=payload.get("snapshot_digest"),
         source_generation=payload.get("source_generation"),
     )
+    if operation == "package_script" and payload.get("project_id") != request.project_id:
+        raise PermissionError("Project ID does not match the approved project path.")
+    return request
 
 
 class ExecutorRequestHandler:
@@ -93,7 +96,7 @@ class ExecutorRequestHandler:
                 raise ValueError("Process start wajib membawa tepat satu grant.")
             required = {
                 "action", "request_id", "project_path", "operation", "argv", "cwd",
-                "snapshot_id", "snapshot_digest", "source_generation",
+                "project_id", "snapshot_id", "snapshot_digest", "source_generation",
             }
             if set(rpc) != required or rpc["operation"] != "package_script":
                 raise ValueError("Skema process start tidak valid.")

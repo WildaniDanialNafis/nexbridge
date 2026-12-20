@@ -23,6 +23,7 @@ from .service_runtime import (
     parse_project_names,
     parse_uid,
     reject_extended_acl,
+    require_distinct_project_store_uids,
     require_distinct_service_uids,
     validate_account_groups,
     validate_named_group_id,
@@ -259,6 +260,12 @@ def run_broker(env: dict[str, str] | None = None) -> None:
     project_store_gid = parse_uid(
         "NEXBRIDGE_PROJECT_STORE_SOCKET_GID",
         _required(values, "NEXBRIDGE_PROJECT_STORE_SOCKET_GID"),
+    )
+    require_distinct_project_store_uids(
+        project_store_uid=project_store_uid,
+        agent_uid=config["agent_uid"],
+        broker_uid=config["broker_uid"],
+        executor_uid=config["executor_uid"],
     )
     validate_named_group_id("nexbridge-approval", project_store_gid)
     validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval"})

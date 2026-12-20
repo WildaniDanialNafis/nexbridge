@@ -56,10 +56,35 @@ For every case, record Test ID, exact commit SHA, UTC timestamp, host kernel rel
 
 Do not paste complete process environments, /proc/*/environ, secrets, private key data, or full command payloads into evidence.
 
-## 6. Abort conditions
+
+## 6. Machine-readable evidence handoff
+
+The evidence ledger accepts host evidence only when its `candidate_sha` exactly equals the commit being evaluated. After running the approved host procedure, submit the report through the Production Readiness workflow's optional `host_evidence_json` input on the same branch/commit. The workflow validates the SHA and each HOST Test ID before incorporating the records.
+
+Expected shape:
+
+```json
+{
+  "candidate_sha": "<full 40- or 64-character candidate SHA>",
+  "cases": [
+    {
+      "test_id": "HOST-001",
+      "status": "PASS",
+      "evidence": "host-report/HOST-001.txt",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "environment": "Ubuntu target host; kernel version recorded",
+      "reason": "Optional concise observation"
+    }
+  ]
+}
+```
+
+Include one record for each executed HOST-* case. Use only PASS, FAIL, BLOCKED or NOT RUN. PASS requires a concrete evidence reference, timestamp and environment. Do not reuse evidence from a different SHA. A missing host record remains BLOCKED in the ledger; malformed or stale-SHA evidence rejects ledger generation.
+
+## 7. Abort conditions
 
 Stop immediately and mark BLOCKED if a test would touch real project/user data; required identities/services are not provisioned; mount/systemd operations require unapproved privilege changes; a test unexpectedly changes source files; cleanup cannot be proven fixture-confined; or logs could expose credentials or grant tokens.
 
-## 7. GO interpretation
+## 8. GO interpretation
 
 All HOST-* Critical cases must PASS against the candidate commit on the target host. A GitHub Actions run on ubuntu-24.04 is supporting evidence, not a substitute for host acceptance. No host test may be marked PASS from source inspection alone.

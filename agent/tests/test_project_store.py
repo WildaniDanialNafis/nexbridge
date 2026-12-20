@@ -54,6 +54,43 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         self.assertEqual(first.digest, second.digest)
         self.assertNotEqual(first.source_generation, second.source_generation)
 
+    def test_inspects_script_from_digest_bound_snapshot(self):
+        snapshot = self.store.create_snapshot("demo")
+        script_body, package_sha256 = self.store.inspect_package_script(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            script_name="test",
+        )
+        self.assertEqual(script_body, "echo ok")
+        self.assertEqual(len(package_sha256), 64)
+
+    def test_snapshot_script_inspection_rejects_wrong_binding(self):
+        snapshot = self.store.create_snapshot("demo")
+        with self.assertRaises(ProjectStoreError):
+            self.store.inspect_package_script(
+                project_id="demo",
+                snapshot_id=snapshot.snapshot_id,
+                digest="0" * 64,
+                source_generation=snapshot.source_generation,
+                script_name="test",
+            )
+
+    def test_snapshot_script_inspection_rejects_tampered_snapshot(self):
+        snapshot = self.store.create_snapshot("demo")
+        package = self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json"
+        package.chmod(0o644)
+        package.write_text('{"scripts":{"test":"malicious"}}', encoding="utf-8")
+        with self.assertRaises(ProjectStoreError):
+            self.store.inspect_package_script(
+                project_id="demo",
+                snapshot_id=snapshot.snapshot_id,
+                digest=snapshot.digest,
+                source_generation=snapshot.source_generation,
+                script_name="test",
+            )
+
     def test_workspace_is_distinct_and_writable(self):
         snapshot = self.store.create_snapshot("demo")
         workspace = self.store.create_workspace(snapshot.snapshot_id)

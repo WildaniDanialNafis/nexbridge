@@ -140,6 +140,9 @@ class OwnerBrokerServer:
             package_manifest_sha256=(
                 snapshot_script.package_json_sha256 if snapshot_script is not None else None
             ),
+            snapshot_id=snapshot_script.snapshot_id if snapshot_script is not None else None,
+            snapshot_digest=snapshot_script.digest if snapshot_script is not None else None,
+            source_generation=snapshot_script.source_generation if snapshot_script is not None else None,
         )
         return await execute_approved_request(
             socket_path=Path(self.executor_socket_name),
@@ -189,6 +192,9 @@ class OwnerBrokerServer:
                 "operation": request.operation,
                 "argv": payload["argv"],
                 "cwd": request.project_path,
+                "snapshot_id": request.snapshot_id,
+                "snapshot_digest": request.snapshot_digest,
+                "source_generation": request.source_generation,
             }
             return await execute_process_rpc(
                 socket_path=Path(self.executor_socket_name),

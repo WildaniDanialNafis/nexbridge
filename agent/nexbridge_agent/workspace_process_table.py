@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import signal
 import sqlite3
@@ -22,7 +23,7 @@ _MAX_ACTIVE = 8
 _MAX_LINES = 100
 _MAX_LINE_CHARS = 3000
 _MAX_RUNTIME_SECONDS = 24 * 60 * 60
-_PROCESS_ID = __import__("re").compile(r"^[A-Za-z0-9_-]{16,64}$")
+_PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
 @dataclass
@@ -153,6 +154,7 @@ class WorkspaceProcessTable:
                 or not _PROCESS_ID.fullmatch(process_id)
                 or type(pid) is not int
                 or pid <= 0
+                or not isinstance(status, str)
                 or status not in {"running", "stopping", "completed", "failed", "stopped", "interrupted"}
                 or type(next_sequence) is not int
                 or next_sequence < 1

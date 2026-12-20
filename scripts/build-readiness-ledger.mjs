@@ -68,7 +68,7 @@ if (hostEvidencePath) {
   }
   if (!Array.isArray(evidence.cases)) throw new Error("Host evidence must contain a cases array.");
   for (const item of evidence.cases) {
-    if (!/^HOST-\d{3}$/.test(item.test_id) || !["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(item.status)) {
+    if (!/^HOST-\d{3}$/.test(item.test_id) || !matrixIds.has(item.test_id) || !["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(item.status)) {
       throw new Error("Host evidence contains an invalid Test ID or status.");
     }
     if (hostRecords[item.test_id]) throw new Error(`Duplicate host evidence: ${item.test_id}`);

@@ -331,7 +331,7 @@ class ProjectStoreClient:
     def publication_status(self, *, transaction_id: str) -> dict[str, object]:
         if not isinstance(transaction_id, str) or not _OPAQUE_ID.fullmatch(transaction_id):
             raise ValueError("Project Store transaction ID is invalid.")
-        result = self._request("publication.status", {"transaction_id": transaction_id})
+        result = self._request("publication.status", {"transaction_id": transaction_id}, workspace_socket=True)
         if result.get("transaction_id") != transaction_id:
             raise PermissionError("Project Store returned a different publication transaction.")
         return result

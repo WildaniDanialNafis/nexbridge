@@ -15,6 +15,7 @@ from .service_runtime import (
 @dataclass(frozen=True)
 class ProjectStoreRuntimeConfig:
     service_uid: int
+    agent_uid: int
     broker_uid: int
     executor_uid: int
     socket_gid: int
@@ -55,11 +56,13 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
         "NEXBRIDGE_PROJECT_STORE_UID",
         _required(env, "NEXBRIDGE_PROJECT_STORE_UID"),
     )
+    agent_uid = parse_uid("NEXBRIDGE_AGENT_UID", _required(env, "NEXBRIDGE_AGENT_UID"))
     broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", _required(env, "NEXBRIDGE_BROKER_UID"))
     executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
     socket_gid = parse_uid("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", _required(env, "NEXBRIDGE_PROJECT_STORE_SOCKET_GID"))
     require_distinct_project_store_uids(
         project_store_uid=service_uid,
+        agent_uid=agent_uid,
         broker_uid=broker_uid,
         executor_uid=executor_uid,
     )
@@ -78,6 +81,7 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
 
     return ProjectStoreRuntimeConfig(
         service_uid=service_uid,
+        agent_uid=agent_uid,
         broker_uid=broker_uid,
         executor_uid=executor_uid,
         socket_gid=socket_gid,

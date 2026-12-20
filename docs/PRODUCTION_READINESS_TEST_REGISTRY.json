@@ -1818,9 +1818,26 @@
       "priority": "Critical",
       "requirement": "Only Project Store can publish workspace changes",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-001-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_001_only_executor_can_request_project_store_publication",
+          "assertion_id": "pub-001.executor-only-publication-authority",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_001_only_executor_can_request_project_store_publication",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1828,9 +1845,26 @@
       "priority": "Critical",
       "requirement": "Publication requires eligible process terminal state",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-002-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_002_publication_requires_terminal_execution_status",
+          "assertion_id": "pub-002.terminal-state-required",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_002_publication_requires_terminal_execution_status",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1838,9 +1872,26 @@
       "priority": "Critical",
       "requirement": "Source generation is checked immediately before publication",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-003-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_003_source_generation_is_checked_before_publication",
+          "assertion_id": "pub-003.immediate-generation-check",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_003_source_generation_is_checked_before_publication",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1848,9 +1899,26 @@
       "priority": "Critical",
       "requirement": "ABA source mutation changes generation and rejects stale publication",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-004-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_004_aba_source_mutation_changes_generation_and_rejects_stale_workspace",
+          "assertion_id": "pub-004.aba-generation-detection",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_004_aba_source_mutation_changes_generation_and_rejects_stale_workspace",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1858,9 +1926,26 @@
       "priority": "Critical",
       "requirement": "Conflict rejects publication without partial source writes",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-005-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_005_conflict_does_not_partially_write_source_and_keeps_workspace",
+          "assertion_id": "pub-005.conflict-atomicity",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_005_conflict_does_not_partially_write_source_and_keeps_workspace",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1868,9 +1953,26 @@
       "priority": "Critical",
       "requirement": "Interrupted publication is recoverable and idempotent",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-006-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_006_interrupted_exchange_recovers_and_retries_idempotently",
+          "assertion_id": "pub-006.exchange-recovery-idempotency",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_006_interrupted_exchange_recovers_and_retries_idempotently",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1878,9 +1980,26 @@
       "priority": "High",
       "requirement": "Workspace remains available after conflict/failure for owner recovery",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-007-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_007_workspace_is_retained_after_conflict_for_owner_recovery",
+          "assertion_id": "pub-007.workspace-retained-on-conflict",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_007_workspace_is_retained_after_conflict_for_owner_recovery",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1888,9 +2007,26 @@
       "priority": "High",
       "requirement": "Execution and publication statuses are independently observable",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-008-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_008_execution_and_publication_statuses_are_independently_reported",
+          "assertion_id": "pub-008.separate-status-observability",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_008_execution_and_publication_statuses_are_independently_reported",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1898,9 +2034,26 @@
       "priority": "High",
       "requirement": "Publication rejects unsafe output entries and metadata changes",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-009-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_009_publication_rejects_unsafe_workspace_entries",
+          "assertion_id": "pub-009.unsafe-entry-rejection",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_009_publication_rejects_unsafe_workspace_entries",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1908,9 +2061,26 @@
       "priority": "High",
       "requirement": "Successful publication preserves expected modes and content digest",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "pub-010-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_pub_010_publication_preserves_workspace_file_mode_and_content_digest",
+          "assertion_id": "pub-010.mode-and-digest-preservation",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_pub_010_publication_preserves_workspace_file_mode_and_content_digest",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2053,9 +2223,26 @@
       "priority": "Critical",
       "requirement": "Crash during process execution preserves workspace and recovery state",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "rec-006-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_006_execution_crash_preserves_workspace_and_recovery_identity",
+          "assertion_id": "rec-006.execution-crash-workspace-retention",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_rec_006_execution_crash_preserves_workspace_and_recovery_identity",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2063,9 +2250,26 @@
       "priority": "Critical",
       "requirement": "Crash during publication yields atomic recoverable transaction",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "rec-007-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_007_crash_during_publication_recovers_atomic_directory_state",
+          "assertion_id": "rec-007.publication-crash-recovery",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_rec_007_crash_during_publication_recovers_atomic_directory_state",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2073,9 +2277,26 @@
       "priority": "High",
       "requirement": "Crash after publication but before acknowledgement does not publish twice",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Project Store publication/recovery assertion exercises the real immutable snapshot, workspace record, atomic directory exchange, journal and idempotent recovery code.",
+      "mappings": [
+        {
+          "mapping_id": "rec-008-project-store-publication",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_008_lost_publication_ack_does_not_publish_twice",
+          "assertion_id": "rec-008.lost-ack-idempotency",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_project_store_publication.ProjectStorePublicationTests test_rec_008_lost_publication_ack_does_not_publish_twice",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

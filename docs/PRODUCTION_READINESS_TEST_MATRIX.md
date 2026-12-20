@@ -211,7 +211,7 @@ The compile step is configured with `if: always()` after dependency installation
 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
-| UI-001 | Critical | Dashboard renders in configured and unconfigured states without runtime errors | Browser component/E2E suite; currently NOT RUN |
+| UI-001 | Critical | Dashboard renders in configured and unconfigured states without runtime errors | `tests/dashboard/dashboard.spec.ts` (unconfigured browser baseline); configured-state coverage still required |
 | UI-002 | High | Connection state transitions correctly across connecting, online and offline | Dashboard component tests + controlled WebSocket |
 | UI-003 | Critical | Dashboard validates WebSocket messages and ignores malformed payloads safely | Dashboard protocol tests |
 | UI-004 | High | Project, folder and process lists render empty, populated and error states | Component tests |
@@ -220,20 +220,20 @@ The compile step is configured with `if: always()` after dependency installation
 | UI-007 | High | Git mutations require confirmation and validate required branch/commit fields | Browser interaction tests |
 | UI-008 | High | Long output, large lists and repeated events remain bounded and do not corrupt UI state | Component stress tests |
 | UI-009 | High | Reconnect and component unmount clean up timers and sockets without duplicate connections | Browser lifecycle tests |
-| UI-010 | High | Keyboard navigation, accessible names, focus and error/status announcements work | Automated accessibility + manual review |
+| UI-010 | High | Keyboard navigation, accessible names, focus and error/status announcements work | `tests/dashboard/dashboard.spec.ts` (focus/name smoke); full accessibility audit and manual review still required |
 
 ## L. Worker, Relay and bridge contracts
 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
-| RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | Worker runtime tests |
+| RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | `tests/worker-runtime.test.mjs` (invalid token + authenticated roles) |
 | RELAY-002 | Critical | Device identity and role are bound to the connection and cannot be spoofed by later messages | Worker integration tests |
-| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | Multi-client Worker tests |
+| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | `tests/worker-runtime.test.mjs` (same-device Dashboard → Agent route); cross-device matrix still required |
 | RELAY-004 | Critical | Agent messages route only to the authorized Dashboard/device | Multi-client Worker tests |
 | RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
 | RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |
 | RELAY-007 | High | Oversized messages and excessive connection/message rates are bounded | Worker runtime abuse tests |
-| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | Worker lifecycle tests |
+| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs` (runtime session lifecycle baseline); full stale-entry assertions still required |
 | RELAY-009 | High | One disconnected client cannot interrupt unrelated devices or sessions | Multi-device integration tests |
 | RELAY-010 | High | Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs | Existing bridge unit tests; expand where needed |
 

@@ -182,3 +182,17 @@ A human-readable summary must never override the machine decision.
 ## 12. Current-state honesty
 
 The contract defines what is sufficient; it does not assert that the current repository already meets it. Until registry, real service-graph harness, host fixture, complete CI jobs, negative gate tests, and passing exact-SHA evidence exist, the current decision remains NO-GO.
+
+
+## 13. Executable TEST-RUN evaluator
+
+`scripts/evaluate-test-run.mjs` implements the TEST-RUN decision contract for a named scope. It accepts a versioned decision bundle, validates the exact required Test ID inventory, checks duplicate/missing/extra results, verifies the provenance manifest identity against repository/SHA/scope/workflow run/attempt/environment, and recomputes SHA-256 digests for every referenced report. Every required Test ID must have a stable selector, owning job, at least one named assertion, and PASS status for the test and all assertions. Missing, skipped, blocked, failed, stale, unsafe-path, or digest-invalid evidence cannot produce GO.
+
+Run it with:
+
+```sh
+node scripts/evaluate-test-run.mjs path/to/test-run-decision.json
+```
+
+The command prints a machine-readable decision and exits non-zero unless TEST-RUN GO is proven. Its negative controls are in `scripts/evaluate-test-run.test.mjs` and run in the architecture-validation CI job. This evaluator is a scope-level decision primitive; it does not replace the full production ledger or target-host acceptance gate.
+

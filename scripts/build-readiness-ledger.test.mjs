@@ -37,7 +37,7 @@ function run(paths, extra = []) {
   ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify({
     "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
     "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
-  }) },
+  }),
     GITHUB_REPOSITORY: "WildaniDanialNafis/nexbridge",
     GITHUB_WORKFLOW: "NexBridge Production Readiness",
     GITHUB_WORKFLOW_SHA: sha,

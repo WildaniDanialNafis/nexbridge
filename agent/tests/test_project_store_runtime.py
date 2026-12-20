@@ -81,7 +81,15 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
             load_project_store_config(invalid)
 
     def test_rejects_socket_inside_source_or_storage_tree(self):
-        for path in (self.source / "project-store.sock", self.storage / "project-store.sock"):
+        nested_source = self.source / "demo"
+        nested_storage = self.storage / "nested"
+        nested_storage.mkdir()
+        for path in (
+            self.source / "project-store.sock",
+            nested_source / "project-store.sock",
+            self.storage / "project-store.sock",
+            nested_storage / "project-store.sock",
+        ):
             with self.subTest(path=path):
                 invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET=str(path))
                 with self.assertRaises(ValueError):

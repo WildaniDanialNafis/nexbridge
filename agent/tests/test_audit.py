@@ -111,7 +111,7 @@ class AuditLogTest(unittest.TestCase):
         """TEST-ID: REC-011"""
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "audit.jsonl"
-            path.write_text('{"event":"valid"}\\n{"event":\\n', encoding="utf-8")
+            path.write_text('{"event":"valid"}\n{"event":\\n', encoding="utf-8")
             before = path.read_bytes()
             with self.assertRaises((ValueError, OSError)):
                 AuditLog(path).record("must_not_append")

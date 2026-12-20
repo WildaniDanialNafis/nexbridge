@@ -49,6 +49,8 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             self.skipTest("Full service graph E2E requires a non-root runner identity.")
         if shutil.which("npm") is None or shutil.which("node") is None:
             self.skipTest("Node.js and npm are required for the real package-script service graph.")
+        self._previous_diagnostics = os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS")
+        os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = "1"
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.source = self.root / "source"
@@ -158,6 +160,10 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             thread.join(timeout=5)
         self.process_table.shutdown()
         self.temporary.cleanup()
+        if self._previous_diagnostics is None:
+            os.environ.pop("NEXBRIDGE_E2E_DIAGNOSTICS", None)
+        else:
+            os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = self._previous_diagnostics
 
     def _start(self, server, *, bind=False):
         if bind:

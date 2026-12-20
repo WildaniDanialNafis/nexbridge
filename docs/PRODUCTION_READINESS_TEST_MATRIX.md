@@ -233,7 +233,7 @@ The compile step is configured with `if: always()` after dependency installation
 | RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
 | RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |
 | RELAY-007 | High | Oversized messages and excessive connection/message rates are bounded | Worker runtime abuse tests |
-| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs` (runtime session lifecycle baseline); full stale-entry assertions still required |
+| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs` (offline/online reconnect lifecycle); stale duplicate-session cleanup assertions still required |
 | RELAY-009 | High | One disconnected client cannot interrupt unrelated devices or sessions | Multi-device integration tests |
 | RELAY-010 | High | Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs | Existing bridge unit tests; expand where needed |
 

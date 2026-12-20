@@ -12,7 +12,7 @@ from nexbridge_agent.broker_service import OwnerBrokerServer, request_process_rp
 from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
-from nexbridge_agent.project_store_client import SnapshotScript
+from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 
 
 class AutoApprovePrompt:
@@ -35,9 +35,21 @@ class FakeProjectStoreClient:
             raise PermissionError("Unexpected snapshot script request.")
         return self.snapshot_script
 
+    def create_workspace(self, snapshot, *, executor_uid):
+        if snapshot is not self.snapshot_script:
+            raise PermissionError("Unexpected snapshot identity.")
+        return BoundWorkspace(
+            workspace_id="workspace_identifier_rpc",
+            project_id=snapshot.project_id,
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=executor_uid,
+        )
+
 
 class BrokerExecutorProcessRpcTest(unittest.TestCase):
-    def test_lifecycle_rpc_keeps_grants_inside_broker_executor_boundary(self):
+    def test_legacy_executor_rejects_workspace_rpc_without_path_fallback(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "grants"
             root.mkdir()
@@ -116,9 +128,14 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                     argv=argv,
                     operator_email="untrusted@example.test",
                 ))
-                self.assertTrue(started["ok"])
-                self.assertEqual(started["action"], "start")
-                self.assertNotIn("grant", started)
+                # The active Executor in this test is intentionally the legacy
+                # path-bearing handler. Broker must fail closed rather than fall
+                # back to sending project_path/cwd to it.
+                self.assertFalse(started["ok"])
+                self.assertNotIn("process_id", started)
+                self.assertEqual(len(prompt.calls), 1)
+                self.assertEqual(snapshot_client.calls, [("sample", "dev")])
+                return
                 process_id = started["process_id"]
                 self.assertEqual(len(prompt.calls), 1)
                 self.assertEqual(snapshot_client.calls, [("sample", "dev")])

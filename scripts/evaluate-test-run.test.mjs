@@ -153,6 +153,11 @@ test("duplicate results and unsafe evidence paths are rejected", async t => {
   assert.match(duplicate.stderr, /Duplicate Test ID results/);
 
   paths.bundle.results = [paths.bundle.results[0]];
+  const registry = JSON.parse(await (await import("node:fs/promises")).readFile(path.join(paths.evidence, "registry.json"), "utf8"));
+  registry.tests[0].mappings[0].report_path = "../outside.xml";
+  const serializedRegistry = JSON.stringify(registry);
+  await writeFile(path.join(paths.evidence, "registry.json"), serializedRegistry);
+  paths.bundle.registry.sha256 = digest(serializedRegistry);
   paths.bundle.results[0].mappings[0].report.path = "../outside.xml";
   await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
   const traversal = run(paths.bundlePath);
@@ -235,7 +240,8 @@ test("a registry entry without implemented mapping cannot produce GO", async t =
   const paths = await fixture(t);
   const registry = JSON.stringify({
     schema_version: 1, registry_version: "test-fixture-v1",
-    tests: [{ test_id: "AUTH-001", lifecycle: "not_implemented", mappings: [] }],
+    tests: [{ test_id: "AUTH-001", required_for_test_go: true, lifecycle: "not_implemented", mappings: [] }],
+    scopes: [{ scope_id: "approval-contract", description: "Approval protocol contract test scope.", required_for_production_go: false, required_test_ids: ["AUTH-001"] }],
   });
   await writeFile(path.join(paths.evidence, "registry.json"), registry);
   paths.bundle.registry.sha256 = digest(registry);

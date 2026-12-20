@@ -115,6 +115,50 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
 
+    def test_workspace_descriptor_owner_is_project_store_not_executor(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        project_store_uid = self.uid + 1
+        self.client.expected_uid = project_store_uid
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_bytes(self.raw_manifest)
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            opened_fd: list[int] = []
+
+            def open_workspace(_workspace: BoundWorkspace) -> int:
+                descriptor = os.dup(original_fd)
+                opened_fd.append(descriptor)
+                return descriptor
+
+            original_fstat = os.fstat
+
+            def fstat_with_project_store_owner(descriptor: int):
+                result = original_fstat(descriptor)
+                if opened_fd and descriptor == opened_fd[0]:
+                    values = list(result)
+                    values[4] = project_store_uid
+                    return os.stat_result(values)
+                return result
+
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", side_effect=open_workspace),
+                    patch("nexbridge_agent.workspace_package_controller.os.fstat", side_effect=fstat_with_project_store_owner),
+                ):
+                    result = self.controller.start(
+                        workspace=self.workspace,
+                        request=request,
+                        grant=grant,
+                        argv=self.argv,
+                    )
+            finally:
+                os.close(original_fd)
+                if opened_fd:
+                    os.close(opened_fd[0])
+
+        self.assertEqual(result["status"], "running")
+        self.assertIsNotNone(self.table.started)
+
     def test_manifest_change_rejects_before_consuming_grant(self) -> None:
         request = self._approved_request()
         grant = self.signer.issue(request)

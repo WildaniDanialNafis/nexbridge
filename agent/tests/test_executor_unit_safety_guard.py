@@ -1,0 +1,34 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+EXECUTOR_UNIT = ROOT / "deploy" / "systemd" / "nexbridge-executor.service"
+EXECUTOR_ENV = ROOT / "deploy" / "systemd" / "executor.env.example"
+
+
+class ExecutorUnitSafetyGuardTest(unittest.TestCase):
+    """Prevent the retired Executor unit from regaining direct source access."""
+
+    def test_executor_unit_is_disabled_until_project_store_is_ready(self):
+        unit = EXECUTOR_UNIT.read_text(encoding="utf-8")
+        self.assertIn("ConditionPathExists=/run/nexbridge/project-store-ready", unit)
+
+    def test_executor_unit_cannot_access_mutable_source_projects(self):
+        unit = EXECUTOR_UNIT.read_text(encoding="utf-8")
+        self.assertIn("InaccessiblePaths=/srv/nexbridge/projects", unit)
+        self.assertNotIn("SupplementaryGroups=nexbridge-project-read", unit)
+        self.assertNotIn("SupplementaryGroups=nexbridge-project-write", unit)
+        writable = next(
+            line for line in unit.splitlines()
+            if line.startswith("ReadWritePaths=")
+        )
+        self.assertNotIn("/srv/nexbridge/projects", writable)
+
+    def test_legacy_executor_environment_is_explicitly_retired(self):
+        env = EXECUTOR_ENV.read_text(encoding="utf-8")
+        self.assertIn("RETIRED — DO NOT INSTALL", env)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -307,3 +307,28 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "BrokerWorkspaceRuntimeTests",
             "test_request_id_replay_survives_broker_restart",
         )
+
+
+    def test_base_009_python_compileall_is_warning_free(self) -> None:
+        """TEST-ID: BASE-009"""
+        import subprocess
+        import sys
+        from pathlib import Path
+        repository_root = Path(__file__).resolve().parents[2]
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-W",
+                "error",
+                "-m",
+                "compileall",
+                "-q",
+                "agent/nexbridge_agent",
+                "agent/tests",
+            ],
+            cwd=repository_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)

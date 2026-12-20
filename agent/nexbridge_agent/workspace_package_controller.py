@@ -119,8 +119,8 @@ class WorkspacePackageScriptController:
         workspace_fd = self.project_store_client.open_workspace(workspace)
         try:
             metadata = os.fstat(workspace_fd)
-            if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != self.executor_uid:
-                raise PermissionError("Project Store returned a workspace not owned by the Executor UID.")
+            if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != self.project_store_client.expected_uid:
+                raise PermissionError("Project Store returned a workspace descriptor not owned by the authenticated Project Store service.")
             raw_manifest, manifest = self._read_workspace_manifest(workspace_fd)
             script_name = argv[2]
             scripts = manifest["scripts"]

@@ -1155,7 +1155,17 @@ class ProjectStore:
                     if record is None:
                         continue
                     state = record.get("state")
-                    if state in {"committed", "conflict", "failed", "needs_review"}:
+                    if state == "committed":
+                        workspace_id = str(record.get("workspace_id", ""))
+                        executor_uid = record.get("executor_uid")
+                        workspace_record = self.workspace_records_root / f"{workspace_id}.json"
+                        if workspace_record.exists() and type(executor_uid) is int:
+                            cleaned = self.release_bound_workspace(workspace_id=workspace_id, executor_uid=executor_uid)
+                            if not cleaned:
+                                record["workspace_cleanup_pending"] = True
+                                self._write_publication_journal(transaction_id, record)
+                        continue
+                    if state in {"conflict", "failed", "needs_review"}:
                         continue
                     project_id = self._validate_project_id(str(record.get("project_id", "")))
                     stage_name = str(record.get("stage_name", ""))
@@ -1171,6 +1181,13 @@ class ProjectStore:
                         record["recovery"] = "discarded-incomplete-stage"
                         self._write_publication_journal(transaction_id, record)
                         self._remove_pending_publication(str(record["workspace_id"]))
+                        executor_uid = record.get("executor_uid")
+                        if type(executor_uid) is int:
+                            record["workspace_cleanup_pending"] = not self.release_bound_workspace(
+                                workspace_id=str(record["workspace_id"]),
+                                executor_uid=executor_uid,
+                            )
+                            self._write_publication_journal(transaction_id, record)
                         recovered.append(record)
                         continue
                     if state not in {"prepared", "swapped"}:
@@ -1299,6 +1316,7 @@ class ProjectStore:
                 "digest": digest,
                 "source_generation": source_generation,
                 "process_id": process_id,
+                "executor_uid": executor_uid,
                 "execution_status": execution_status,
             }
             if existing is not None:

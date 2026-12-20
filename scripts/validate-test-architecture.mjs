@@ -1,4 +1,5 @@
 import { readFile, access, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 
 const matrixPath = "docs/PRODUCTION_READINESS_TEST_MATRIX.md";
 const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
@@ -80,18 +81,36 @@ async function sourceFiles(directory) {
 }
 const executableFiles = (await Promise.all(["agent/tests", "tests"].map(sourceFiles))).flat();
 const executableIds = new Set();
-for (const file of executableFiles) {
+const pythonFiles = executableFiles.filter(file => file.endsWith(".py"));
+const javascriptFiles = executableFiles.filter(file => !file.endsWith(".py"));
+for (const file of javascriptFiles) {
   const source = await readFile(file, "utf8");
   // JavaScript, Node and Playwright: the stable ID must lead the test title.
-  for (const match of source.matchAll(/\b(?:test|it)\s*\(\s*["'`]([A-Z][A-Z0-9]*-\d{3})\b/g)) {
+  for (const match of source.matchAll(/\b(?:test|it)\s*\(\s*["']([A-Z][A-Z0-9]*-\d{3})\b/g)) {
     executableIds.add(match[1]);
   }
-  // Python: use an explicit TEST-ID marker in the test function docstring.
-  const functions = [...source.matchAll(/^\s*def\s+(test_[A-Za-z0-9_]+)\s*\([^)]*\):([\s\S]*?)(?=^\s*def\s+|^\s*class\s+|\Z)/gm)];
-  for (const fn of functions) {
-    const marker = fn[2].match(/^\s*["']{3}TEST-ID:\s*([A-Z][A-Z0-9]*-\d{3})["']{3}/);
-    if (marker) executableIds.add(marker[1]);
+}
+// Parse Python syntax instead of scanning function bodies with a fragile regex.
+// Only a function docstring whose complete value is TEST-ID: <id> is accepted.
+if (pythonFiles.length) {
+  const python = [
+    "import ast, re, sys",
+    "pattern = re.compile(r'^TEST-ID:\\s*([A-Z][A-Z0-9]*-\\d{3})$')",
+    "for filename in sys.argv[1:]:",
+    "    with open(filename, encoding='utf-8') as stream:",
+    "        tree = ast.parse(stream.read(), filename=filename)",
+    "    for node in ast.walk(tree):",
+    "        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):",
+    "            doc = ast.get_docstring(node, clean=False)",
+    "            match = pattern.fullmatch(doc.strip()) if doc else None",
+    "            if match:",
+    "                print(match.group(1))",
+  ].join("\n");
+  const parsed = spawnSync("python3", ["-c", python, ...pythonFiles], { encoding: "utf8" });
+  if (parsed.error || parsed.status !== 0) {
+    throw new Error("Python AST test-ID discovery failed: " + (parsed.stderr || parsed.error?.message || "unknown error"));
   }
+  for (const id of parsed.stdout.split(/\r?\n/).filter(Boolean)) executableIds.add(id);
 }
 const unboundIds = ids.filter(testId => !executableIds.has(testId));
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";

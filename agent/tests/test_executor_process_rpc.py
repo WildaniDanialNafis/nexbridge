@@ -61,6 +61,11 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             operation=operation,
             argv=argv,
             working_directory=self.project,
+            **({
+                "snapshot_id": "rpc-test-snapshot-0001",
+                "snapshot_digest": "a" * 64,
+                "source_generation": "b" * 64,
+            } if operation == "package_script" else {}),
         )
 
     def _invoke(self, envelope):
@@ -84,6 +89,10 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "operation": "package_script",
                 "argv": command,
                 "cwd": str(self.project),
+                "project_id": "demo",
+                "snapshot_id": approval.snapshot_id,
+                "snapshot_digest": approval.snapshot_digest,
+                "source_generation": approval.source_generation,
             },
             "grant": signed.token,
         })
@@ -182,6 +191,10 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "operation": "package_script",
                     "argv": self.argv,
                     "cwd": str(self.project),
+                    "project_id": "demo",
+                    "snapshot_id": approval.snapshot_id,
+                    "snapshot_digest": approval.snapshot_digest,
+                    "source_generation": approval.source_generation,
                 }
             })
         approval = self._approval("package_script", self.argv, "rpc-wrong-command")
@@ -195,6 +208,10 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "operation": "package_script",
                     "argv": ["/usr/bin/python3", "-c", "print('not a package script')"],
                     "cwd": str(self.project),
+                    "project_id": "demo",
+                    "snapshot_id": approval.snapshot_id,
+                    "snapshot_digest": approval.snapshot_digest,
+                    "source_generation": approval.source_generation,
                 },
                 "grant": grant.token,
             })

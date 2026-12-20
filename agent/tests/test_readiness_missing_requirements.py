@@ -1,0 +1,97 @@
+"""Focused Linux isolation regressions for previously uncovered readiness IDs."""
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.landlock import apply_workspace_landlock
+
+
+class ExecutorIsolationReadinessTests(unittest.TestCase):
+    def _run_confined(self, workspace: Path, operation) -> None:
+        workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.fchdir(workspace_fd)
+                apply_workspace_landlock(workspace_fd)
+                operation()
+                os._exit(0)
+            except BaseException:
+                os._exit(91)
+        os.close(workspace_fd)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+
+    def test_iso_010_executor_cannot_read_or_write_source_project(self) -> None:
+        """TEST-ID: ISO-010"""
+        with tempfile.TemporaryDirectory(prefix="nexbridge-iso-source-") as root:
+            base = Path(root)
+            workspace, source = base / "workspace", base / "source"
+            workspace.mkdir()
+            source.mkdir()
+            secret = source / "secret.txt"
+            secret.write_text("owner-data", encoding="utf-8")
+
+            def verify_denial() -> None:
+                try:
+                    secret.read_text(encoding="utf-8")
+                except PermissionError:
+                    pass
+                else:
+                    raise AssertionError("Executor read source project by path")
+                try:
+                    secret.write_text("tampered", encoding="utf-8")
+                except PermissionError:
+                    pass
+                else:
+                    raise AssertionError("Executor wrote source project by path")
+
+            self._run_confined(workspace, verify_denial)
+            self.assertEqual(secret.read_text(encoding="utf-8"), "owner-data")
+
+    def test_iso_011_executor_cannot_access_another_workspace(self) -> None:
+        """TEST-ID: ISO-011"""
+        with tempfile.TemporaryDirectory(prefix="nexbridge-iso-sibling-") as root:
+            base = Path(root)
+            workspace, other = base / "workspace-a", base / "workspace-b"
+            workspace.mkdir()
+            other.mkdir()
+            marker = other / "private.txt"
+            marker.write_text("workspace-b", encoding="utf-8")
+
+            def verify_denial() -> None:
+                try:
+                    marker.read_text(encoding="utf-8")
+                except PermissionError:
+                    return
+                raise AssertionError("Executor accessed another workspace")
+
+            self._run_confined(workspace, verify_denial)
+            self.assertEqual(marker.read_text(encoding="utf-8"), "workspace-b")
+
+    def test_iso_013_executor_launcher_inherits_only_workspace_descriptor(self) -> None:
+        """TEST-ID: ISO-013"""
+        from unittest.mock import patch
+        from nexbridge_agent import workspace_process_launcher
+
+        with tempfile.TemporaryDirectory(prefix="nexbridge-iso-fd-") as root:
+            workspace_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.object(workspace_process_launcher.subprocess, "Popen") as popen:
+                    workspace_process_launcher.start_workspace_process(
+                        workspace_fd=workspace_fd,
+                        argv=["/usr/bin/true"],
+                        environment={"PATH": "/usr/bin"},
+                    )
+                _, kwargs = popen.call_args
+                self.assertEqual(kwargs["pass_fds"], (workspace_fd,))
+                self.assertTrue(kwargs["close_fds"])
+            finally:
+                os.close(workspace_fd)
+
+
+if __name__ == "__main__":
+    unittest.main()

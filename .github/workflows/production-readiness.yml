@@ -40,6 +40,8 @@ jobs:
         run: node scripts/validate-test-architecture.mjs
       - name: Validate registry schema against the canonical registry
         run: node scripts/validate-test-registry-schema.mjs
+      - name: Test registry integrity and coverage classification
+        run: node --test scripts/validate-test-registry.test.mjs
       - name: Test TEST-RUN GO evaluator and negative controls
         run: node --test scripts/evaluate-test-run.test.mjs
       - name: Test evidence ledger and JUnit parser contracts

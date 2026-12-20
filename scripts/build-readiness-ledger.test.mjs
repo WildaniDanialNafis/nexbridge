@@ -129,3 +129,45 @@ test("malformed JUnit XML is rejected instead of silently producing missing evid
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /JUnit report parsing failed/);
 });
+
+
+test("CI report provenance must cover every required job and exact candidate SHA", async t => {
+  const paths = await fixture(t);
+  const jobs = [
+    ["python-agent", "agent-pytest-results.xml"],
+    ["dashboard-browser", "dashboard-junit.xml"],
+    ["worker-runtime", "worker-runtime-junit.xml"],
+  ];
+  for (const [job, report] of jobs) {
+    await writeFile(path.join(paths.reports, report), "<testsuite/>");
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
+      schema_version: 1,
+      candidate_sha: sha,
+      job,
+      reports: [report],
+    }));
+  }
+  const result = run(paths, ["--require-manifests"]);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("CI report provenance rejects a stale SHA", async t => {
+  const paths = await fixture(t);
+  const jobs = [
+    ["python-agent", "agent-pytest-results.xml"],
+    ["dashboard-browser", "dashboard-junit.xml"],
+    ["worker-runtime", "worker-runtime-junit.xml"],
+  ];
+  for (const [job, report] of jobs) {
+    await writeFile(path.join(paths.reports, report), "<testsuite/>");
+    await writeFile(path.join(paths.reports, job + "-evidence.json"), JSON.stringify({
+      schema_version: 1,
+      candidate_sha: job === "worker-runtime" ? "b".repeat(64) : sha,
+      job,
+      reports: [report],
+    }));
+  }
+  const result = run(paths, ["--require-manifests"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /stale candidate SHA/);
+});

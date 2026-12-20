@@ -114,48 +114,56 @@ jobs:
             python-agent-evidence.json
           if-no-files-found: error
 
-  application-qa:
-    name: Application, Worker and Agent regression
+  application-quality:
+    name: Lint and dependency security
     runs-on: ubuntu-24.04
     outputs:
       lint_result: ${{ steps.lint.outcome }}
       audit_result: ${{ steps.audit.outcome }}
-      qa_result: ${{ steps.qa.outcome }}
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
-
-      - name: Check out source
+      - name: Check out exact candidate
         uses: actions/checkout@v5
-
       - name: Set up Node.js
         uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
+      - name: Install locked dependencies
+        run: npm ci --strict-allow-scripts
+      - name: Install pinned browser test runner types
+        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+      - name: Require zero ESLint warnings
+        id: lint
+        run: npx eslint . --max-warnings=0
+      - name: Require no moderate-or-higher npm vulnerabilities
+        id: audit
+        if: always()
+        run: npm audit --audit-level=moderate
 
+  application-qa:
+    name: Application, Worker and bridge regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
       - name: Install system Python runtime dependency
         run: |
           sudo apt-get update
           sudo apt-get install --yes python3-cryptography
-
-      - name: Install Node dependencies
+      - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
-
-      - name: Install pinned browser test runner types
-        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
-
-      - name: Require zero ESLint warnings
-        id: lint
-        run: npx eslint . --max-warnings=0
-
-      - name: Require no moderate-or-higher npm vulnerabilities
-        id: audit
-        run: npm audit --audit-level=moderate
-
-      - name: Run repository QA suite
-        id: qa
+      - name: Run repository QA suite independently of lint and audit
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run qa:ci
@@ -250,6 +258,7 @@ jobs:
     if: always()
     needs:
       - python-agent
+      - application-quality
       - application-qa
       - dashboard-browser
       - worker-runtime
@@ -295,6 +304,7 @@ jobs:
     if: always()
     needs:
       - python-agent
+      - application-quality
       - application-qa
       - dashboard-browser
       - worker-runtime
@@ -339,14 +349,16 @@ jobs:
       - name: Require all automated test jobs to pass
         env:
           PYTHON_RESULT: ${{ needs.python-agent.result }}
+          QUALITY_RESULT: ${{ needs.application-quality.result }}
           APP_RESULT: ${{ needs.application-qa.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
         run: |
-          printf 'Python Agent tests: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$APP_RESULT"
+          printf 'Python Agent tests: %s\nQuality controls: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT"
           test "$PYTHON_RESULT" = success
+          test "$QUALITY_RESULT" = success
           test "$APP_RESULT" = success
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success

@@ -141,6 +141,8 @@ class ProjectStoreUnixServer:
             return
 
     def _bind(self) -> socket.socket:
+        if self.socket_path.exists() or self.socket_path.is_symlink():
+            raise FileExistsError("Project Store socket path already exists; stale sockets require explicit inspection.")
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         bound_identity: tuple[int, int] | None = None
         try:

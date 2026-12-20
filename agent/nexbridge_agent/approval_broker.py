@@ -10,13 +10,13 @@ from .approval_protocol import (
     ApprovalRequest,
     HMACGrantAuthority,
     SignedApprovalGrant,
+    command_digest,
 )
 from .project_store_client import SnapshotScript
 
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
 _PROJECT_NAME = re.compile(r"^[A-Za-z0-9._ -]{1,64}$")
-_MAX_MANIFEST_BYTES = 1_048_576
 _MAX_SCRIPT_BODY_CHARS = 8_000
 _MAX_PROMPT_COMMAND_BYTES = 48 * 1024
 

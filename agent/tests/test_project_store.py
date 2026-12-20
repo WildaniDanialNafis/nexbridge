@@ -192,6 +192,62 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
                 executor_uid=993,
             )
 
+    def test_snapshot_and_workspace_files_use_distinct_inodes(self):
+        snapshot = self.store.create_snapshot("demo")
+        snapshot_tree = self.store.snapshots_root / snapshot.snapshot_id / "tree"
+        workspace = self.store.create_workspace(snapshot.snapshot_id)
+
+        source_info = (self.project / "package.json").stat()
+        snapshot_info = (snapshot_tree / "package.json").stat()
+        workspace_info = (workspace / "package.json").stat()
+
+        self.assertEqual(source_info.st_dev, snapshot_info.st_dev)
+        self.assertEqual(source_info.st_dev, workspace_info.st_dev)
+        self.assertNotEqual(
+            (source_info.st_dev, source_info.st_ino),
+            (snapshot_info.st_dev, snapshot_info.st_ino),
+            "Snapshot must copy source bytes into a new inode, not preserve a hardlink.",
+        )
+        self.assertNotEqual(
+            (source_info.st_dev, source_info.st_ino),
+            (workspace_info.st_dev, workspace_info.st_ino),
+            "Executor workspace must not alias the owner source inode.",
+        )
+        self.assertNotEqual(
+            (snapshot_info.st_dev, snapshot_info.st_ino),
+            (workspace_info.st_dev, workspace_info.st_ino),
+            "Writable workspace must not alias the immutable snapshot inode.",
+        )
+
+    def test_rejects_symlinked_directory_without_scanning_its_target(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("not part of project", encoding="utf-8")
+        (self.project / "linked-directory").symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_snapshot("demo")
+
+    def test_rejects_socket_files_as_special_entries(self):
+        import socket
+
+        socket_path = self.project / "socket-entry"
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            listener.bind(str(socket_path))
+            with self.assertRaises(ProjectStoreError):
+                self.store.create_snapshot("demo")
+        finally:
+            listener.close()
+            socket_path.unlink(missing_ok=True)
+
+    def test_rejects_non_normalized_unicode_path_names(self):
+        decomposed_name = "e\\u0301.txt"
+        (self.project / decomposed_name).write_text("ambiguous name", encoding="utf-8")
+
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_snapshot("demo")
+
     def test_rejects_symlink_and_hardlink_inputs(self):
         (self.project / "linked").symlink_to(self.project / "package.json")
         with self.assertRaises(ProjectStoreError):

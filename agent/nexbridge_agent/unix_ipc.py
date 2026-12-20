@@ -179,9 +179,11 @@ def receive_json_with_fd(
         if length == 0 or length > max_bytes:
             raise ValueError("Ukuran frame Unix socket tidak diizinkan.")
         payload = _recv_exact(connection, length)
-        descriptor = received.pop()
+        descriptor = received[0]
         os.set_inheritable(descriptor, False)
-        return _decode_json(payload), descriptor
+        decoded = _decode_json(payload)
+        received.clear()
+        return decoded, descriptor
     finally:
         for descriptor in received:
             os.close(descriptor)

@@ -42,7 +42,8 @@ const e2eGapDocumented = architecture.includes("full service-graph E2E") &&
   architecture.includes("remains required");
 const ledgerWired = workflow.includes("actions/download-artifact@v6") &&
   workflow.includes("actions/upload-artifact@v6") &&
-  workflow.includes("scripts/build-readiness-ledger.mjs");
+  workflow.includes("scripts/build-readiness-ledger.mjs") &&
+  workflow.includes("ledger.decision !== \"GO\"");
 
 const problems = [];
 if (ids.length === 0) problems.push("No Test IDs found in the matrix.");

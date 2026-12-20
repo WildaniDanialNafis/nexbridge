@@ -80,6 +80,9 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --strict-allow-scripts
 
+      - name: Install pinned browser test runner types
+        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+
       - name: Require zero ESLint warnings
         run: npx eslint . --max-warnings=0
 

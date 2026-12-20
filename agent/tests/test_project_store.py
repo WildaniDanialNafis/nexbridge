@@ -27,6 +27,17 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_project_store_requires_membership_in_workspace_group(self):
+        store_root = self.root / "untrusted-workspace-group-store"
+        store_root.mkdir(mode=0o700)
+        unavailable_gid = max({os.getegid(), *os.getgroups()}) + 10000
+        with self.assertRaises(PermissionError):
+            ProjectStore(
+                source_root=self.source,
+                store_root=store_root,
+                workspace_gid=unavailable_gid,
+            )
+
     def test_snapshot_is_content_addressed_and_read_only(self):
         snapshot = self.store.create_snapshot("demo")
         self.assertEqual(len(snapshot.digest), 64)

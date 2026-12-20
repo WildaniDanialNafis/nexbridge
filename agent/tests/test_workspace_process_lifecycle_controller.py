@@ -74,7 +74,10 @@ class WorkspaceProcessLifecycleControllerTests(unittest.TestCase):
         os.close(self.root_fd)
         self.temp.cleanup()
 
-    def _open_workspace(self, _workspace: BoundWorkspace) -> int:
+    def _open_workspace(self, workspace: BoundWorkspace) -> int:
+        # Model Project Store's persisted workspace-record authorization.
+        if workspace != self.workspace:
+            raise PermissionError("Workspace identity is not present in the Project Store.")
         descriptor = os.dup(self.root_fd)
         self.opened.append(descriptor)
         return descriptor

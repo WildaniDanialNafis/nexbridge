@@ -20,6 +20,8 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
     def setUp(self):
         if os.geteuid() == 0:
             self.skipTest("Project Store service tests require a non-root service identity.")
+        self._previous_diagnostics = os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS")
+        os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = "1"
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.source = self.root / "source"
@@ -56,6 +58,10 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+        if self._previous_diagnostics is None:
+            os.environ.pop("NEXBRIDGE_E2E_DIAGNOSTICS", None)
+        else:
+            os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = self._previous_diagnostics
 
     def _start(self):
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)

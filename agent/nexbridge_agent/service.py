@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from .approval import LocalApprovalGate
-from .approval_protocol import HMACGrantAuthority
+from .approval_protocol import Ed25519GrantSigner, Ed25519GrantVerifier
 from .broker_service import OwnerBrokerServer
 from .executor_process_control import ExecutorProcessController
 from .executor_processes import ExecutorProcessTable
@@ -20,6 +20,7 @@ from .project_store_service import ProjectStoreUnixServer
 from .service_runtime import (
     ExecutorCommandSandbox,
     load_grant_key,
+    load_public_grant_key,
     parse_project_names,
     parse_uid,
     reject_extended_acl,
@@ -77,7 +78,6 @@ def _common_config(env: dict[str, str]) -> dict:
         "projects": set(projects),
         "project_root": project_root,
         "instance_id": instance_id,
-        "key_file": _absolute_path(env, "NEXBRIDGE_GRANT_KEY_FILE"),
     }
 
 
@@ -120,13 +120,10 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     state_dir = replay_db.parent
     if state_dir.is_symlink() or not state_dir.is_dir():
         raise RuntimeError("Executor replay state directory must already exist.")
-    key = load_grant_key(
-        config["key_file"],
-        expected_gid=config["approval_gid"],
-        expected_owner_uid=0,
-    )
-    authority = HMACGrantAuthority(
-        key,
+    public_key_file = _absolute_path(values, "NEXBRIDGE_GRANT_PUBLIC_KEY_FILE")
+    public_key = load_public_grant_key(public_key_file, expected_owner_uid=0, expected_gid=0)
+    authority = Ed25519GrantVerifier(
+        public_key,
         config["instance_id"],
         consumed_store_path=replay_db,
     )
@@ -158,8 +155,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     ):
         raise PermissionError("Executor user-manager bus must be a real socket owned by the Executor UID.")
     inaccessible = [
-        config["key_file"].parent,
-        config["key_file"],
+        Path("/etc/nexbridge"),
         state_dir,
         replay_db,
         socket_path.parent,
@@ -285,12 +281,13 @@ def run_broker(env: dict[str, str] | None = None) -> None:
         socket_path=project_store_socket,
         expected_uid=project_store_uid,
     )
-    key = load_grant_key(
-        config["key_file"],
+    private_key_file = _absolute_path(values, "NEXBRIDGE_GRANT_PRIVATE_KEY_FILE")
+    private_key = load_grant_key(
+        private_key_file,
         expected_gid=config["approval_gid"],
         expected_owner_uid=0,
     )
-    authority = HMACGrantAuthority(key, config["instance_id"])
+    authority = Ed25519GrantSigner(private_key, config["instance_id"])
     server = OwnerBrokerServer(
         socket_name=socket_name,
         agent_uid=config["agent_uid"],

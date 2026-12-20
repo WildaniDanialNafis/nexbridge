@@ -61,10 +61,12 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.store_root = self.root / "project-store"
         self.store_socket_root = self.root / "project-store-sockets"
         self.executor_socket_root = self.root / "executor-sockets"
+        self.executor_state_dir = self.root / "executor-state"
         for directory in (self.source, self.store_root, self.store_socket_root, self.executor_socket_root):
             directory.mkdir(mode=0o700)
         self.source.chmod(0o2770)
         self.store_socket_root.chmod(0o710)
+        self.executor_state_dir.mkdir(mode=0o700)
         project = self.source / "demo"
         project.mkdir(mode=0o700)
         (project / "package.json").write_text(
@@ -117,7 +119,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         instance_id = "full-service-graph-e2e-instance-0001"
         self.signer = Ed25519GrantSigner(private_bytes, instance_id)
         self.verifier = Ed25519GrantVerifier(public_bytes, instance_id)
-        self.process_table = WorkspaceProcessTable()
+        self.process_table = WorkspaceProcessTable(history_path=self.executor_state_dir / "workspace-processes.sqlite3")
         self.package_controller = WorkspacePackageScriptController(
             project_store_client=self.project_store_client,
             executor_uid=self.executor_uid,
@@ -267,7 +269,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         process_id = started["process_id"]
         self.executor_server.stop()
         self.executor_thread.join(timeout=5)
-        replacement_table = WorkspaceProcessTable()
+        replacement_table = WorkspaceProcessTable(history_path=self.executor_state_dir / "workspace-processes.sqlite3")
         replacement_controller = WorkspacePackageScriptController(
             project_store_client=self.project_store_client,
             executor_uid=self.executor_uid,

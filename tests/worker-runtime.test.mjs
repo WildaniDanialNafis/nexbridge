@@ -97,6 +97,24 @@ test("Worker keeps Dashboard requests isolated to the matching device room", asy
   dashboardB.close();
 });
 
+
+test("Worker reports offline and online transitions across Agent reconnect", async () => {
+  const agent = connect("agent", agentToken, "reconnect-device");
+  await nextMessage(agent, value => value.type === "connected");
+  const dashboard = connect("dashboard", dashboardToken, "reconnect-device");
+  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+
+  const offline = nextMessage(dashboard, value => value.type === "agent_status" && value.message === "offline");
+  agent.close();
+  await offline;
+
+  const replacement = connect("agent", agentToken, "reconnect-device");
+  await nextMessage(replacement, value => value.type === "connected");
+  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+  replacement.close();
+  dashboard.close();
+});
+
 after(() => {
   if (processHandle && processHandle.exitCode === null) processHandle.kill("SIGTERM");
 });

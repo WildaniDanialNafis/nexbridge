@@ -260,7 +260,7 @@ export async function evaluateTestRun(bundlePath) {
       }
       const matching = cases.filter(item =>
         item.taggedIds.includes(result.test_id) &&
-        item.identity.includes(mapping.report_identity)
+        item.identity === mapping.report_identity
       );
       if (matching.length > 1) fail(result.test_id + " resolves to duplicate JUnit testcases for one canonical mapping.");
       let status = mappingResult.status;

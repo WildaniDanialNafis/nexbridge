@@ -87,35 +87,17 @@ class WorkspaceExecutorRequestHandler:
             source_generation=rpc["source_generation"],
             executor_uid=rpc["executor_uid"],
         )
-        request = WorkspaceApprovalRequest(
+        request = WorkspaceApprovalRequest.create(
             request_id=rpc["request_id"],
-            operation="package_script",
-            command_sha256=WorkspaceExecutorRequestHandler._command_digest(
-                rpc["argv"], rpc["package_manifest_sha256"]
-            ),
+            argv=rpc["argv"],
             project_id=rpc["project_id"],
             snapshot_id=rpc["snapshot_id"],
             snapshot_digest=rpc["snapshot_digest"],
             source_generation=rpc["source_generation"],
             workspace_id=rpc["workspace_id"],
+            package_manifest_sha256=rpc["package_manifest_sha256"],
         )
         return workspace, request, rpc["argv"]
-
-    @staticmethod
-    def _command_digest(argv: list[str], package_manifest_sha256: str) -> str:
-        import hashlib
-        import json
-
-        return hashlib.sha256(json.dumps(
-            {
-                "argv": argv,
-                "operation": "package_script",
-                "package_manifest_sha256": package_manifest_sha256,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")).hexdigest()
 
     def handle(self, connection: socket.socket) -> dict[str, object]:
         peer = peer_credentials(connection)

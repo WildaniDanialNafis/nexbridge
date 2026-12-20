@@ -39,8 +39,10 @@ jobs:
       - name: Validate test architecture completeness
         run: node scripts/validate-test-architecture.mjs
       - name: Validate canonical requirement-to-test registry
+        if: always()
         run: node scripts/validate-test-registry.mjs
       - name: Test TEST-RUN GO evaluator and negative controls
+        if: always()
         run: node --test scripts/evaluate-test-run.test.mjs
       - name: Test evidence ledger and JUnit parser contracts
         if: always()

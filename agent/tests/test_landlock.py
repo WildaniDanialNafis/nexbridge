@@ -92,6 +92,54 @@ class LandlockTest(unittest.TestCase):
             self.assertEqual(os.waitstatus_to_exitcode(status), 0)
             self.assertEqual((workspace / "exec-created").read_text(encoding="utf-8"), "ok")
 
+    def test_confined_exec_launcher_applies_policy_before_untrusted_command(self):
+        with tempfile.TemporaryDirectory(prefix="nexbridge-workspace-launcher-") as root:
+            base = Path(root)
+            workspace = base / "workspace"
+            source = base / "source"
+            workspace.mkdir()
+            source.mkdir()
+            (workspace / "marker").write_text("workspace", encoding="utf-8")
+            (source / "secret").write_text("source-secret", encoding="utf-8")
+            workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            code = (
+                "from pathlib import Path; "
+                "assert Path('marker').read_text(encoding='utf-8') == 'workspace'; "
+                "Path('created').write_text('ok', encoding='utf-8'); "
+                "p = Path(" + repr(str(source / "secret")) + "); "
+                "denied = False; "
+                "\ntry: p.read_text(encoding='utf-8')"
+                "\nexcept PermissionError: denied = True"
+                "\nassert denied, 'source project remained accessible'"
+            )
+            command = [
+                str(Path(sys.executable).resolve()),
+                "-m",
+                "nexbridge_agent.workspace_exec",
+                str(workspace_fd),
+                "--",
+                str(Path(sys.executable).resolve()),
+                "-c",
+                code,
+            ]
+            environment = dict(os.environ)
+            environment["PYTHONNOUSERSITE"] = "1"
+            try:
+                result = subprocess.run(
+                    command,
+                    cwd=base,
+                    env=environment,
+                    pass_fds=(workspace_fd,),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+            finally:
+                os.close(workspace_fd)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((workspace / "created").read_text(encoding="utf-8"), "ok")
+
     def test_landlock_skips_absent_optional_runtime_path(self):
         if not hasattr(os, "fork"):
             self.skipTest("Requires fork")

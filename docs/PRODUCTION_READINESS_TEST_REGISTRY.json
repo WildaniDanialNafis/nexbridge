@@ -2171,9 +2171,26 @@
       "priority": "Critical",
       "requirement": "Device identity and role are bound to the connection and cannot be spoofed by later messages",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion verifies connection-bound role and device identity; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-002-connection-identity-binding",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-002 connection role and device identity cannot be spoofed by message fields",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-002 connection role and device identity cannot be spoofed by message fields",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-002.connection-identity-binding",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

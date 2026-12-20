@@ -200,6 +200,21 @@ jobs:
       - evidence-ledger
     runs-on: ubuntu-24.04
     steps:
+      - name: Download commit-bound evidence ledger
+        uses: actions/download-artifact@v6
+        with:
+          name: production-readiness-ledger
+          path: readiness-ledger
+      - name: Require every mandatory Test ID to have PASS evidence
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
+            console.log("Production decision:", ledger.decision);
+            console.log("Candidate SHA:", ledger.candidate_sha);
+            console.log("Test ID evidence:", JSON.stringify(ledger.counts));
+            if (ledger.decision !== "GO") process.exit(1);
+          '
       - name: Require all automated test jobs to pass
         env:
           PYTHON_RESULT: ${{ needs.python-agent.result }}

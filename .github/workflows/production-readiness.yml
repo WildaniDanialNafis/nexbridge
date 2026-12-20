@@ -29,27 +29,20 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: agent/requirements.txt
-
-      - name: Install Agent and test dependencies
+      - name: Install system Python test dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r agent/requirements.txt pytest
+          sudo apt-get update
+          sudo apt-get install --yes python3-pytest python3-cryptography
 
       - name: Run complete Agent pytest suite
-        run: PYTHONPATH=agent python -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
+        run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
 
       - name: Run unittest discovery
         working-directory: agent
-        run: python -W error -m unittest discover -s tests -v
+        run: /usr/bin/python3 -W error -m unittest discover -s tests -v
 
       - name: Compile Agent source and tests
-        run: python -W error -m compileall -q agent/nexbridge_agent agent/tests
+        run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
 
       - name: Upload Python test report
         if: always()
@@ -76,15 +69,10 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Set up Python for Agent regression
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: agent/requirements.txt
-
-      - name: Install Agent runtime dependencies
-        run: python -m pip install -r agent/requirements.txt
+      - name: Install system Python runtime dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-cryptography
 
       - name: Install Node dependencies
         run: npm ci --strict-allow-scripts

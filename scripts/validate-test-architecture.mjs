@@ -108,7 +108,8 @@ if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is no
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));
 console.log("CI gate dependencies: " + gateNeeds.join(", "));
-console.log("Host runbook cases: " + hostIds.length);\nconsole.log("Test IDs explicitly referenced by executable sources: " + executableIds.size + "/" + ids.length);
+console.log("Host runbook cases: " + hostIds.length);
+console.log("Test IDs explicitly referenced by executable sources: " + executableIds.size + "/" + ids.length);
 console.log("Full service-graph E2E harness: " + (fullGraphHarnessExists ? "present" : "MISSING"));
 console.log("Controlled host fixture: " + (hostFixtureExists ? "present" : "MISSING"));
 console.log("Machine-readable report wiring: " + (reportWiringValid ? "present" : "MISSING"));

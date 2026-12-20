@@ -108,12 +108,12 @@ class WorkspaceExecutorRequestHandler:
         if peer.uid != self.broker_uid:
             raise PermissionError("Only the configured owner Broker UID may request workspace execution.")
         envelope = receive_json(connection)
-        if not isinstance(envelope, dict) or set(envelope) != {"rpc", "grant"}:
-            raise ValueError("Workspace Executor envelope must contain exactly rpc and grant.")
+        if not isinstance(envelope, dict) or set(envelope) not in ({"rpc"}, {"rpc", "grant"}):
+            raise ValueError("Workspace Executor envelope must contain rpc and only an action-appropriate grant.")
         rpc = envelope["rpc"]
-        token = envelope["grant"]
-        if not isinstance(rpc, dict) or not isinstance(token, str) or not token:
-            raise ValueError("Workspace Executor grant envelope is invalid.")
+        token = envelope.get("grant")
+        if not isinstance(rpc, dict) or ("grant" in envelope and (not isinstance(token, str) or not token)):
+            raise ValueError("Workspace Executor envelope is invalid.")
         action = rpc.get("action")
         if action == "start":
             if set(envelope) != {"rpc", "grant"} or not isinstance(token, str) or not token:

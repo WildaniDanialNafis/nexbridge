@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -204,7 +205,34 @@ class ProjectStore:
         finally:
             os.close(descriptor)
 
+    @staticmethod
+    def _mount_id_for_fd(descriptor: int) -> int:
+        libc = ctypes.CDLL(None, use_errno=True)
+        statx = getattr(libc, "statx", None)
+        if statx is None:
+            raise ProjectStoreError("Kernel statx mount identity is required for Project Store traversal.")
+        buffer = ctypes.create_string_buffer(256)
+        result = statx(descriptor, b"", 0x1000, 0x1000, ctypes.byref(buffer))
+        if result != 0:
+            error = ctypes.get_errno()
+            raise ProjectStoreError("Could not inspect Project Store mount identity: " + os.strerror(error))
+        return int(ctypes.c_uint64.from_buffer(buffer, 144).value)
+
+    @staticmethod
+    def _mount_id_at(parent_fd: int, name: str) -> int:
+        libc = ctypes.CDLL(None, use_errno=True)
+        statx = getattr(libc, "statx", None)
+        if statx is None:
+            raise ProjectStoreError("Kernel statx mount identity is required for Project Store traversal.")
+        buffer = ctypes.create_string_buffer(256)
+        result = statx(parent_fd, os.fsencode(name), 0x100, 0x1000, ctypes.byref(buffer))
+        if result != 0:
+            error = ctypes.get_errno()
+            raise ProjectStoreError("Could not inspect Project Store entry mount identity: " + os.strerror(error))
+        return int(ctypes.c_uint64.from_buffer(buffer, 144).value)
+
     def _scan(self, root_fd: int, device: int) -> tuple[list[_Entry], int]:
+        root_mount_id = self._mount_id_for_fd(root_fd)
         entries: list[_Entry] = []
         total = 0
 
@@ -240,6 +268,8 @@ class ProjectStore:
                 if len(relative.encode("utf-8")) > self.max_path_bytes:
                     raise ProjectStoreError("Snapshot path length limit exceeded.")
                 metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if self._mount_id_at(directory_fd, name) != root_mount_id:
+                    raise ProjectStoreError("Snapshot rejects bind mounts and mount crossings.")
                 if metadata.st_dev != device:
                     raise ProjectStoreError("Snapshot rejects cross-device entries.")
                 if stat.S_ISDIR(metadata.st_mode):

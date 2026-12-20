@@ -671,9 +671,26 @@
       "priority": "Critical",
       "requirement": "Same-device bind mount / mount crossing is detected",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Linux bind-mount fixture mounts a nested source path and asserts Project Store rejects mount-boundary traversal; candidate-SHA JUnit evidence determines status.",
+      "mappings": [
+        {
+          "mapping_id": "iso-007-bind-mount-crossing",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store.py",
+          "test_selector": "ProjectStoreSnapshotTest::test_rejects_bind_mount_crossing_inside_source_project",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store.ProjectStoreSnapshotTest test_rejects_bind_mount_crossing_inside_source_project",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner with sudo mount fixture",
+          "evidence_format": "junit",
+          "assertion_id": "iso-007.bind-mount-crossing",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

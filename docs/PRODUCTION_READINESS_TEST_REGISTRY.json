@@ -1323,7 +1323,7 @@
         {
           "mapping_id": "e2e-001-dashboard-relay",
           "kind": "automated",
-          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_path": "e2e/dashboard-relay.spec.ts",
           "test_selector": "E2E-001 Dashboard observes the authenticated Agent through the real local Worker",
           "assertion_id": "E2E-001-authenticated-dashboard-relay",
           "command": "npm run test:dashboard:browser",
@@ -1349,7 +1349,7 @@
         {
           "mapping_id": "e2e-002-dashboard-relay",
           "kind": "automated",
-          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_path": "e2e/dashboard-relay.spec.ts",
           "test_selector": "E2E-002 Dashboard folder refresh handles a simulated Agent peer through the real local Worker",
           "assertion_id": "E2E-002-authenticated-dashboard-relay",
           "command": "npm run test:dashboard:browser",

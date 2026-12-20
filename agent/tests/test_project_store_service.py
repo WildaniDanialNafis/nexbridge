@@ -89,6 +89,30 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertFalse(self.socket_path.exists())
 
+    def test_broker_can_inspect_script_from_bound_snapshot(self):
+        snapshot = self.store.create_snapshot("demo")
+        thread = self._start()
+        try:
+            response = self._request({
+                "version": 1,
+                "request_id": "inspect-script-001",
+                "operation": "snapshot.inspect_script",
+                "payload": {
+                    "project_id": "demo",
+                    "snapshot_id": snapshot.snapshot_id,
+                    "digest": snapshot.digest,
+                    "source_generation": snapshot.source_generation,
+                    "script_name": "test",
+                },
+            })
+            self.assertTrue(response["ok"])
+            self.assertEqual(response["result"]["script_body"], "echo ok")
+            self.assertEqual(response["result"]["digest"], snapshot.digest)
+            self.assertEqual(len(response["result"]["package_json_sha256"]), 64)
+        finally:
+            self.server.stop()
+            thread.join(timeout=2)
+
     def test_rejects_project_outside_explicit_allowlist(self):
         thread = self._start()
         try:

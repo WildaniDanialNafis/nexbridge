@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from nexbridge_agent.approval_broker import OwnerApprovalBroker
-from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
-from nexbridge_agent.project_store_client import SnapshotScript
+from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority, WorkspaceApprovalRequest
+from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 
 class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -166,6 +166,57 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.broker.approve(request_id="broker-3", project_name="../outside",
                 operation="bash_script", argv=["/bin/bash", "-c", "id"])
+        self.prompt.approve.assert_not_awaited()
+
+
+    async def test_workspace_approval_issues_path_free_snapshot_bound_grant(self):
+        workspace = BoundWorkspace(
+            workspace_id="workspace_identifier_123",
+            project_id="sample-app",
+            snapshot_id=self.snapshot_script.snapshot_id,
+            digest=self.snapshot_script.digest,
+            source_generation=self.snapshot_script.source_generation,
+            executor_uid=993,
+        )
+        argv = ["/usr/bin/npm", "run", "build"]
+        grant = await self.broker.approve_workspace(
+            request_id="workspace-approval-1",
+            workspace=workspace,
+            argv=argv,
+            snapshot_script=self.snapshot_script,
+        )
+        prompt_args = self.prompt.approve.await_args.kwargs
+        self.assertEqual(prompt_args["project"], "sample-app")
+        self.assertIn("workspace ID: workspace_identifier_123", prompt_args["command"])
+        self.assertNotIn(str(self.project), prompt_args["command"])
+        request = WorkspaceApprovalRequest.create(
+            request_id="workspace-approval-1",
+            argv=argv,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            snapshot_digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            workspace_id=workspace.workspace_id,
+            package_manifest_sha256=self.snapshot_script.package_json_sha256,
+        )
+        self.assertTrue(self.verifier.consume(grant, request))
+
+    async def test_workspace_approval_rejects_snapshot_identity_mismatch_before_prompt(self):
+        workspace = BoundWorkspace(
+            workspace_id="workspace_identifier_456",
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_other",
+            digest=self.snapshot_script.digest,
+            source_generation=self.snapshot_script.source_generation,
+            executor_uid=993,
+        )
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            await self.broker.approve_workspace(
+                request_id="workspace-approval-mismatch",
+                workspace=workspace,
+                argv=["/usr/bin/npm", "run", "build"],
+                snapshot_script=self.snapshot_script,
+            )
         self.prompt.approve.assert_not_awaited()
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import os
 import stat
 import subprocess
 import sys
+from pathlib import Path
 from typing import Mapping, Sequence
 
 
@@ -58,9 +59,13 @@ def start_workspace_process(
     ):
         raise ValueError("Workspace process environment is invalid.")
     command = workspace_launcher_argv(workspace_fd, argv)
+    child_environment = dict(environment)
+    package_root = str(Path(__file__).resolve().parents[1])
+    inherited_pythonpath = child_environment.get("PYTHONPATH", "")
+    child_environment["PYTHONPATH"] = package_root + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
     return subprocess.Popen(
         command,
-        env=dict(environment),
+        env=child_environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

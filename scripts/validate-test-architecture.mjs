@@ -97,9 +97,9 @@ try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; 
 try { await access(hostFixture); } catch { hostFixtureExists = false; }
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
 const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
-  .filter(testId => !new RegExp("\b" + testId + "\b").test(fullGraphText));
+  .filter(testId => !new RegExp("\\b" + testId + "\b").test(fullGraphText));
 const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
-const missingFixtureCases = hostIds.filter(testId => !new RegExp("\b" + testId + "\b").test(hostFixtureText));
+const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\b" + testId + "\b").test(hostFixtureText));
 const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
 const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
 

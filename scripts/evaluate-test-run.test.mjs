@@ -25,6 +25,8 @@ async function fixture(t) {
     mapping_id: "AUTH-001-python-approval", kind: "automated",
     test_path: "agent/tests/test_approval_protocol.py", test_selector: selector,
     assertion_id: "grant-binds-argv", report_identity: "AUTH-001 approval",
+    command: "pytest agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
+    report_path: "report.xml",
     layer: "L2", environment: "ubuntu-24.04-node24-python3",
     ci_job: "python-agent", evidence_format: "junit",
   }];
@@ -42,6 +44,7 @@ async function fixture(t) {
     workflow: { run_id: 1234, attempt: 1 }, evidence_root: "evidence",
     provenance: { path: "provenance.json", sha256: digest(provenance) },
     registry: { path: "registry.json", sha256: digest(registry), version: "test-fixture-v1" },
+    job_results: [{ job: "python-agent", status: "success" }],
     required_test_ids: ["AUTH-001"],
     results: [{
       test_id: "AUTH-001",
@@ -49,6 +52,7 @@ async function fixture(t) {
         mapping_id: "AUTH-001-python-approval", status: "PASS",
         test_path: "agent/tests/test_approval_protocol.py", selector,
         layer: "L2", job: "python-agent",
+        command: "pytest agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
         assertions: [{ assertion_id: "grant-binds-argv", status: "PASS" }],
         report: { path: "report.xml", sha256: digest(report) },
       }],

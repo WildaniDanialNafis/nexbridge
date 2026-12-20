@@ -9,12 +9,16 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
+TEST_ID = re.compile(r"[A-Z][A-Z0-9]*-\d{3}")
+TITLE_ID = re.compile(r"^([A-Z][A-Z0-9]*-\d{3})(?:\s|$)")
+
+
 def local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def explicit_test_ids(element: ET.Element) -> list[str]:
-    """Read only explicit per-test JUnit properties; never infer IDs from names."""
+def explicit_test_ids(element: ET.Element, name: str) -> list[str]:
+    """Read an explicit JUnit property or an ID-prefixed test title."""
     ids: list[str] = []
     for child in element:
         if local_name(child.tag) != "properties":
@@ -23,11 +27,17 @@ def explicit_test_ids(element: ET.Element) -> list[str]:
             if local_name(prop.tag) != "property" or prop.attrib.get("name") != "test_id":
                 continue
             value = prop.attrib.get("value", "").strip()
-            if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d{3}", value):
+            if not TEST_ID.fullmatch(value):
                 raise ValueError(f"Invalid explicit JUnit test_id property: {value!r}")
             ids.append(value)
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate explicit JUnit test_id property on one testcase.")
+    title_match = TITLE_ID.match(name)
+    title_id = title_match.group(1) if title_match else None
+    if title_id and ids and title_id not in ids:
+        raise ValueError("JUnit title Test ID conflicts with its explicit test_id property.")
+    if title_id and not ids:
+        ids.append(title_id)
     return ids
 
 
@@ -53,7 +63,7 @@ def main() -> int:
                 classname = element.attrib.get("classname", "")
                 identity = f"{classname} {name}"
                 try:
-                    ids = explicit_test_ids(element)
+                    ids = explicit_test_ids(element, name)
                 except ValueError as exc:
                     raise SystemExit(f"Invalid Test ID attribution in {path} ({identity}): {exc}") from exc
                 descendants = {local_name(child.tag) for child in element.iter() if child is not element}

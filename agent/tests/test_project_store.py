@@ -99,6 +99,18 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         (workspace / "package.json").write_text('{"changed":true}', encoding="utf-8")
         self.assertIn("scripts", (self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json").read_text())
 
+    def test_workspace_entries_use_only_the_dedicated_group(self):
+        (self.project / "nested").mkdir()
+        (self.project / "nested" / "note.txt").write_text("workspace", encoding="utf-8")
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_workspace(snapshot.snapshot_id)
+        self.assertEqual(workspace.stat().st_gid, self.store.workspace_gid)
+        self.assertEqual(workspace.stat().st_mode & 0o777, 0o770)
+        self.assertEqual((workspace / "nested").stat().st_gid, self.store.workspace_gid)
+        self.assertEqual((workspace / "nested").stat().st_mode & 0o777, 0o770)
+        self.assertEqual((workspace / "nested" / "note.txt").stat().st_gid, self.store.workspace_gid)
+        self.assertEqual((workspace / "package.json").stat().st_gid, self.store.workspace_gid)
+
     def test_bound_workspace_requires_exact_snapshot_identity(self):
         snapshot = self.store.create_snapshot("demo")
         with self.assertRaises(ProjectStoreError):

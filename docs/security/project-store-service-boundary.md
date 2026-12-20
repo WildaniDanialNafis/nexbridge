@@ -1,0 +1,140 @@
+# Project Store service boundary
+
+Status: implementation contract for PR #46; not a production-readiness claim.
+
+## Security objective
+
+The Project Store is the only service allowed to read or modify owner source
+projects. The Executor receives a disposable writable workspace derived from
+an immutable snapshot. It must not receive the owner source root, source project
+paths, or source-project group membership.
+
+This contract is intentionally limited to the Broker–Project Store–Executor
+boundary. It does not introduce a general filesystem permission framework.
+
+## Service identities and filesystem authority
+
+- **Owner Broker**: interactive owner approval authority. It may request a
+  snapshot and workspace for an explicitly granted project, but it does not
+  copy files or publish changes itself.
+- **Project Store**: dedicated non-login service identity. It alone opens the
+  configured owner source root, creates immutable snapshots, creates and
+  retires workspaces, and publishes completed workspaces.
+- **Executor**: dedicated non-login service identity. It has no membership in
+  source-project read/write groups and receives no source-root configuration.
+  It may access only a workspace explicitly handed to it by the Project Store.
+- **Agent**: relay-facing identity. It does not connect directly to the
+  Executor or Project Store privileged endpoints.
+
+The Project Store's source root and storage root are separate, non-overlapping
+directories. The Executor's fixed workspace access root is not the source
+root. Workspace identifiers are random opaque identifiers; clients never
+supply filesystem paths to privileged services.
+
+## Authenticated typed IPC
+
+Use a dedicated Unix-domain socket and authenticate every connection with
+Linux peer credentials (SO_PEERCRED). Authorization is operation-specific:
+the Broker may request snapshots/workspaces/publication for owner-granted
+projects; the Executor may claim/use only its assigned workspace and report
+its lifecycle/publication outcome. Unknown peer UIDs, operations, fields,
+versions, and malformed or oversized messages fail closed.
+
+Requests use a versioned envelope with a bounded request ID and an operation
+name. The operation payload is a strict schema; it is not a command, shell
+fragment, arbitrary path, or generic key/value RPC. Responses echo the request
+ID and carry a typed result or a bounded error code. The protocol must reject
+unknown fields rather than silently ignore them.
+
+Initial operation set:
+
+| Operation | Authorized caller | Required identity |
+|---|---|---|
+| snapshot.create | Broker | project_id |
+| workspace.create | Broker | project_id, snapshot_id, digest, source_generation, Executor UID |
+| workspace.release | Broker / Executor (scoped) | workspace_id |
+| publication.publish | Executor | workspace_id, approved snapshot identity |
+| publication.status | Broker / Executor (scoped) | transaction_id |
+
+The final wire representation and UID authorization matrix must be tested
+before service activation. No operation accepts project_path, cwd,
+source_root, or an arbitrary destination path.
+
+## Snapshot and approval identity
+
+A snapshot is identified by the tuple:
+
+- project_id: stable owner-granted project identity;
+- snapshot_id: unique immutable capture identity;
+- digest: SHA-256 of the canonical snapshot manifest and content;
+- source_generation: an independently managed source-generation token.
+
+The source-generation token must not be an alias for the snapshot digest.
+It represents the source generation observed/locked by the Project Store and
+must change when the authoritative source generation changes, including an
+ABA edit that restores identical bytes.
+
+The owner approval grant must bind all four values, plus the exact operation,
+argv fingerprint, request ID, Executor identity, and expiry/nonce. A grant for
+one snapshot or generation must not authorize another.
+
+## Workspace lifecycle
+
+1. Broker requests a snapshot for a granted project.
+2. Project Store captures and seals it, returning the snapshot identity tuple.
+3. Owner approves the exact operation against that tuple.
+4. Broker requests a workspace for that approved snapshot and target Executor
+   UID.
+5. Project Store creates a unique writable workspace and returns only its
+   opaque workspace_id. It enforces ownership and access so the Executor
+   cannot enumerate or access unrelated workspaces.
+6. Process start/read/stop/list requests are scoped to workspace_id; no
+   source path crosses the Broker–Executor RPC boundary.
+7. Once the managed process group is fully terminated, the Executor requests
+   publication. Project Store verifies the approved snapshot and source
+   generation before publishing.
+8. Workspace cleanup occurs only after a durable terminal publication or
+   explicit release outcome. Failed/conflicted publication retains the
+   workspace and transaction evidence for recovery.
+
+The Executor may resolve an opaque workspace ID only beneath one fixed,
+preconfigured workspace access root. It must never resolve client-provided
+filesystem paths. The final implementation must prove that workspace
+ownership and directory permissions prevent access to other workspace IDs;
+randomness alone is not an authorization boundary.
+
+## Publication and recovery invariants
+
+- Publication is all-or-nothing from the owner's perspective; no partial
+  copy-back is allowed.
+- Compare the current authoritative source-generation token with the approved
+  base generation immediately before publication.
+- A generation conflict rejects publication and preserves the workspace.
+- Persist a transaction journal before any source mutation. Recovery must
+  distinguish prepared, applying, committed, conflicted, and failed states.
+- A crash or publisher failure must not trigger best-effort copy-back.
+- Execution status and publication status are separate state machines.
+- Do not claim atomic directory replacement until the chosen filesystem
+  primitive and crash behavior are verified on the supported Ubuntu/ext4 host.
+  Versioned generations or a tested exchange primitive may be required.
+- Bound workspace count, retained conflict data, total bytes, file count,
+  depth, path length, and transaction lifetime. Exhaustion fails closed.
+
+## Required verification before enabling the service
+
+- Unit tests for every schema, unknown-field rejection, peer-UID matrix,
+  request/response correlation, size limits, replay, and malformed messages.
+- Snapshot adversarial tests for symlink/hardlink/special files, bind mounts
+  (including same-device mounts), path races, concurrent writes, and ABA
+  source mutation.
+- Multi-UID Ubuntu integration proving the Executor cannot read or write the
+  source tree and cannot access another workspace.
+- Publication fault injection at every journal/rename/fsync boundary, full
+  disk/quota behavior, source-generation conflicts, and restart recovery.
+- Process lifecycle tests proving publication happens only after the complete
+  process group terminates and that unexpected termination retains recoverable
+  state.
+- Independent security review and operational rollback evidence.
+
+Until these gates pass, the Executor systemd readiness condition remains
+fail-closed and production status remains **NO-GO**.

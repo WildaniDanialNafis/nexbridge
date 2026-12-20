@@ -341,3 +341,44 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "LandlockTest",
             "test_landlock_policy_survives_exec_with_system_runtime_read_only",
         )
+
+
+    def test_rec_001_broker_restart_restores_process_workspace_mapping(self) -> None:
+        """TEST-ID: REC-001"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_process_workspace_mapping_is_restored_after_broker_restart",
+        )
+
+    def test_rec_003_executor_start_crash_releases_workspace(self) -> None:
+        """TEST-ID: REC-003"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_executor_start_failure_releases_unstarted_workspace",
+        )
+
+    def test_rec_004_approval_timeout_releases_created_workspace(self) -> None:
+        """TEST-ID: REC-004"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_approval_timeout_releases_workspace_created_before_approval",
+        )
+
+    def test_rec_005_consumed_grant_is_not_reusable_after_restart(self) -> None:
+        """TEST-ID: REC-005"""
+        self._run_case(
+            "test_approval_protocol",
+            "ApprovalProtocolTest",
+            "test_consumed_grant_remains_rejected_after_authority_restart",
+        )
+
+    def test_rec_009_approval_rejection_releases_unstarted_workspace(self) -> None:
+        """TEST-ID: REC-009"""
+        self._run_case(
+            "test_broker_workspace_runtime",
+            "BrokerWorkspaceRuntimeTests",
+            "test_approval_rejection_releases_only_the_unstarted_workspace",
+        )

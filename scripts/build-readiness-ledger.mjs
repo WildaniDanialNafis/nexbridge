@@ -65,9 +65,14 @@ if (args.includes("--require-manifests")) {
     "worker-runtime-evidence.json": { job: "worker-runtime", report: "test-results/worker-runtime-junit.xml" },
     "application-quality-evidence.json": { job: "application-quality", report: "test-results/quality-contract-junit.xml" },
   };
-  const manifestNames = Object.entries(expectedManifests)
-    .filter(([, expected]) => registry.tests.some(item => item.mappings.some(mapping => mapping.kind === "automated" && mapping.ci_job === expected.job)))
-    .map(([name]) => name);
+  const manifestNames = [
+    "python-agent-evidence.json",
+    "dashboard-browser-evidence.json",
+    "worker-runtime-evidence.json",
+  ];
+  if (registry.tests.some(item => item.mappings.some(mapping => mapping.kind === "automated" && mapping.ci_job === "application-quality"))) {
+    manifestNames.push("application-quality-evidence.json");
+  }
   const manifests = [];
   for (const name of manifestNames) {
     let manifest;

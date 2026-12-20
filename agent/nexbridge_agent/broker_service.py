@@ -168,6 +168,19 @@ class OwnerBrokerServer:
                 raise RuntimeError("Broker replay protection storage failed closed.") from exc
             self._seen_request_ids.add(request_id)
 
+    def _abort_unstarted_workspace(self, workspace: BoundWorkspace) -> None:
+        if self.project_store_client is None:
+            return
+        abort = getattr(self.project_store_client, "abort_workspace", None)
+        if callable(abort):
+            abort(workspace_id=workspace.workspace_id)
+            return
+        # Compatibility for narrow test doubles; production clients use the
+        # Broker-only abort operation, never the Executor release operation.
+        release = getattr(self.project_store_client, "release_workspace", None)
+        if callable(release):
+            release(workspace, workspace.executor_uid)
+
     def _snapshot_script(self, project_name: str, argv: list[str]) -> SnapshotScript:
         if (
             len(argv) != 3
@@ -243,13 +256,17 @@ class OwnerBrokerServer:
                 snapshot_script,
                 executor_uid=self.executor_uid,
             )
-            grant = await self.broker.approve_workspace(
-                request_id=payload["request_id"],
-                workspace=workspace,
-                argv=payload["argv"],
-                operator_email=payload["operator_email"],
-                snapshot_script=snapshot_script,
-            )
+            try:
+                grant = await self.broker.approve_workspace(
+                    request_id=payload["request_id"],
+                    workspace=workspace,
+                    argv=payload["argv"],
+                    operator_email=payload["operator_email"],
+                    snapshot_script=snapshot_script,
+                )
+            except BaseException:
+                self._abort_unstarted_workspace(workspace)
+                raise
             rpc = {
                 "action": "start",
                 "request_id": payload["request_id"],
@@ -263,12 +280,16 @@ class OwnerBrokerServer:
                 "executor_uid": workspace.executor_uid,
                 "package_manifest_sha256": snapshot_script.package_json_sha256,
             }
-            result = await execute_process_rpc(
-                socket_path=Path(self.executor_socket_name),
-                executor_uid=self.executor_uid,
-                rpc=rpc,
-                grant=grant,
-            )
+            try:
+                result = await execute_process_rpc(
+                    socket_path=Path(self.executor_socket_name),
+                    executor_uid=self.executor_uid,
+                    rpc=rpc,
+                    grant=grant,
+                )
+            except BaseException:
+                self._abort_unstarted_workspace(workspace)
+                raise
             process_id = result.get("process_id") if isinstance(result, dict) else None
             if (
                 not isinstance(result, dict)

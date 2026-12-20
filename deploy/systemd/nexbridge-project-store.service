@@ -1,7 +1,7 @@
 # FUTURE TEMPLATE ONLY — DO NOT INSTALL OR ACTIVATE.
 # Requires separately reviewed Project Store account, source grants, and host tests.
 [Unit]
-Description=NexBridge Project Store (snapshot.create only; not production-ready)
+Description=NexBridge Project Store (snapshot approval API only; not production-ready)
 After=local-fs.target
 ConditionPathIsDirectory=/srv/nexbridge/projects
 

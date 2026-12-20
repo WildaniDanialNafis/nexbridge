@@ -112,6 +112,62 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             finally:
                 table.shutdown()
 
+    def test_active_process_limit_rejects_additional_spawn(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            table = WorkspaceProcessTable(max_active=1)
+            try:
+                first = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "import time; time.sleep(10)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+                with self.assertRaisesRegex(RuntimeError, "active limit"):
+                    table.start(
+                        identity=identity(),
+                        workspace_fd=fd,
+                        argv=["/usr/bin/true"],
+                        environment={"PATH": "/usr/bin"},
+                    )
+                self.assertEqual(len(table.list(identity=identity())), 1)
+                table.stop(
+                    process_id=str(first["process_id"]),
+                    identity=identity(),
+                    grace_seconds=0.1,
+                )
+            finally:
+                table.shutdown()
+                os.close(fd)
+
+    def test_oversized_output_line_is_truncated(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            table = WorkspaceProcessTable()
+            try:
+                started = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "print('x' * 20000)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+            try:
+                process_id = str(started["process_id"])
+                deadline = time.monotonic() + 5
+                result = table.read(process_id=process_id, identity=identity())
+                while result["status"] == "running" and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                    result = table.read(process_id=process_id, identity=identity())
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(len(result["lines"]), 1)
+                line = result["lines"][0]["line"]
+                self.assertLessEqual(len(line), 3020)
+                self.assertTrue(line.endswith(" … [line truncated]"))
+            finally:
+                table.shutdown()
+
     def test_read_cursor_and_workspace_ownership_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)

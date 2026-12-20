@@ -164,5 +164,53 @@ class WorkspacePackageScriptController:
         finally:
             os.close(workspace_fd)
 
+    def _verified_identity(self, workspace: BoundWorkspace) -> WorkspaceProcessIdentity:
+        if not isinstance(workspace, BoundWorkspace) or workspace.executor_uid != self.executor_uid:
+            raise PermissionError("Workspace is not bound to this Executor identity.")
+        descriptor = self.project_store_client.open_workspace(workspace)
+        try:
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != self.project_store_client.expected_uid:
+                raise PermissionError("Project Store returned a workspace descriptor with invalid ownership.")
+            return WorkspaceProcessIdentity.from_workspace(workspace)
+        finally:
+            os.close(descriptor)
+
+    def read_process(
+        self, *, workspace: BoundWorkspace, process_id: str, after_sequence: int = 0
+    ) -> dict[str, object]:
+        identity = self._verified_identity(workspace)
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
+            raise ValueError("Workspace process ID is invalid.")
+        return self.process_table.read(
+            process_id=process_id, identity=identity, after_sequence=after_sequence
+        )
+
+    def list_processes(self, *, workspace: BoundWorkspace) -> list[dict[str, object]]:
+        identity = self._verified_identity(workspace)
+        return self.process_table.list(identity=identity)
+
+    def stop_process(
+        self, *, workspace: BoundWorkspace, process_id: str,
+        request: WorkspaceApprovalRequest, grant: SignedApprovalGrant,
+    ) -> dict[str, object]:
+        if not isinstance(request, WorkspaceApprovalRequest) or not isinstance(grant, SignedApprovalGrant):
+            raise PermissionError("Workspace process-stop approval grant is required.")
+        identity = self._verified_identity(workspace)
+        expected = WorkspaceApprovalRequest.create_process_stop(
+            request_id=request.request_id,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            snapshot_digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            workspace_id=workspace.workspace_id,
+            process_id=process_id,
+        )
+        if request != expected:
+            raise PermissionError("Process-stop grant does not match the exact workspace and process.")
+        if not self.authority.consume(grant, request):
+            raise PermissionError("Process-stop grant is invalid, expired, mismatched, or already consumed.")
+        return self.process_table.stop(process_id=process_id, identity=identity)
+
     def shutdown(self) -> None:
         self.process_table.shutdown()

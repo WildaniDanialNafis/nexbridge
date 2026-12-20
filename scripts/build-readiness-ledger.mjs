@@ -23,6 +23,29 @@ if (!rows.length) throw new Error("No Test ID rows were found in the production 
 const matrixIds = new Set(rows.map(row => row[1]));
 if (matrixIds.size !== rows.length) throw new Error("Duplicate Test IDs exist in the production readiness matrix.");
 
+const registryPath = option("--registry", "docs/PRODUCTION_READINESS_TEST_REGISTRY.json");
+const registry = JSON.parse(await readFile(registryPath, "utf8"));
+if (registry.schema_version !== 1 || !Array.isArray(registry.tests)) {
+  throw new Error("Canonical test registry is missing or has an unsupported schema.");
+}
+const registryById = new Map();
+for (const item of registry.tests) {
+  if (!item || typeof item.test_id !== "string" || registryById.has(item.test_id) || !Array.isArray(item.mappings)) {
+    throw new Error("Canonical test registry contains an invalid or duplicate Test ID record.");
+  }
+  registryById.set(item.test_id, item);
+}
+for (const row of rows) {
+  const item = registryById.get(row[1]);
+  if (!item) throw new Error("Canonical registry is missing matrix Test ID: " + row[1]);
+  if (item.priority !== row[2] || item.requirement !== row[3].trim()) {
+    throw new Error("Canonical registry requirement drift for Test ID: " + row[1]);
+  }
+}
+for (const id of registryById.keys()) {
+  if (!matrixIds.has(id)) throw new Error("Canonical registry contains Test ID absent from matrix: " + id);
+}
+
 const parser = spawnSync("python3", ["scripts/parse-junit-reports.py", reportsRoot], { encoding: "utf8" });
 if (parser.error) throw parser.error;
 if (parser.status !== 0) {
@@ -121,6 +144,28 @@ if (unknownReportIds.length) {
   throw new Error(`JUnit reports contain Test IDs absent from the canonical matrix: ${unknownReportIds.join(", ")}`);
 }
 
+const reportsRootAbsolute = path.resolve(reportsRoot);
+function mappedCasesFor(testId) {
+  const registryItem = registryById.get(testId);
+  const mappings = registryItem.mappings.filter(mapping => mapping.kind === "automated");
+  return mappings.map(mapping => {
+    if (typeof mapping.report_path !== "string" || !mapping.report_path ||
+        typeof mapping.report_identity !== "string" || !mapping.report_identity ||
+        typeof mapping.test_selector !== "string" || !mapping.test_selector ||
+        typeof mapping.ci_job !== "string" || !mapping.ci_job) {
+      throw new Error("Automated registry mapping is incomplete for Test ID: " + testId);
+    }
+    const expectedPath = mapping.report_path.replaceAll("\\\\", "/");
+    const matches = reportCases.filter(item =>
+      item.taggedIds.includes(testId) &&
+      path.relative(reportsRootAbsolute, path.resolve(item.file)).replaceAll("\\\\", "/") === expectedPath &&
+      item.identity === mapping.report_identity
+    );
+    if (matches.length > 1) throw new Error("Duplicate JUnit testcase evidence for canonical mapping: " + mapping.mapping_id);
+    return { mapping, testcase: matches[0] ?? null };
+  });
+}
+
 let hostRecords = {};
 if (hostEvidencePath) {
   const evidence = JSON.parse(await readFile(hostEvidencePath, "utf8"));
@@ -147,40 +192,49 @@ if (hostEvidencePath) {
 const entries = rows.map((row) => {
   const [, testId, priority, requirement, coverage] = row;
   const host = hostRecords[testId];
-  const matching = reportCases.filter(item => item.taggedIds.includes(testId));
+  const mapped = mappedCasesFor(testId);
   let status = "NOT RUN";
   let evidence = [];
-  let reason = "No JUnit testcase explicitly tagged with this Test ID was found; job-level success is not test evidence.";
+  let reason = "No exact canonical registry mapping, report path and JUnit identity were all verified; a Test ID label alone is not evidence.";
   if (testId.startsWith("HOST-")) {
     status = host?.status ?? "BLOCKED";
     evidence = host?.evidence ? [host.evidence] : [];
     reason = host?.reason ?? "Target Ubuntu host evidence has not been supplied for this candidate SHA.";
-  } else if (matching.length) {
-    evidence = [...new Set(matching.map(item => item.file))];
-    if (matching.some(item => item.failed)) {
+  } else if (mapped.length > 0) {
+    const missing = mapped.filter(item => !item.testcase);
+    const failures = mapped.filter(item => item.testcase?.failed);
+    const skipped = mapped.filter(item => item.testcase?.skipped);
+    evidence = [...new Set(mapped.filter(item => item.testcase).map(item => item.testcase.file))];
+    if (failures.length) {
       status = "FAIL";
-      reason = "At least one explicitly tagged JUnit testcase contains a failure or error.";
-    } else if (matching.some(item => item.skipped)) {
+      reason = "At least one exact canonical mapping produced a JUnit failure or error.";
+    } else if (missing.length || skipped.length) {
       status = "NOT RUN";
-      reason = "At least one explicitly tagged JUnit testcase was skipped.";
+      reason = "Every canonical mapping must have exactly one matching, non-skipped JUnit testcase.";
     } else {
       status = "PASS";
-      reason = "All explicitly tagged JUnit testcases passed.";
+      reason = "Every canonical automated mapping matched its exact report path and JUnit identity and passed.";
     }
   }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });
 
+const mappedEvidenceKeys = new Set();
+for (const row of rows) {
+  for (const { mapping, testcase } of mappedCasesFor(row[1])) {
+    if (testcase) mappedEvidenceKeys.add(testcase.file + "::" + testcase.identity);
+  }
+}
 const unmappedTestcases = reportCases
-  .filter(item => item.taggedIds.length === 0)
+  .filter(item => !mappedEvidenceKeys.has(item.file + "::" + item.identity))
   .map(item => ({
     report: item.file,
     suite: item.classname,
     testcase: item.name,
     status: item.failed ? "FAIL" : item.skipped ? "NOT RUN" : "EXECUTED_UNMAPPED",
-    reason: "JUnit testcase has no explicit canonical Test ID; retained for diagnostics but excluded from requirement coverage.",
+    reason: "JUnit testcase did not match an exact canonical registry mapping, report path and identity; retained for diagnostics but excluded from requirement coverage.",
   }));
-const mappedTestcaseCount = reportCases.length - unmappedTestcases.length;
+const mappedTestcaseCount = mappedEvidenceKeys.size;
 
 const mandatory = entries.filter(item => item.priority === "Critical" || item.priority === "High");
 const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN"].map(status => [status, entries.filter(item => item.status === status).length]));

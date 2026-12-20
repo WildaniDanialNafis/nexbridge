@@ -299,7 +299,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             after_sequence=0,
         ))
         self.assertTrue(recovered.get("ok"), recovered)
-        self.assertIn(recovered.get("status"), {"running", "completed", "stopped"})
+        self.assertEqual(recovered.get("status"), "interrupted")
+        self.assertEqual(recovered.get("publication_status"), "pending")
+        self.assertTrue((self.store_root / "workspaces" / self.broker_server._workspace_by_process_id[process_id].workspace_id).is_dir())
 
     def test_e2e_007_two_device_brokers_cannot_read_each_others_workspace_processes(self):
         """TEST-ID: E2E-007"""

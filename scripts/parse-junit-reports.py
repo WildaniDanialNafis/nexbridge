@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -10,6 +11,24 @@ from pathlib import Path
 
 def local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
+
+
+def explicit_test_ids(element: ET.Element) -> list[str]:
+    """Read only explicit per-test JUnit properties; never infer IDs from names."""
+    ids: list[str] = []
+    for child in element:
+        if local_name(child.tag) != "properties":
+            continue
+        for prop in child:
+            if local_name(prop.tag) != "property" or prop.attrib.get("name") != "test_id":
+                continue
+            value = prop.attrib.get("value", "").strip()
+            if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d{3}", value):
+                raise ValueError(f"Invalid explicit JUnit test_id property: {value!r}")
+            ids.append(value)
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate explicit JUnit test_id property on one testcase.")
+    return ids
 
 
 def main() -> int:
@@ -33,8 +52,10 @@ def main() -> int:
                 name = element.attrib.get("name", "")
                 classname = element.attrib.get("classname", "")
                 identity = f"{classname} {name}"
-                import re
-                ids = re.findall(r"\b[A-Z][A-Z0-9]*-\d{3}\b", identity)
+                try:
+                    ids = explicit_test_ids(element)
+                except ValueError as exc:
+                    raise SystemExit(f"Invalid Test ID attribution in {path} ({identity}): {exc}") from exc
                 descendants = {local_name(child.tag) for child in element.iter() if child is not element}
                 cases.append({
                     "file": path.as_posix(),

@@ -115,10 +115,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes python3-pytest python3-cryptography
 
+      - name: Discover Python Agent test selectors
+        id: discovery
+        run: |
+          set -o pipefail
+          PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests --collect-only -q | tee agent-test-discovery.txt
+
       - name: Run complete Agent pytest suite
         id: pytest
         run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
-
 
       - name: Compile Agent source and tests
         id: compile
@@ -131,6 +136,16 @@ jobs:
           if [ ! -f agent-pytest-results.xml ]; then
             printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > agent-pytest-results.xml
           fi
+      - name: Build Python selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job python-agent \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report agent-test-discovery.txt \
+            --output python-agent-collection.json \
+            --execution-command "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml"
+
       - name: Write Python evidence provenance
         if: always()
         run: |
@@ -138,6 +153,7 @@ jobs:
           import { readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["agent-pytest-results.xml"];
+          const collection = "python-agent-collection.json";
           const manifest = {
             schema_version: 2,
             candidate_sha: process.env.GITHUB_SHA,
@@ -156,6 +172,10 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
+            collection_manifest: {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            },
           };
           if (manifest.job !== "python-agent") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("python-agent-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
@@ -167,6 +187,8 @@ jobs:
           name: python-agent-results
           path: |
             agent-pytest-results.xml
+            agent-test-discovery.txt
+            python-agent-collection.json
             python-agent-evidence.json
           if-no-files-found: error
 
@@ -252,6 +274,12 @@ jobs:
         run: npm install --no-save --package-lock=false @playwright/test@1.57.0
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Discover Dashboard browser test selectors
+        id: discovery
+        run: |
+          mkdir -p test-results
+          set -o pipefail
+          npx playwright test --list --reporter=list | tee test-results/dashboard-discovery.txt
       - name: Run Dashboard browser tests
         env:
           CI: "true"
@@ -264,6 +292,16 @@ jobs:
           if [ ! -f test-results/dashboard-junit.xml ]; then
             printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/dashboard-junit.xml
           fi
+      - name: Build Dashboard selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job dashboard-browser \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report test-results/dashboard-discovery.txt \
+            --output dashboard-browser-collection.json \
+            --execution-command "npm run test:dashboard:browser"
+
       - name: Write Dashboard evidence provenance
         if: always()
         run: |
@@ -271,6 +309,7 @@ jobs:
           import { readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["test-results/dashboard-junit.xml"];
+          const collection = "dashboard-browser-collection.json";
           const manifest = {
             schema_version: 2,
             candidate_sha: process.env.GITHUB_SHA,
@@ -289,6 +328,10 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
+            collection_manifest: {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            },
           };
           if (manifest.job !== "dashboard-browser") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("dashboard-browser-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
@@ -300,6 +343,7 @@ jobs:
           name: dashboard-browser-results
           path: |
             test-results/
+            dashboard-browser-collection.json
             dashboard-browser-evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -321,8 +365,21 @@ jobs:
       - name: Install locked application dependencies
         run: npm ci --strict-allow-scripts
       - name: Run Worker against local Wrangler runtime
+        id: worker-runtime
         timeout-minutes: 10
-        run: timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime
+        run: |
+          mkdir -p test-results
+          set -o pipefail
+          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | tee test-results/worker-runtime-discovery.txt
+      - name: Build Worker selector collection manifest
+        if: always() && steps.worker-runtime.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job worker-runtime \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report test-results/worker-runtime-discovery.txt \
+            --output worker-runtime-collection.json \
+            --execution-command "npm run test:worker:runtime"
       - name: Preserve a NOT RUN report when Worker tests cannot emit JUnit
         if: always()
         run: |
@@ -337,6 +394,7 @@ jobs:
           import { readFileSync, writeFileSync } from "node:fs";
           import { createHash } from "node:crypto";
           const reports = ["test-results/worker-runtime-junit.xml"];
+          const collection = "worker-runtime-collection.json";
           const manifest = {
             schema_version: 2,
             candidate_sha: process.env.GITHUB_SHA,
@@ -355,6 +413,10 @@ jobs:
               file,
               createHash("sha256").update(readFileSync(file)).digest("hex"),
             ])),
+            collection_manifest: {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            },
           };
           if (manifest.job !== "worker-runtime") throw new Error("Unexpected evidence-producing job identity.");
           writeFileSync("worker-runtime-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
@@ -366,6 +428,8 @@ jobs:
           name: worker-runtime-results
           path: |
             test-results/worker-runtime-junit.xml
+            test-results/worker-runtime-discovery.txt
+            worker-runtime-collection.json
             worker-runtime-evidence.json
           if-no-files-found: error
   evidence-ledger:

@@ -500,8 +500,17 @@ class HMACGrantAuthority:
         if not isinstance(request, (ApprovalRequest, WorkspaceApprovalRequest)):
             raise TypeError("Approval request tidak valid.")
         if isinstance(request, WorkspaceApprovalRequest):
-            if request.operation != "package_script":
-                raise ValueError("Workspace approval identity is only valid for package_script.")
+            if request.operation not in {"package_script", "stop_process"}:
+                raise ValueError("Workspace approval operation is not supported.")
+            if (
+                not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", request.project_id)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request.snapshot_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", request.snapshot_digest)
+                or not re.fullmatch(r"[a-f0-9]{64}", request.source_generation)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request.workspace_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", request.command_sha256)
+            ):
+                raise ValueError("Workspace approval identity is invalid.")
         else:
             if request.operation == "package_script" and (
                 request.project_id != Path(request.project_path).name

@@ -192,6 +192,7 @@ class OwnerBrokerServer:
                 "operation": request.operation,
                 "argv": payload["argv"],
                 "cwd": request.project_path,
+                "project_id": request.project_id,
                 "snapshot_id": request.snapshot_id,
                 "snapshot_digest": request.snapshot_digest,
                 "source_generation": request.source_generation,

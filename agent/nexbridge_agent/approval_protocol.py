@@ -301,7 +301,6 @@ class WorkspaceApprovalRequest:
         return cls(request_id, "package_script", digest, project_id, snapshot_id, snapshot_digest, source_generation, workspace_id)
 
     @classmethod
-    @classmethod
     def create_git_operation(
         cls,
         *,
@@ -352,6 +351,7 @@ class WorkspaceApprovalRequest:
             snapshot_digest, source_generation, workspace_id,
         )
 
+    @classmethod
     def create_process_stop(
         cls,
         *,

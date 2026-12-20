@@ -35,7 +35,7 @@ for (const term of [
   "scripts/evaluate-test-run.test.mjs",
   "scripts/build-test-collection-manifest.test.mjs",
   "build-test-collection-manifest.mjs",
-  "collection_manifest:",
+  "manifest.collection_manifest =",
   "permissions:",
   "contents: read",
   "pull_request:",

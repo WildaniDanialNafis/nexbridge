@@ -74,12 +74,20 @@ package.json SHA-256, and approval fingerprint. The signed grant's existing
 command fingerprint is calculated using the snapshot's package.json SHA-256,
 not by reading the mutable source manifest for its contents.
 
-This is deliberately not yet a snapshot-bound execution grant: the signed
-grant still carries the legacy project path and command fingerprint, and does
-not carry snapshot_id, digest, or source_generation as separate claims.
-Executor still executes against the legacy source project path. Therefore this
-change makes the approval prompt's script provenance trustworthy but does not
-close the approval-to-execution TOCTOU gap or isolate Executor from source.
+The signed approval grant now binds the owner-granted project ID, snapshot
+ID, snapshot content digest, source-generation fingerprint, exact request ID,
+operation, and command fingerprint as HMAC-authenticated claims. The Broker
+carries that same identity tuple in the managed-process RPC. Executor requires
+the complete tuple, derives the project ID from its configured project path,
+rejects a project-ID mismatch, and verifies every claim through the one-time
+HMAC grant before process start. A grant for another snapshot or source
+generation cannot authorize this request.
+
+This closes the snapshot-identity substitution gap at the approval/RPC boundary.
+It does not yet close the broader approval-to-execution TOCTOU gap: Executor
+still checks and executes against the legacy source project path, not a
+Project-Store-created isolated workspace. Executor remains able to access the
+legacy project root until workspace lifecycle integration is complete.
 
 Other parsed/authorized operations remain disabled and fail closed. The
 Project Store entrypoint and Broker client are repository code only; the

@@ -191,9 +191,25 @@
       "priority": "Critical",
       "requirement": "Full repository QA passes on candidate SHA",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated full-QA assertion runs repository QA, Python Agent tests and warning-free compileall on the exact candidate.",
+      "mappings": [
+        {
+          "mapping_id": "base-008-full-repository-qa",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "BASE-008 Full repository QA passes on the candidate SHA",
+          "assertion_id": "base-008.full-qa",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs BASE-008 Full repository QA passes on the candidate SHA",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2207,9 +2223,25 @@
       "priority": "Critical",
       "requirement": "Existing full QA suite passes on exact candidate SHA",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-001-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-001 Full repository QA passes on the exact candidate SHA",
+          "assertion_id": "qual-001.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-001 Full repository QA passes on the exact candidate SHA",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2217,9 +2249,25 @@
       "priority": "High",
       "requirement": "All Python tests pass with warnings treated as errors",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-002-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-002 All Python Agent tests pass with warnings treated as errors",
+          "assertion_id": "qual-002.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-002 All Python Agent tests pass with warnings treated as errors",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2227,9 +2275,25 @@
       "priority": "High",
       "requirement": "Python compileall passes with warnings treated as errors",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-003-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-003 Python compileall passes with warnings treated as errors",
+          "assertion_id": "qual-003.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-003 Python compileall passes with warnings treated as errors",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2237,9 +2301,25 @@
       "priority": "High",
       "requirement": "ESLint has zero warnings",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-004-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-004 ESLint completes with zero warnings",
+          "assertion_id": "qual-004.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-004 ESLint completes with zero warnings",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2247,9 +2327,25 @@
       "priority": "High",
       "requirement": "TypeScript and production build pass",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-005-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-005 TypeScript validation and production build pass",
+          "assertion_id": "qual-005.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-005 TypeScript validation and production build pass",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2257,9 +2353,25 @@
       "priority": "High",
       "requirement": "npm audit has no unresolved moderate/high/critical vulnerabilities",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-006-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-006 npm audit reports no unresolved moderate or higher vulnerabilities",
+          "assertion_id": "qual-006.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-006 npm audit reports no unresolved moderate or higher vulnerabilities",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2267,9 +2379,25 @@
       "priority": "High",
       "requirement": "No secrets appear in test artifacts or logs",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-007-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-007 Generated test artifacts and logs contain no recognizable secret material",
+          "assertion_id": "qual-007.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-007 Generated test artifacts and logs contain no recognizable secret material",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2277,9 +2405,25 @@
       "priority": "High",
       "requirement": "CI is triggered on feature branch pushes and pull requests",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-008-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-008 CI workflow is configured for feature pushes and pull requests",
+          "assertion_id": "qual-008.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-008 CI workflow is configured for feature pushes and pull requests",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2287,9 +2431,25 @@
       "priority": "High",
       "requirement": "CI token is read-only and workflow cannot push code",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-009-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "assertion_id": "qual-009.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2297,9 +2457,25 @@
       "priority": "High",
       "requirement": "Test evidence is attached to exact commit and reproducible",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
+      "mappings": [
+        {
+          "mapping_id": "qual-010-quality-contract",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run",
+          "assertion_id": "qual-010.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "tests/quality-contract.test.mjs QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

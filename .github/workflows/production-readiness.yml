@@ -369,7 +369,7 @@ jobs:
         run: |
           mkdir -p test-results
           set -o pipefail
-          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | tee worker-runtime-discovery.txt
+          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | sed "s|^|tests/worker-runtime.test.mjs |" | tee worker-runtime-discovery.txt
       - name: Build Worker selector collection manifest
         if: always() && hashFiles('worker-runtime-discovery.txt') != ''
         run: |

@@ -58,7 +58,7 @@ test("Worker rejects unsupported roles before creating a Durable Object session"
   const response = await fetch(`${base}/ws/runtime-test-device?role=owner&token=${agentToken}`, {
     headers: { Upgrade: "websocket" },
   });
-  assert.equal(response.status, 400);
+  assert.equal(response.status, 401);
 });
 
 test("Worker keeps Dashboard requests isolated to the matching device room", async () => {

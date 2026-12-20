@@ -61,9 +61,11 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             self.store.create_snapshot("demo")
 
     def test_rejects_file_and_total_size_limits(self):
+        small_store_root = self.root / "small-store"
+        small_store_root.mkdir(mode=0o700)
         store = ProjectStore(
             source_root=self.source,
-            store_root=self.root / "small-store",
+            store_root=small_store_root,
             max_file_bytes=8,
             max_total_bytes=8,
         )
@@ -71,9 +73,11 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             store.create_snapshot("demo")
 
     def test_rejects_entry_count_limit(self):
+        limited_store_root = self.root / "limited-store"
+        limited_store_root.mkdir(mode=0o700)
         store = ProjectStore(
             source_root=self.source,
-            store_root=self.root / "limited-store",
+            store_root=limited_store_root,
             max_files=1,
         )
         with self.assertRaises(ProjectStoreError):

@@ -13,6 +13,7 @@ from nexbridge_agent.service_runtime import (
     ExecutorCommandSandbox,
     build_executor_sandbox_command,
     load_grant_key,
+    load_public_grant_key,
     parse_project_names,
     parse_uid,
     reject_extended_acl,
@@ -225,6 +226,21 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
             symlink.symlink_to(path)
             with self.assertRaises(PermissionError):
                 load_grant_key(symlink, expected_gid=os.getgid(), expected_owner_uid=os.getuid())
+
+    def test_public_grant_key_requires_root_published_readonly_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            directory.chmod(0o755)
+            key = directory / "grant-public.key"
+            key.write_bytes(b"p" * 32)
+            key.chmod(0o644)
+            self.assertEqual(
+                load_public_grant_key(key, expected_owner_uid=os.getuid(), expected_gid=os.getgid()),
+                b"p" * 32,
+            )
+            key.chmod(0o664)
+            with self.assertRaises(PermissionError):
+                load_public_grant_key(key, expected_owner_uid=os.getuid(), expected_gid=os.getgid())
 
     def test_executor_sandbox_object_uses_private_cache_and_hidden_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

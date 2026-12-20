@@ -1157,14 +1157,7 @@ class ProjectStore:
                         continue
                     state = record.get("state")
                     if state == "committed":
-                        workspace_id = str(record.get("workspace_id", ""))
-                        executor_uid = record.get("executor_uid")
-                        workspace_record = self.workspace_records_root / f"{workspace_id}.json"
-                        if workspace_record.exists() and type(executor_uid) is int:
-                            cleaned = self.release_bound_workspace(workspace_id=workspace_id, executor_uid=executor_uid)
-                            if not cleaned:
-                                record["workspace_cleanup_pending"] = True
-                                self._write_publication_journal(transaction_id, record)
+                        # Keep the immutable workspace and its ownership record for recovery and audit.
                         continue
                     if state in {"conflict", "failed", "needs_review"}:
                         continue
@@ -1461,14 +1454,10 @@ class ProjectStore:
                 committed["state"] = "committed"
                 self._write_publication_journal(transaction_id, committed)
                 self._remove_pending_publication(workspace_id)
-                workspace_cleanup_pending = not self.release_bound_workspace(
-                    workspace_id=workspace_id,
-                    executor_uid=executor_uid,
-                )
                 result = self.publication_status(transaction_id=transaction_id)
                 result["execution_status"] = execution_status
                 result["publication_status"] = "published"
-                result["workspace_cleanup_pending"] = workspace_cleanup_pending
+                result["workspace_retained"] = True
                 return result
             except Exception:
                 current = self._read_publication_journal(transaction_id)

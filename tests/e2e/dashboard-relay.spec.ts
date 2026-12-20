@@ -27,10 +27,10 @@ function connectAgent(onMessage?: (event: MessageEvent) => void): Promise<WebSoc
 }
 
 test("E2E-001 Dashboard observes the authenticated Agent through the real local Worker", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /your projects/i })).toBeVisible();
   const agent = await connectAgent();
   try {
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: /your projects/i })).toBeVisible();
     await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
   } finally {
     agent.close();
@@ -38,6 +38,8 @@ test("E2E-001 Dashboard observes the authenticated Agent through the real local 
 });
 
 test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through the real local Worker", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /your projects/i })).toBeVisible();
   const received: string[] = [];
   const agent = await connectAgent(event => {
     let message: { type?: string; request_id?: string };
@@ -67,7 +69,6 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
     }
   });
   try {
-    await page.goto("/");
     await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
     await page.getByRole("button", { name: /downloads/i }).first().click();
     await expect(page.getByRole("heading", { name: /downloads directory/i })).toBeVisible();

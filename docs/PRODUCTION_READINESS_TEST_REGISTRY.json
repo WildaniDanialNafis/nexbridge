@@ -1,0 +1,1276 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+  "matrix_blob_sha": "748a1eca46c08f88377e92dfc0ee44ca35d8bbbae3fb44f01e2adc5259b3040e",
+  "tests": [
+    {
+      "test_id": "BASE-001",
+      "priority": "Critical",
+      "requirement": "Accepted Dashboard → Relay → Agent route remains functional",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-002",
+      "priority": "Critical",
+      "requirement": "Agent outbound WSS and correct device routing remain intact",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-003",
+      "priority": "High",
+      "requirement": "Existing local approval cannot be bypassed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-004",
+      "priority": "High",
+      "requirement": "Project discovery and explicit project allowlist remain enforced",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-005",
+      "priority": "High",
+      "requirement": "Package scripts, output, stop and restart behavior remain compatible",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-006",
+      "priority": "High",
+      "requirement": "Git Manager fixed-argv and approval behavior remains intact",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-007",
+      "priority": "High",
+      "requirement": "LAN startup and host selection do not regress",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-008",
+      "priority": "Critical",
+      "requirement": "Full repository QA passes on candidate SHA",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-009",
+      "priority": "High",
+      "requirement": "Python compile emits no warning/error under `-W error`",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "BASE-010",
+      "priority": "High",
+      "requirement": "Lint reports zero warnings",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-001",
+      "priority": "Critical",
+      "requirement": "Production entrypoint starts Broker, Project Store and Executor with expected socket identities",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-002",
+      "priority": "Critical",
+      "requirement": "Broker workspace start obtains snapshot and creates workspace through Project Store",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-003",
+      "priority": "Critical",
+      "requirement": "Project Store opens workspace FD for the exact workspace identity",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-004",
+      "priority": "Critical",
+      "requirement": "FD transfer reaches active Executor runtime via SCM_RIGHTS",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-005",
+      "priority": "Critical",
+      "requirement": "Active Executor dispatches workspace RPC handler, not legacy handler",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-006",
+      "priority": "Critical",
+      "requirement": "start/read/list/stop operate only on the same workspace identity",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-007",
+      "priority": "Critical",
+      "requirement": "No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-008",
+      "priority": "Critical",
+      "requirement": "Legacy path-based process routes are unreachable or fail closed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-009",
+      "priority": "High",
+      "requirement": "Unknown, extra, missing, mistyped and oversized RPC fields fail closed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RUN-010",
+      "priority": "High",
+      "requirement": "RPC request IDs are correlated and replay-protected across all actions",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-001",
+      "priority": "Critical",
+      "requirement": "Workspace is created from the selected immutable snapshot",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-002",
+      "priority": "Critical",
+      "requirement": "Workspace files have distinct inodes from source and immutable snapshot files",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-003",
+      "priority": "Critical",
+      "requirement": "Hardlinked source files are rejected before snapshot",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-004",
+      "priority": "Critical",
+      "requirement": "Symlink files and directories are rejected without following targets",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-005",
+      "priority": "Critical",
+      "requirement": "FIFO, socket, device and other special files are rejected",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-006",
+      "priority": "Critical",
+      "requirement": "Traversal, absolute paths and normalized path collisions are rejected",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-007",
+      "priority": "Critical",
+      "requirement": "Same-device bind mount / mount crossing is detected",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-008",
+      "priority": "High",
+      "requirement": "File count, file size, total bytes, depth and path byte limits are enforced",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-009",
+      "priority": "Critical",
+      "requirement": "Source mutation during snapshot is detected (TOCTOU)",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-010",
+      "priority": "Critical",
+      "requirement": "Executor cannot read or write source project by path",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-011",
+      "priority": "Critical",
+      "requirement": "Executor cannot access another workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-012",
+      "priority": "Critical",
+      "requirement": "Executor cannot access Project Store internals or grant/replay state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-013",
+      "priority": "Critical",
+      "requirement": "No source FD is inherited by Executor or child process",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-014",
+      "priority": "High",
+      "requirement": "Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "ISO-015",
+      "priority": "High",
+      "requirement": "Workspace release cannot remove a workspace with active process/transaction",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-001",
+      "priority": "Critical",
+      "requirement": "Agent, Broker, Project Store and Executor identities are distinct as designed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-002",
+      "priority": "Critical",
+      "requirement": "Unix socket peer credentials enforce the expected UID",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-003",
+      "priority": "Critical",
+      "requirement": "Socket owner, group and mode reject unauthorized peers",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-004",
+      "priority": "Critical",
+      "requirement": "Executor privilege drop occurs before untrusted child execution",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-005",
+      "priority": "Critical",
+      "requirement": "Landlock rules are applied before child exec and failure is fail-closed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-006",
+      "priority": "Critical",
+      "requirement": "Landlock allows required workspace/cache operations only",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-007",
+      "priority": "Critical",
+      "requirement": "Child process cannot escape restrictions or regain privileges",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-008",
+      "priority": "High",
+      "requirement": "Unsupported Landlock ABI or missing kernel support blocks production startup",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-009",
+      "priority": "High",
+      "requirement": "systemd properties actually applied match the supported host configuration",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "OS-010",
+      "priority": "High",
+      "requirement": "No assumption that user-scope PrivateDevices/mount namespaces work when host denies them",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-001",
+      "priority": "Critical",
+      "requirement": "Grant binds operation and exact argv",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-002",
+      "priority": "Critical",
+      "requirement": "Grant binds project, snapshot ID and snapshot digest",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-003",
+      "priority": "Critical",
+      "requirement": "Grant binds source generation and workspace ID",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-004",
+      "priority": "Critical",
+      "requirement": "Grant binds process ID for stop and cannot stop another process",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-005",
+      "priority": "Critical",
+      "requirement": "Any altered grant field invalidates signature",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-006",
+      "priority": "Critical",
+      "requirement": "One-time grant cannot be replayed after success or failure",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-007",
+      "priority": "Critical",
+      "requirement": "Expired, malformed, wrong-UID and wrong-socket grants are rejected",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-008",
+      "priority": "Critical",
+      "requirement": "Agent never receives signing key or raw grant",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-009",
+      "priority": "High",
+      "requirement": "Approval denial and timeout do not leak workspace/process resources",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-010",
+      "priority": "Critical",
+      "requirement": "Audit persistence failure blocks protected execution",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-011",
+      "priority": "High",
+      "requirement": "Audit records contain identity and outcome but no command secrets",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "AUTH-012",
+      "priority": "High",
+      "requirement": "Request ID replay is prevented across restart using durable state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-001",
+      "priority": "Critical",
+      "requirement": "Start returns unique process ID bound to workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-002",
+      "priority": "Critical",
+      "requirement": "Read returns only output for authorized workspace/process",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-003",
+      "priority": "Critical",
+      "requirement": "List cannot disclose processes from another project/workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-004",
+      "priority": "Critical",
+      "requirement": "Stop requires one-time workspace/process-bound approval",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-005",
+      "priority": "Critical",
+      "requirement": "Stop terminates entire process group and descendants",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-006",
+      "priority": "High",
+      "requirement": "Final stdout/stderr and exit status remain readable after termination",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-007",
+      "priority": "High",
+      "requirement": "Output size and sequence cursor limits are enforced",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-008",
+      "priority": "High",
+      "requirement": "One-shot terminal/Bash/Git operations do not enter managed process history",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-009",
+      "priority": "High",
+      "requirement": "Duplicate process IDs and malformed status records fail closed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-010",
+      "priority": "Critical",
+      "requirement": "Concurrent start/stop/read/list cannot corrupt lifecycle state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-011",
+      "priority": "High",
+      "requirement": "Broker list request correlation is unambiguous across multiple workspaces",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PROC-012",
+      "priority": "High",
+      "requirement": "Repeated stop is idempotent or returns a defined safe terminal result",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-001",
+      "priority": "Critical",
+      "requirement": "Only Project Store can publish workspace changes",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-002",
+      "priority": "Critical",
+      "requirement": "Publication requires eligible process terminal state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-003",
+      "priority": "Critical",
+      "requirement": "Source generation is checked immediately before publication",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-004",
+      "priority": "Critical",
+      "requirement": "ABA source mutation changes generation and rejects stale publication",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-005",
+      "priority": "Critical",
+      "requirement": "Conflict rejects publication without partial source writes",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-006",
+      "priority": "Critical",
+      "requirement": "Interrupted publication is recoverable and idempotent",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-007",
+      "priority": "High",
+      "requirement": "Workspace remains available after conflict/failure for owner recovery",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-008",
+      "priority": "High",
+      "requirement": "Execution and publication statuses are independently observable",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-009",
+      "priority": "High",
+      "requirement": "Publication rejects unsafe output entries and metadata changes",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "PUB-010",
+      "priority": "High",
+      "requirement": "Successful publication preserves expected modes and content digest",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-001",
+      "priority": "Critical",
+      "requirement": "Broker restart restores process-to-workspace mappings",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-002",
+      "priority": "Critical",
+      "requirement": "Executor restart restores process state/output or marks recovery-required safely",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-003",
+      "priority": "Critical",
+      "requirement": "Crash before process start leaves no leaked workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-004",
+      "priority": "Critical",
+      "requirement": "Crash after workspace creation but before approval is recoverable/cleanable",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-005",
+      "priority": "Critical",
+      "requirement": "Crash after approval but before Executor start cannot reuse stale grant",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-006",
+      "priority": "Critical",
+      "requirement": "Crash during process execution preserves workspace and recovery state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-007",
+      "priority": "Critical",
+      "requirement": "Crash during publication yields atomic recoverable transaction",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-008",
+      "priority": "High",
+      "requirement": "Crash after publication but before acknowledgement does not publish twice",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-009",
+      "priority": "High",
+      "requirement": "Approval rejection/timeout cleans up only safe unstarted workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-010",
+      "priority": "High",
+      "requirement": "Cleanup never deletes workspace with active process or pending transaction",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-011",
+      "priority": "High",
+      "requirement": "Disk-full, permission and journal corruption fail closed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "REC-012",
+      "priority": "High",
+      "requirement": "Recovery and cleanup are safe under concurrent restart/retry",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-001",
+      "priority": "Critical",
+      "requirement": "Existing full QA suite passes on exact candidate SHA",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-002",
+      "priority": "High",
+      "requirement": "All Python tests pass with warnings treated as errors",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-003",
+      "priority": "High",
+      "requirement": "Python compileall passes with warnings treated as errors",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-004",
+      "priority": "High",
+      "requirement": "ESLint has zero warnings",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-005",
+      "priority": "High",
+      "requirement": "TypeScript and production build pass",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-006",
+      "priority": "High",
+      "requirement": "npm audit has no unresolved moderate/high/critical vulnerabilities",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-007",
+      "priority": "High",
+      "requirement": "No secrets appear in test artifacts or logs",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-008",
+      "priority": "High",
+      "requirement": "CI is triggered on feature branch pushes and pull requests",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-009",
+      "priority": "High",
+      "requirement": "CI token is read-only and workflow cannot push code",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "QUAL-010",
+      "priority": "High",
+      "requirement": "Test evidence is attached to exact commit and reproducible",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-001",
+      "priority": "Critical",
+      "requirement": "Dedicated service identities exist with correct UID/GID and no interactive login",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-002",
+      "priority": "Critical",
+      "requirement": "Agent cannot access Executor socket/key/store; Executor can access only approved IPC",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-003",
+      "priority": "Critical",
+      "requirement": "SCM_RIGHTS workspace FD transfer works with real peer credentials",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-004",
+      "priority": "Critical",
+      "requirement": "Source descriptors are absent from Executor and descendants",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-005",
+      "priority": "Critical",
+      "requirement": "Landlock kernel ABI and actual enforcement are verified",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-006",
+      "priority": "Critical",
+      "requirement": "Source read/write attempts fail while workspace operations succeed",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-007",
+      "priority": "Critical",
+      "requirement": "Mount/bind-mount crossing behavior is verified on target kernel",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-008",
+      "priority": "Critical",
+      "requirement": "Process group stop/reap works with real child trees",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-009",
+      "priority": "High",
+      "requirement": "Broker/Executor service restart and recovery work under systemd",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "HOST-010",
+      "priority": "High",
+      "requirement": "Service startup fails closed when required security properties are unavailable",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-001",
+      "priority": "Critical",
+      "requirement": "Dashboard renders in configured and unconfigured states without runtime errors",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-002",
+      "priority": "High",
+      "requirement": "Connection state transitions correctly across connecting, online and offline",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-003",
+      "priority": "Critical",
+      "requirement": "Dashboard validates WebSocket messages and ignores malformed payloads safely",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-004",
+      "priority": "High",
+      "requirement": "Project, folder and process lists render empty, populated and error states",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-005",
+      "priority": "High",
+      "requirement": "Start, stop and restart actions send correctly correlated requests and update state only from valid responses",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-006",
+      "priority": "Critical",
+      "requirement": "Script and shell execution require explicit user confirmation; denial sends no execution request",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-007",
+      "priority": "High",
+      "requirement": "Git mutations require confirmation and validate required branch/commit fields",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-008",
+      "priority": "High",
+      "requirement": "Long output, large lists and repeated events remain bounded and do not corrupt UI state",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-009",
+      "priority": "High",
+      "requirement": "Reconnect and component unmount clean up timers and sockets without duplicate connections",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "UI-010",
+      "priority": "High",
+      "requirement": "Keyboard navigation, accessible names, focus and error/status announcements work",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-001",
+      "priority": "Critical",
+      "requirement": "Only authenticated, authorized roles can establish the supported WebSocket connection",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-002",
+      "priority": "Critical",
+      "requirement": "Device identity and role are bound to the connection and cannot be spoofed by later messages",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-003",
+      "priority": "Critical",
+      "requirement": "Dashboard messages route only to the intended Agent/device",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-004",
+      "priority": "Critical",
+      "requirement": "Agent messages route only to the authorized Dashboard/device",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-005",
+      "priority": "Critical",
+      "requirement": "Unauthorized cross-device and cross-role message attempts are rejected",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-006",
+      "priority": "High",
+      "requirement": "Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-007",
+      "priority": "High",
+      "requirement": "Oversized messages and excessive connection/message rates are bounded",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-008",
+      "priority": "High",
+      "requirement": "Disconnect, reconnect and duplicate connection behavior leave no stale routing entry",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-009",
+      "priority": "High",
+      "requirement": "One disconnected client cannot interrupt unrelated devices or sessions",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "RELAY-010",
+      "priority": "High",
+      "requirement": "Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-001",
+      "priority": "Critical",
+      "requirement": "Dashboard establishes an authenticated session through Relay and observes the correct Agent status",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-002",
+      "priority": "Critical",
+      "requirement": "Dashboard refresh loads folders, projects and processes from the intended Agent",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-003",
+      "priority": "Critical",
+      "requirement": "Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-004",
+      "priority": "Critical",
+      "requirement": "Approval denial or timeout prevents Executor launch and is observable by Dashboard",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-005",
+      "priority": "Critical",
+      "requirement": "Stop targets only the authorized process/workspace and final output/exit status return correctly",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-006",
+      "priority": "High",
+      "requirement": "Agent or Relay reconnect restores status and refreshes without duplicate process events",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-007",
+      "priority": "High",
+      "requirement": "Two devices remain isolated during concurrent requests and reconnects",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-008",
+      "priority": "High",
+      "requirement": "Git status and approved Git mutation traverse the intended route and return accurate results",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-009",
+      "priority": "High",
+      "requirement": "Malformed, stale and replayed requests fail closed across component boundaries",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    },
+    {
+      "test_id": "E2E-010",
+      "priority": "Critical",
+      "requirement": "Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace",
+      "required_for_production_go": true,
+      "lifecycle": "not_implemented",
+      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "mappings": []
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.landlock import LandlockUnavailable, apply_workspace_landlock, landlock_abi
+
+
+class LandlockTest(unittest.TestCase):
+    def test_kernel_exposes_landlock_abi(self):
+        if os.name != "posix":
+            self.skipTest("Linux-only")
+        self.assertGreaterEqual(landlock_abi(), 1)
+
+    def test_workspace_policy_allows_workspace_and_denies_source_and_sibling(self):
+        if not hasattr(os, "fork"):
+            self.skipTest("Requires fork")
+        with tempfile.TemporaryDirectory(prefix="nexbridge-landlock-test-") as root:
+            base = Path(root)
+            workspace = base / "workspace"
+            source = base / "source"
+            sibling = base / "sibling"
+            for directory, marker in (
+                (workspace, "workspace"),
+                (source, "source"),
+                (sibling, "sibling"),
+            ):
+                directory.mkdir()
+                (directory / "marker").write_text(marker, encoding="utf-8")
+            workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    os.fchdir(workspace_fd)
+                    apply_workspace_landlock(workspace_fd)
+                    if Path("marker").read_text(encoding="utf-8") != "workspace":
+                        os._exit(10)
+                    Path("created").write_text("ok", encoding="utf-8")
+                    for target in (source / "marker", sibling / "marker"):
+                        try:
+                            target.read_text(encoding="utf-8")
+                            os._exit(11)
+                        except PermissionError:
+                            pass
+                    try:
+                        os.listdir("..")
+                        os._exit(12)
+                    except PermissionError:
+                        pass
+                    os._exit(0)
+                except BaseException:
+                    os._exit(13)
+            os.close(workspace_fd)
+            _, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+            self.assertEqual((workspace / "created").read_text(encoding="utf-8"), "ok")
+
+    def test_rejects_non_directory_descriptor(self):
+        with tempfile.TemporaryFile() as file:
+            with self.assertRaises(ValueError):
+                apply_workspace_landlock(file.fileno())
+
+
+if __name__ == "__main__":
+    unittest.main()

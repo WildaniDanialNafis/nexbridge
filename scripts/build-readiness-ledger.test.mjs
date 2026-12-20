@@ -111,3 +111,21 @@ test("unknown Test IDs in JUnit reports are rejected", async t => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /absent from the canonical matrix/);
 });
+
+
+test("JUnit parser handles XML entities and ignores markup inside CDATA", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser &amp; relay" name="E2E-001 browser &quot;round trip&quot;"><system-out><![CDATA[<failure message="not a test failure"/>]]></system-out></testcase></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  const entry = ledger.entries.find(item => item.test_id === "E2E-001");
+  assert.equal(entry.status, "PASS");
+  assert.deepEqual(entry.evidence, [path.join(paths.reports, "junit.xml")]);
+});
+
+test("malformed JUnit XML is rejected instead of silently producing missing evidence", async t => {
+  const paths = await fixture(t, '<testsuite><testcase name="E2E-001"><failure></testcase>');
+  const result = run(paths);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /JUnit report parsing failed/);
+});

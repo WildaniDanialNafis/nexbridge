@@ -11,8 +11,6 @@ def validate_execution_target(websocket_url: str, execution_mode: str) -> None:
     loopback development relay. There is no environment-variable bypass for
     remote production execution.
     """
-    if not isinstance(websocket_url, str) or not isinstance(execution_mode, str):
-        raise ValueError("WebSocket URL and execution mode must be strings.")
     if execution_mode not in {"development", "production"}:
         raise ValueError("NEXBRIDGE_EXECUTION_MODE must be 'development' or 'production'.")
 

@@ -118,6 +118,14 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         with self.assertRaises(ProjectStoreError):
             self.store.create_workspace(snapshot.snapshot_id)
 
+    def test_rejects_extended_acl_on_private_store_root(self):
+        with patch(
+            "nexbridge_agent.project_store.reject_extended_acl",
+            side_effect=PermissionError("unexpected ACL"),
+        ):
+            with self.assertRaises(PermissionError):
+                ProjectStore(source_root=self.source, store_root=self.store_root)
+
     def test_rejects_store_root_inside_source_root(self):
         nested = self.source / "nested-store"
         nested.mkdir()

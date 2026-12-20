@@ -10,8 +10,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=nexbridge-executor
-Group=nexbridge-approval
-SupplementaryGroups=nexbridge-workspace
+Group=nexbridge-executor
+SupplementaryGroups=nexbridge-workspace nexbridge-executor-rpc
 WorkingDirectory=/opt/nexbridge/agent
 Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%U/bus
@@ -21,6 +21,7 @@ Restart=on-failure
 RestartSec=2
 RuntimeDirectory=nexbridge-executor
 RuntimeDirectoryMode=0750
+RuntimeDirectoryGroup=nexbridge-executor-rpc
 StateDirectory=nexbridge-executor
 StateDirectoryMode=0700
 CacheDirectory=nexbridge-executor

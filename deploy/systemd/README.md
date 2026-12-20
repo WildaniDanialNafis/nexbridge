@@ -27,7 +27,7 @@ It creates only the Agent and Executor non-login users, the three groups describ
 | nexbridge-agent | Relay-facing Agent | No | Metadata mirror only; no access to real project ACL groups |
 | nexbridge-executor | Executor service and user manager | No account-level membership | Read-only approved snapshot metadata plus read/write access only to its unique execution workspace and cache; no source-project access |
 
-The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval or either legacy project ACL group. The old direct-source access model is retired. The replacement Project Store must create a unique workspace from an immutable snapshot; Executor will receive access only to that workspace and its dedicated cache. The owner account retains normal owner access. The systemd service unit itself uses Group=nexbridge-approval.
+The Executor system service uses its private primary group `nexbridge-executor`; it is not a member of `nexbridge-approval` or either legacy project ACL group. The dedicated `nexbridge-executor-rpc` group grants only Broker-to-Executor socket traversal and connection. The owner Broker and Executor may join this RPC group; the Agent and Project Store must not. The separate `nexbridge-workspace` group grants access to execution workspaces only. The Executor receives no grant-signing secret. The old direct-source access model is retired.
 
 The Agent must never be a member of nexbridge-approval, nexbridge-project-read, or nexbridge-project-write. The owner login must be in nexbridge-approval so the interactive Broker can read the key and connect to the Executor socket. Group membership changes require a fresh login session.
 
@@ -40,7 +40,7 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 - Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
 - Executor replay database: /var/lib/nexbridge-executor/grant-replay.sqlite3, Executor-owned mode 0600 inside a mode-0700 state directory. The Executor keeps consumed grant nonces across service restarts.
 - Executor process history database: /var/lib/nexbridge-executor/process-history.sqlite3, Executor-owned mode 0600 in the same private state directory. It stores managed process metadata and the bounded output tail, separately from approval replay state. Interrupted active records are recovered as failed after restart. One-shot terminal/Bash/Git requests are not retained in this table.
-- Executor socket: /run/nexbridge-executor/executor.sock, mode 0660, group nexbridge-approval, in a 0750 RuntimeDirectory.
+- Executor socket: `/run/nexbridge-executor/executor.sock`, mode `0660`, group `nexbridge-executor-rpc`, in a `0750` RuntimeDirectory owned by Executor and grouped to `nexbridge-executor-rpc`.
 - Agent-facing Broker socket: Linux abstract socket @nexbridge-agent-broker; every connection is authenticated with SO_PEERCRED and the exact Agent UID.
 
 The service templates assume NexBridge code and its virtual environment are installed read-only under /opt/nexbridge. They do not include an installer or root helper.
@@ -60,7 +60,7 @@ Project names in NEXBRIDGE_PROJECTS must be unique, comma-separated, and match [
 
 ## Approval key and instance identifier
 
-The Broker and Executor must use the same random 32–128-byte key and the same random URL-safe executor instance identifier. The key must never be placed in an Agent environment file or exposed to command processes. The Executor service reads the key from /etc/nexbridge/grant.key and stores consumed nonces in its private replay database. Command sandboxes explicitly hide /etc/nexbridge, /var/lib/nexbridge-executor, and /run/nexbridge-executor.
+The current shared HMAC key arrangement is not an acceptable final trust boundary: Executor must not be able to mint grants. Replace it with Broker-only Ed25519 private signing material and an Executor-only public verification key before enabling the runtime. The Executor stores consumed nonces in its private replay database. The signing key must never be readable by Executor, Agent, or command processes. Command sandboxes explicitly hide /etc/nexbridge, /var/lib/nexbridge-executor, and /run/nexbridge-executor.
 
 The Agent receives only the Broker socket name and Broker UID. It never receives the Executor socket path, key path, instance identifier, or signed grants.
 
@@ -99,7 +99,7 @@ The metadata mirror may become stale after package.json or lockfile changes. Tha
 
 ## Required configuration
 
-See the adjacent *.env.example files and systemd unit templates. The Agent environment contains its relay token and its Agent/Broker/Executor UIDs. Broker and Executor environments share the key path, executor instance identifier, project root, project list, and socket paths. Keep all environment files root-owned and mode 0640 with narrowly scoped groups; the Agent environment file may be root:root mode 0600 because systemd reads it before the Agent process starts.
+See the adjacent *.env.example files and systemd unit templates. The Agent environment contains its relay token and its Agent/Broker/Executor UIDs. Broker and Executor environments share the executor instance identifier, project root, project list, and socket paths, but must use separate signing and verification key paths. Broker also requires `NEXBRIDGE_EXECUTOR_RPC_GID`; Executor requires the same value to validate its socket group membership. Keep all environment files root-owned and mode 0640 with narrowly scoped groups; the Agent environment file may be root:root mode 0600 because systemd reads it before the Agent process starts.
 
 The owner Broker command is:
 

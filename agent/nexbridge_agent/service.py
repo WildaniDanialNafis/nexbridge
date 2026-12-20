@@ -54,6 +54,7 @@ def _common_config(env: dict[str, str]) -> dict:
     executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
     approval_gid = parse_uid("NEXBRIDGE_APPROVAL_GID", _required(env, "NEXBRIDGE_APPROVAL_GID"))
     workspace_gid = parse_uid("NEXBRIDGE_WORKSPACE_GID", _required(env, "NEXBRIDGE_WORKSPACE_GID"))
+    executor_rpc_gid = parse_uid("NEXBRIDGE_EXECUTOR_RPC_GID", _required(env, "NEXBRIDGE_EXECUTOR_RPC_GID"))
     require_distinct_service_uids(
         agent_uid=agent_uid,
         broker_uid=broker_uid,
@@ -64,14 +65,15 @@ def _common_config(env: dict[str, str]) -> dict:
     instance_id = _required(env, "NEXBRIDGE_EXECUTOR_INSTANCE_ID")
     if not _INSTANCE_ID.fullmatch(instance_id):
         raise RuntimeError("NEXBRIDGE_EXECUTOR_INSTANCE_ID must be a random URL-safe identifier of 32–128 characters.")
-    if approval_gid <= 0 or workspace_gid <= 0 or approval_gid == workspace_gid:
-        raise RuntimeError("Approval and workspace GIDs must be distinct non-root group IDs.")
+    if min(approval_gid, workspace_gid, executor_rpc_gid) <= 0 or len({approval_gid, workspace_gid, executor_rpc_gid}) != 3:
+        raise RuntimeError("Approval, workspace, and Executor RPC GIDs must be distinct non-root group IDs.")
     return {
         "agent_uid": agent_uid,
         "broker_uid": broker_uid,
         "executor_uid": executor_uid,
         "approval_gid": approval_gid,
         "workspace_gid": workspace_gid,
+        "executor_rpc_gid": executor_rpc_gid,
         "projects": set(projects),
         "project_root": project_root,
         "instance_id": instance_id,
@@ -79,9 +81,9 @@ def _common_config(env: dict[str, str]) -> dict:
     }
 
 
-def _require_group(gid: int) -> None:
+def _require_group(gid: int, label: str) -> None:
     if gid not in {os.getegid(), *os.getgroups()}:
-        raise PermissionError("NexBridge service must be a member of the approval group.")
+        raise PermissionError(f"NexBridge service must be a member of the {label} group.")
 
 
 def _require_owner_tty() -> None:
@@ -102,15 +104,15 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = _common_config(values)
     validate_service_identity("executor", expected_uid=config["executor_uid"])
-    validate_named_group_id("nexbridge-approval", config["approval_gid"])
+    validate_named_group_id("nexbridge-workspace", config["workspace_gid"])
+    validate_named_group_id("nexbridge-executor-rpc", config["executor_rpc_gid"])
     validate_account_groups(
         config["executor_uid"],
-        required_groups={"nexbridge-workspace"},
+        required_groups={"nexbridge-workspace", "nexbridge-executor-rpc"},
         forbidden_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write"},
     )
-    _require_group(config["approval_gid"])
-    validate_named_group_id("nexbridge-workspace", config["workspace_gid"])
-    _require_group(config["workspace_gid"])
+    _require_group(config["executor_rpc_gid"], "Executor RPC")
+    _require_group(config["workspace_gid"], "workspace")
 
     socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
     replay_db = _absolute_path(values, "NEXBRIDGE_EXECUTOR_REPLAY_DB")
@@ -196,7 +198,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         socket_path=socket_path,
         handler=handler,
         socket_mode=0o660,
-        socket_gid=config["approval_gid"],
+        socket_gid=config["executor_rpc_gid"],
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
@@ -223,9 +225,9 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
         config.broker_uid,
         required_groups={"nexbridge-approval"},
     )
-    _require_group(config.socket_gid)
+    _require_group(config.socket_gid, "Project Store socket")
     validate_named_group_id("nexbridge-workspace", config.workspace_gid)
-    _require_group(config.workspace_gid)
+    _require_group(config.workspace_gid, "workspace")
 
     store = ProjectStore(
         source_root=config.source_root,
@@ -251,8 +253,10 @@ def run_broker(env: dict[str, str] | None = None) -> None:
     config = _common_config(values)
     validate_service_identity("broker", expected_uid=config["broker_uid"])
     validate_named_group_id("nexbridge-approval", config["approval_gid"])
-    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval"})
-    _require_group(config["approval_gid"])
+    validate_named_group_id("nexbridge-executor-rpc", config["executor_rpc_gid"])
+    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval", "nexbridge-executor-rpc"})
+    _require_group(config["approval_gid"], "approval")
+    _require_group(config["executor_rpc_gid"], "Executor RPC")
     _require_owner_tty()
 
     socket_name = _required(values, "NEXBRIDGE_BROKER_SOCKET")
@@ -275,8 +279,8 @@ def run_broker(env: dict[str, str] | None = None) -> None:
         executor_uid=config["executor_uid"],
     )
     validate_named_group_id("nexbridge-approval", project_store_gid)
-    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval"})
-    _require_group(project_store_gid)
+    validate_account_groups(config["broker_uid"], required_groups={"nexbridge-approval", "nexbridge-executor-rpc"})
+    _require_group(project_store_gid, "Project Store socket")
     project_store_client = ProjectStoreClient(
         socket_path=project_store_socket,
         expected_uid=project_store_uid,

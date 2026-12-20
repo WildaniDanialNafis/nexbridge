@@ -26,6 +26,7 @@ _OPERATION_FIELDS: dict[str, frozenset[str]] = {
     "workspace.abort": frozenset({"workspace_id"}),
     "publication.publish": frozenset({
         "workspace_id", "project_id", "snapshot_id", "digest", "source_generation",
+        "process_id", "execution_status", "transaction_id", "workspace_digest",
     }),
     "publication.status": frozenset({"transaction_id"}),
 }
@@ -92,6 +93,12 @@ def _validate_payload(operation: str, payload: dict[str, Any]) -> None:
             or not re.fullmatch(r"[A-Za-z0-9:_-]{1,80}", script_name)
         ):
             raise ValueError("Project Store script name is invalid.")
+    if operation == "publication.publish":
+        _require_identifier(payload["process_id"], _OPAQUE_ID, "process ID")
+        _require_identifier(payload["transaction_id"], _OPAQUE_ID, "transaction ID")
+        _require_identifier(payload["workspace_digest"], _SHA256, "workspace digest")
+        if payload["execution_status"] not in {"completed", "failed", "stopped"}:
+            raise ValueError("Project Store publication requires a terminal execution status.")
     if operation == "publication.status":
         _require_identifier(payload["transaction_id"], _OPAQUE_ID, "transaction ID")
 

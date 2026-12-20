@@ -43,7 +43,7 @@ class BoundWorkspace:
 
 
 class ProjectStoreClient:
-    """Broker-only, peer-authenticated client for the narrow snapshot approval flow."""
+    """Peer-authenticated Project Store client for Broker and Executor operations."""
 
     def __init__(self, *, socket_path: Path, expected_uid: int) -> None:
         path = Path(socket_path)

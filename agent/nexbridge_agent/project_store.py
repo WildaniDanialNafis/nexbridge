@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import stat
+import threading
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,6 +110,7 @@ class ProjectStore:
         self.workspaces_root = self.store_root / "workspaces"
         self.staging_root = self.store_root / "staging"
         self.workspace_records_root = self.store_root / "workspace-records"
+        self._workspace_lock = threading.RLock()
         for directory in (self.snapshots_root, self.workspaces_root, self.staging_root, self.workspace_records_root):
             directory.mkdir(mode=0o700, exist_ok=True)
             reject_extended_acl(directory, f"Project Store {directory.name} directory")
@@ -845,7 +847,7 @@ class ProjectStore:
             raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
         return descriptor
 
-    def release_bound_workspace(self, *, workspace_id: str, executor_uid: int) -> bool:
+    def _release_bound_workspace_unlocked(self, *, workspace_id: str, executor_uid: int) -> bool:
         """Release only a workspace assigned to the authenticated Executor UID."""
         workspace_id = self._validate_snapshot_id(workspace_id)
         if type(executor_uid) is not int or executor_uid <= 0:
@@ -875,11 +877,26 @@ class ProjectStore:
             raise PermissionError("Workspace is not assigned to this Executor identity.")
 
         workspace_path = self.workspaces_root / workspace_id
+        pending_transaction = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+        if pending_transaction.exists() or pending_transaction.is_symlink():
+            return False
         if workspace_path.is_symlink():
             raise ProjectStoreError("Workspace path is not a real directory.")
         if workspace_path.exists():
             if not workspace_path.is_dir():
                 raise ProjectStoreError("Workspace path is not a directory.")
+            workspace_info = workspace_path.stat()
+            proc_root = Path("/proc")
+            if proc_root.is_dir():
+                for process_entry in proc_root.iterdir():
+                    if not process_entry.name.isdecimal() or int(process_entry.name) == os.getpid():
+                        continue
+                    try:
+                        cwd_info = os.stat(process_entry / "cwd")
+                    except (FileNotFoundError, PermissionError, ProcessLookupError, OSError):
+                        continue
+                    if (cwd_info.st_dev, cwd_info.st_ino) == (workspace_info.st_dev, workspace_info.st_ino):
+                        return False
             self._remove_staging(workspace_path)
         record_path.unlink()
         records_fd = os.open(
@@ -924,3 +941,11 @@ class ProjectStore:
             else:
                 raise ProjectStoreError("Workspace materialization encountered an unsupported entry.")
         os.fsync(destination_fd)
+
+    def release_bound_workspace(self, *, workspace_id: str, executor_uid: int) -> bool:
+        """Serialize cleanup and refuse removal while a child or transaction owns the workspace."""
+        with self._workspace_lock:
+            return self._release_bound_workspace_unlocked(
+                workspace_id=workspace_id,
+                executor_uid=executor_uid,
+            )

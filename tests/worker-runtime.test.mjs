@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import { createRequestId, resolveWebSocketUrl } from "../lib/bridge-utils.mjs";
 import { selectLanAddresses } from "../lib/lan-address.mjs";
 
@@ -415,4 +416,14 @@ test("BASE-007 LAN selection prefers active physical Wi-Fi and rejects inactive 
     () => selectLanAddresses(entries, {}, "192.0.2.31"),
     /bukan alamat IPv4 aktif/,
   );
+});
+
+
+test("BASE-010 ESLint completes with zero warnings", () => {
+  const output = execFileSync(
+    "./node_modules/.bin/eslint",
+    [".", "--max-warnings=0"],
+    { encoding: "utf8", timeout: 120_000 },
+  );
+  assert.equal(output.trim(), "");
 });

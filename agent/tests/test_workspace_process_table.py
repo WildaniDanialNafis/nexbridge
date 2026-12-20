@@ -96,7 +96,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 time.sleep(0.02)
                 result = table.read(process_id=process_id, identity=identity())
             try:
-                self.assertEqual(result["status"], "completed")
+                self.assertEqual(result["status"], "completed", f"exit_code={result['exit_code']} lines={result['lines']}")
                 self.assertEqual(len(result["lines"]), 100)
                 self.assertEqual(result["lines"][0]["sequence"], 26)
                 self.assertEqual(result["lines"][-1]["sequence"], 125)

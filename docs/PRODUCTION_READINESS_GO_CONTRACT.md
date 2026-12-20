@@ -202,3 +202,10 @@ The command prints a machine-readable decision and exits non-zero unless TEST-RU
 
 A Test ID may be proven by multiple independent mappings. The decision bundle must contain exactly one Test ID result and exactly one execution record for every mapping declared by that registry entry; missing, extra, or duplicate mapping executions are INVALID. Every automated mapping binds its stable selector, source path, assertion ID, layer, CI job, environment, JUnit report path, and report testcase identity. The evaluator verifies the report digest and requires exactly one testcase carrying the Test ID and declared report identity. A missing testcase is NOT RUN; duplicate matching testcases are invalid. The Test ID status is the strict aggregation of all mapped executions: INVALID, FAIL, BLOCKED, or NOT RUN cannot be masked by another passing mapping.
 
+
+## 15. Canonical test scopes
+
+A TEST-RUN caller may not invent or narrow its own required Test ID list. Every scope_id must exist in PRODUCTION_READINESS_TEST_REGISTRY.json, and the decision bundle's required_test_ids must exactly equal that scope's ordered required_test_ids. Every selected Test ID must explicitly set required_for_test_go: true. The registry currently declares one scope per matrix domain (domain:BASE, domain:AUTH, etc.) plus full-production-readiness; the latter contains the entire 141-ID canonical matrix and is the only scope marked required_for_production_go. Adding or changing a scope is a reviewed registry change and is bound by the registry digest and matrix blob identity.
+
+TEST-RUN GO is therefore scoped and meaningful: a fully mapped, passing domain can receive TEST-RUN GO without claiming that the complete product is production-ready. Missing mappings in other domains do not contaminate that domain's run. They still prevent the full-production-readiness scope and Production GO.
+

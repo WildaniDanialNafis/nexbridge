@@ -39,6 +39,7 @@ jobs:
       - name: Validate test architecture completeness
         run: node scripts/validate-test-architecture.mjs
       - name: Test evidence ledger and JUnit parser contracts
+        if: always()
         run: node --test scripts/build-readiness-ledger.test.mjs
 
   python-agent:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from nexbridge_agent.project_store import ProjectStore
 from nexbridge_agent.project_store_service import ProjectStoreUnixServer
+from nexbridge_agent.project_store_protocol import ProjectStoreRequest
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
 
@@ -94,6 +95,16 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         finally:
             self.server.stop()
             thread.join(timeout=2)
+
+    def test_snapshot_request_rejects_executor_peer_identity(self):
+        request = ProjectStoreRequest.parse({
+            "version": 1,
+            "request_id": "snapshot-unauthorized",
+            "operation": "snapshot.create",
+            "payload": {"project_id": "demo"},
+        })
+        with self.assertRaises(PermissionError):
+            self.server._dispatch(request, self.executor_uid)
 
     def test_authorized_but_unimplemented_operations_fail_closed(self):
         thread = self._start()

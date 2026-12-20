@@ -124,3 +124,19 @@ The templates and entrypoints are repository code, not host evidence. No real Li
 The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the old provisioning helper with `--apply`, install these unit files, or create project ACLs from these instructions.
 
 The replacement implementation must introduce a separately isolated trusted Project Store / Snapshot Publisher. Only that component may read/mutate owner-managed source generations and immutable snapshots. Executor receives a distinct writable workspace derived from the approved immutable snapshot; it receives no source-project path or group membership. The current files remain blocked until the replacement service, IPC, workspace lifecycle, atomic publication, conflict recovery, and host tests are implemented.
+
+
+## Project Store runtime entrypoint — inactive template
+
+The repository now includes a dedicated `project-store` runtime entrypoint and the following **future templates only**:
+
+- `nexbridge-project-store.service`
+- `project-store.env.example`
+
+They are not installed, enabled, or started. The unit has no `[Install]` section and must not be copied to the host during this phase. No Project Store account, source ACL, storage directory, or runtime directory has been provisioned.
+
+The entrypoint validates a dedicated non-root Project Store UID distinct from Broker and Executor, verifies membership in the configured `nexbridge-approval` socket group, rejects the legacy project read/write groups, and requires an explicit project allowlist plus separate existing source/storage roots. The existing Project Store implementation enforces service ownership and mode 0700 on its storage root; the socket server independently enforces a service-owned, ACL-free mode-0710 socket parent and mode-0660 socket.
+
+Only `snapshot.create` is currently enabled. The service does not create the Executor readiness marker, create workspaces, release workspaces, scope managed processes, publish changes, recover transactions, or grant Executor access to any source path. The legacy Executor unit remains disabled. The Project Store template is not evidence of host isolation or production readiness.
+
+The source root is configured read-only in the illustrative unit. A separately reviewed, narrow host permission model must still make only the explicitly granted source projects readable by the dedicated Project Store identity; do not solve this by adding it to legacy broad project groups or by recursively changing owner files. The template and example configuration are documentation artifacts, not operator instructions to provision or activate services.

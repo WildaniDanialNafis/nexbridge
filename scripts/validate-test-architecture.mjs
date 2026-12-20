@@ -1,159 +1,60 @@
-import { readFile, access, readdir } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { access, readFile } from "node:fs/promises";
 
-const matrixPath = "docs/PRODUCTION_READINESS_TEST_MATRIX.md";
-const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
-const hostRunbookPath = "docs/PRODUCTION_READINESS_HOST_TESTS.md";
-const workflowPath = ".github/workflows/production-readiness.yml";
-const [matrix, architecture, hostRunbook, workflow] = await Promise.all([
-  readFile(matrixPath, "utf8"),
-  readFile(architecturePath, "utf8"),
-  readFile(hostRunbookPath, "utf8"),
-  readFile(workflowPath, "utf8"),
+const requiredFiles = [
+  "docs/PRODUCTION_READINESS_GO_CONTRACT.md",
+  "docs/PRODUCTION_READINESS_TEST_MATRIX.md",
+  "docs/PRODUCTION_READINESS_TEST_REGISTRY.schema.json",
+  "docs/PRODUCTION_READINESS_TEST_REGISTRY.json",
+  "scripts/validate-test-registry-schema.mjs",
+  "scripts/evaluate-test-run.mjs",
+  "scripts/evaluate-test-run.test.mjs",
+  "scripts/parse-junit-reports.py",
+];
+const failures = [];
+for (const file of requiredFiles) {
+  try { await access(file); }
+  catch { failures.push("Required TEST-RUN architecture component is missing: " + file); }
+}
+
+const [contract, workflow, evaluator, evaluatorTests] = await Promise.all([
+  readFile("docs/PRODUCTION_READINESS_GO_CONTRACT.md", "utf8"),
+  readFile(".github/workflows/production-readiness.yml", "utf8"),
+  readFile("scripts/evaluate-test-run.mjs", "utf8"),
+  readFile("scripts/evaluate-test-run.test.mjs", "utf8"),
 ]);
 
-// Parse only the first cell of Markdown table rows. This avoids counting IDs
-// mentioned in prose while accepting all matrix sections, including E2E.
-const ids = [...matrix.matchAll(/^\s*\|\s*([A-Z][A-Z0-9]*-\d{3})\s*\|/gm)].map(match => match[1]);
-const uniqueIds = new Set(ids);
-const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "REC", "QUAL", "HOST", "UI", "RELAY", "E2E"];
-const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(prefix + "-")));
-const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
-const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger", "readiness-gate"];
-const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
-const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger"];
-const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
-const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
-const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
-const harnesses = [
-  "tests/dashboard/dashboard.spec.ts",
-  "tests/e2e/dashboard-relay.spec.ts",
-  "tests/worker-runtime.test.mjs",
-  "agent/tests",
-  "scripts/bridge-utils.test.mjs",
-  "scripts/build-readiness-ledger.mjs",
-  "scripts/parse-junit-reports.py",
-  "scripts/build-readiness-ledger.test.mjs",
-];
-const missingHarnesses = [];
-for (const harness of harnesses) {
-  try { await access(harness); } catch { missingHarnesses.push(harness); }
+for (const term of ["TEST-RUN GO", "PRODUCTION GO", "candidate_sha", "BLOCKED", "NOT RUN", "INVALID", "evidence"]) {
+  if (!contract.includes(term)) failures.push("Normative GO contract is missing: " + term);
 }
-const fullGraphHarness = "agent/tests/test_full_service_graph_e2e.py";
-const hostFixture = "scripts/run-host-acceptance-fixture.sh";
-let fullGraphHarnessExists = true;
-let hostFixtureExists = true;
-try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; }
-try { await access(hostFixture); } catch { hostFixtureExists = false; }
-
-const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
-  workflow.includes("actions/download-artifact@v6") &&
-  workflow.includes("actions/upload-artifact@v6") &&
-  workflow.includes('ledger.decision !== "GO"');
-const workflowPolicyValid = workflow.includes("permissions:") &&
-  workflow.includes("contents: read") && workflow.includes("pull_request:") &&
-  workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"');
-const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
-  workflow.includes("test-results/dashboard-junit.xml") &&
-  workflow.includes("test-results/worker-runtime-junit.xml") &&
-  workflow.includes("python-agent-evidence.json") &&
-  workflow.includes("dashboard-browser-evidence.json") &&
-  workflow.includes("worker-runtime-evidence.json") &&
-  workflow.includes("--require-manifests");
-const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
-  workflow.includes("--host-evidence host-acceptance-evidence.json") &&
-  hostRunbook.includes("candidate_sha");
-
-// Only explicit IDs in test declarations count as executable coverage.
-// IDs in comments, fixtures, documentation, validators and ledger tests do not.
-async function sourceFiles(directory) {
-  let entries;
-  try { entries = await readdir(directory, { withFileTypes: true }); }
-  catch { return []; }
-  const files = [];
-  for (const entry of entries) {
-    const full = directory + "/" + entry.name;
-    if (entry.isDirectory()) files.push(...await sourceFiles(full));
-    else if (entry.isFile() && /\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
-  }
-  return files;
+for (const term of [
+  "  decision-engine-contract:",
+  "scripts/validate-test-registry-schema.mjs",
+  "scripts/evaluate-test-run.test.mjs",
+  "permissions:",
+  "contents: read",
+  "pull_request:",
+]) {
+  if (!workflow.includes(term)) failures.push("CI workflow is missing TEST-RUN contract wiring: " + term);
 }
-const executableFiles = (await Promise.all(["agent/tests", "tests"].map(sourceFiles))).flat();
-const executableIds = new Set();
-const pythonFiles = executableFiles.filter(file => file.endsWith(".py"));
-const javascriptFiles = executableFiles.filter(file => !file.endsWith(".py"));
-for (const file of javascriptFiles) {
-  const source = await readFile(file, "utf8");
-  // JavaScript, Node and Playwright: the stable ID must lead the test title.
-  for (const match of source.matchAll(/\b(?:test|it)\s*\(\s*["']([A-Z][A-Z0-9]*-\d{3})\b/g)) {
-    executableIds.add(match[1]);
-  }
+for (const term of ["evaluateTestRun", "candidate_sha", "job_results", "verifiedFile", "NO-GO", "report_identity"]) {
+  if (!evaluator.includes(term)) failures.push("TEST-RUN evaluator is missing a fail-closed control: " + term);
 }
-// Parse Python syntax instead of scanning function bodies with a fragile regex.
-// Only a function docstring whose complete value is TEST-ID: <id> is accepted.
-if (pythonFiles.length) {
-  const python = [
-    "import ast, re, sys",
-    "pattern = re.compile(r'^TEST-ID:\\s*([A-Z][A-Z0-9]*-\\d{3})$')",
-    "for filename in sys.argv[1:]:",
-    "    with open(filename, encoding='utf-8') as stream:",
-    "        tree = ast.parse(stream.read(), filename=filename)",
-    "    for node in ast.walk(tree):",
-    "        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):",
-    "            doc = ast.get_docstring(node, clean=False)",
-    "            match = pattern.fullmatch(doc.strip()) if doc else None",
-    "            if match:",
-    "                print(match.group(1))",
-  ].join("\n");
-  const parsed = spawnSync("python3", ["-c", python, ...pythonFiles], { encoding: "utf8" });
-  if (parsed.error || parsed.status !== 0) {
-    throw new Error("Python AST test-ID discovery failed: " + (parsed.stderr || parsed.error?.message || "unknown error"));
-  }
-  for (const id of parsed.stdout.split(/\r?\n/).filter(Boolean)) executableIds.add(id);
+for (const term of [
+  "TEST-RUN GO requires every canonical mapping",
+  "stale candidate provenance is rejected",
+  "tampered report digest is rejected",
+  "a failing owning CI job",
+  "a missing required JUnit report",
+  "a report without the mapped testcase",
+]) {
+  if (!evaluatorTests.includes(term)) failures.push("TEST-RUN negative/positive control is missing: " + term);
 }
-const unboundIds = ids.filter(testId => !executableIds.has(testId));
-const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
-const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
-  .filter(testId => !new RegExp("\\b" + testId + "\\b").test(fullGraphText));
-const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
-const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\b" + testId + "\\b").test(hostFixtureText));
-const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
-const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
 
-const problems = [];
-if (unboundIds.length) problems.push("Test IDs without explicit executable-source mapping: " + unboundIds.join(", "));
-if (missingGraphCases.length) problems.push("Full service-graph harness lacks explicit cases: " + missingGraphCases.join(", "));
-if (missingFixtureCases.length) problems.push("Host fixture lacks explicit cases: " + missingFixtureCases.join(", "));
-if (!graphJobWired) problems.push("Full service-graph harness is not executed by a dedicated CI job.");
-if (!hostJobWired) problems.push("Host fixture is not executed by a dedicated Linux CI job.");
-if (!ids.length) problems.push("No Test ID rows found in the canonical matrix.");
-if (uniqueIds.size !== ids.length) problems.push("Duplicate Test IDs found in the canonical matrix.");
-if (missingPrefixes.length) problems.push("Missing matrix domains: " + missingPrefixes.join(", "));
-if (missingLayers.length) problems.push("Missing test layers: " + missingLayers.join(", "));
-if (missingJobs.length) problems.push("Missing CI jobs: " + missingJobs.join(", "));
-if (missingGateDependencies.length) problems.push("Readiness gate omits jobs: " + missingGateDependencies.join(", "));
-if (missingHostCases.length) problems.push("Host runbook cases missing: " + missingHostCases.join(", "));
-if (missingHarnesses.length) problems.push("Harness paths missing: " + missingHarnesses.join(", "));
-if (!fullGraphHarnessExists) problems.push("Full production service-graph E2E harness is not implemented.");
-if (!hostFixtureExists) problems.push("Controlled, fixture-confined target-host acceptance harness is not implemented.");
-if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
-if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
-if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
-if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
-
-console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
-console.log("Layers: " + requiredLayers.join(", "));
-console.log("CI gate dependencies: " + gateNeeds.join(", "));
-console.log("Host runbook cases: " + hostIds.length);
-console.log("Test IDs explicitly referenced by executable sources: " + executableIds.size + "/" + ids.length);
-console.log("Full service-graph E2E harness: " + (fullGraphHarnessExists ? "present" : "MISSING"));
-console.log("Controlled host fixture: " + (hostFixtureExists ? "present" : "MISSING"));
-console.log("Machine-readable report wiring: " + (reportWiringValid ? "present" : "MISSING"));
-console.log("Commit-bound evidence ledger: " + (ledgerWired ? "wired" : "MISSING"));
-if (problems.length) {
-  for (const problem of problems) console.error("FAIL: " + problem);
+if (failures.length) {
+  for (const failure of failures) console.error("FAIL: " + failure);
   process.exitCode = 1;
 } else {
-  console.log("Architecture completeness: PASS");
+  console.log("TEST-RUN architecture contract: PASS");
+  console.log("Decision engine, registry schema, provenance, job outcomes and evidence controls are wired.");
+  console.log("Production coverage and host readiness are evaluated by a separate gate.");
 }

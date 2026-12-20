@@ -118,6 +118,34 @@ class ProjectStoreUnixServer:
                 "script_body": script_body,
                 "package_json_sha256": package_sha256,
             }
+        if request.operation == "workspace.create":
+            project_id = request.payload["project_id"]
+            if project_id not in self.allowed_projects:
+                raise PermissionError("Project is not in the Project Store allowlist.")
+            workspace = self.store.create_bound_workspace(
+                project_id=project_id,
+                snapshot_id=request.payload["snapshot_id"],
+                digest=request.payload["digest"],
+                source_generation=request.payload["source_generation"],
+                executor_uid=request.payload["executor_uid"],
+            )
+            return {
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "executor_uid": workspace.executor_uid,
+            }
+        if request.operation == "workspace.release":
+            released = self.store.release_bound_workspace(
+                workspace_id=request.payload["workspace_id"],
+                executor_uid=peer_uid,
+            )
+            return {
+                "workspace_id": request.payload["workspace_id"],
+                "released": released,
+            }
         raise NotImplementedError("Project Store operation is not enabled by this service version.")
 
     @staticmethod

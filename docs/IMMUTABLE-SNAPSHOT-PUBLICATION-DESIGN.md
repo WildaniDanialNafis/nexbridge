@@ -1,6 +1,6 @@
 # Immutable Project Snapshot and Publication Design
 
-**Status:** Proposed design for PR #46; implementation and host validation are not complete.
+**Status:** Proposed design for PR #46; Product Owner decision recorded; implementation and host validation are not complete.
 **Release impact:** Production remains NO-GO until every invariant and acceptance test below is implemented and evidenced.
 
 ## 1. Context and observed constraints
@@ -87,15 +87,18 @@ Entries must be sorted by normalized path bytes. Reject ambiguous Unicode/path n
 - The previous generation remains available for rollback/recovery until the transaction is durably finalized.
 - A changed source generation, invalid workspace entry, quota breach, or storage failure is a conflict/failure, not a best-effort merge. Preserve the workspace for owner recovery under a bounded retention policy.
 
-## 7. Long-running process lifecycle — unresolved product decision
+## 7. Long-running process lifecycle — Product Owner decision: accepted
 
-A long-running development server may remain active while the owner edits the project. Workspace isolation means those edits do not automatically appear inside the running process, and workspace changes cannot be safely published while the process is still mutating files.
+The Product Owner approved this contract: **publish once after the managed process exits or is stopped**, with source-generation conflict detection.
 
-Before implementation, the product owner must choose the publication contract for managed long-running processes:
-- publish once after the process exits/stops (with source-generation conflict detection); or
-- provide an explicit owner-controlled publish/restart workflow while preserving the active workspace until the process is stopped.
+- While a process is running, it operates only in its isolated workspace. No live synchronization or automatic publication occurs.
+- On clean exit or an owner-requested stop, the publisher validates the complete workspace and attempts one publication transaction against the source-generation token captured for the approved snapshot.
+- If the source generation is unchanged, publish the complete result atomically and retain the previous generation until the commit is durably finalized.
+- If the source generation changed, reject publication without partial writes. Retain the workspace as a bounded, recoverable conflict and expose a clear owner-visible outcome; never overwrite concurrent owner edits.
+- If the process is force-killed, crashes, or the publisher is unavailable, do not assume publication is safe. Preserve the workspace and transaction state for recovery; no best-effort copy-back.
+- Process history must distinguish execution success/failure from publication success/conflict/failure. A successful process exit must not be reported as a successfully published project until the publication transaction commits.
 
-No implicit live synchronization or partial copy-back is allowed.
+This decision preserves a single, predictable publication point and avoids syncing files while a running process may still mutate them.
 
 ## 8. Required adversarial acceptance tests
 

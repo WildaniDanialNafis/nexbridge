@@ -152,8 +152,8 @@ jobs:
           name: worker-runtime-results
           path: test-results/worker-runtime-junit.xml
           if-no-files-found: error
-  readiness-gate:
-    name: Production readiness CI gate
+  evidence-ledger:
+    name: Commit-bound production evidence ledger
     if: always()
     needs:
       - python-agent
@@ -162,15 +162,55 @@ jobs:
       - worker-runtime
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download reports from all test jobs
+        uses: actions/download-artifact@v6
+        with:
+          pattern: "*-results"
+          path: readiness-reports
+          merge-multiple: true
+        continue-on-error: true
+      - name: Build per-Test-ID evidence ledger
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/build-readiness-ledger.mjs --reports readiness-reports --output production-readiness-ledger.json
+      - name: Upload commit-bound evidence ledger
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: production-readiness-ledger
+          path: production-readiness-ledger.json
+          if-no-files-found: error
+
+  readiness-gate:
+    name: Production readiness CI gate
+    if: always()
+    needs:
+      - python-agent
+      - application-qa
+      - dashboard-browser
+      - worker-runtime
+      - evidence-ledger
+    runs-on: ubuntu-24.04
+    steps:
       - name: Require all automated test jobs to pass
         env:
           PYTHON_RESULT: ${{ needs.python-agent.result }}
           APP_RESULT: ${{ needs.application-qa.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
+          LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
         run: |
           printf 'Python Agent tests: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$APP_RESULT"
           test "$PYTHON_RESULT" = success
           test "$APP_RESULT" = success
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success
+          test "$LEDGER_RESULT" = success

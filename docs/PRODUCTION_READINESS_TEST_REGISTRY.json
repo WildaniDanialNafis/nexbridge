@@ -138,9 +138,26 @@
       "priority": "Critical",
       "requirement": "FD transfer reaches active Executor runtime via SCM_RIGHTS",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to an existing behavioral unittest assertion through a dedicated pytest/JUnit adapter; execution result remains candidate-SHA dependent.",
+      "mappings": [
+        {
+          "mapping_id": "run-004-project-store-fd-delivery",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_run_004_project_store_delivers_bound_workspace_descriptor",
+          "assertion_id": "RUN-004-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_004_project_store_delivers_bound_workspace_descriptor"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -188,9 +205,26 @@
       "priority": "High",
       "requirement": "Unknown, extra, missing, mistyped and oversized RPC fields fail closed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to an existing behavioral unittest assertion through a dedicated pytest/JUnit adapter; execution result remains candidate-SHA dependent.",
+      "mappings": [
+        {
+          "mapping_id": "run-009-reject-legacy-path-fields",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_run_009_executor_rpc_rejects_legacy_path_fields",
+          "assertion_id": "RUN-009-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_009_executor_rpc_rejects_legacy_path_fields"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -368,9 +402,26 @@
       "priority": "Critical",
       "requirement": "Unix socket peer credentials enforce the expected UID",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Bound to an existing behavioral unittest assertion through a dedicated pytest/JUnit adapter; execution result remains candidate-SHA dependent.",
+      "mappings": [
+        {
+          "mapping_id": "os-002-kernel-peer-credentials",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_os_002_peer_credentials_are_kernel_derived",
+          "assertion_id": "OS-002-behavioral-assertion",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L2",
+          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_os_002_peer_credentials_are_kernel_derived"
+        }
+      ],
       "required_for_test_go": true
     },
     {

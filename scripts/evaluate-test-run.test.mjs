@@ -159,6 +159,29 @@ test("a report without the mapped testcase cannot produce GO", async t => {
   assert.equal(decision.results[0].status, "NOT RUN");
 });
 
+
+test("a failing owning CI job cannot be overridden by a passing testcase", async t => {
+  const paths = await fixture(t);
+  paths.bundle.job_results[0].status = "failure";
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "NO-GO");
+  assert.equal(decision.results[0].status, "FAIL");
+});
+
+test("a missing required JUnit report is NOT RUN, never PASS", async t => {
+  const paths = await fixture(t);
+  await rm(path.join(paths.evidence, "report.xml"));
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "NO-GO");
+  assert.equal(decision.results[0].status, "NOT RUN");
+});
+
 test("a registry entry without implemented mapping cannot produce GO", async t => {
   const paths = await fixture(t);
   const registry = JSON.stringify({

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import tempfile
 import time
 import unittest
@@ -193,6 +194,68 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 self.assertEqual(table.list(identity=identity("workspace_987654321")), [])
             finally:
                 table.stop(process_id=process_id, identity=identity())
+
+
+    def test_running_process_is_recovered_as_interrupted_after_executor_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            workspace = Path(root) / "workspace"
+            state = Path(root) / "state"
+            workspace.mkdir(mode=0o700)
+            state.mkdir(mode=0o700)
+            history = state / "workspace-processes.sqlite3"
+            fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            first = WorkspaceProcessTable(history_path=history)
+            try:
+                started = first.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "import time; time.sleep(10)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+            first.shutdown()
+            recovered = WorkspaceProcessTable(history_path=history)
+            try:
+                result = recovered.read(process_id=str(started["process_id"]), identity=identity())
+                self.assertEqual(result["status"], "interrupted")
+                self.assertIsNone(result["exit_code"])
+                self.assertEqual(len(recovered.list(identity=identity())), 1)
+            finally:
+                recovered.shutdown()
+
+    def test_completed_process_output_and_status_survive_executor_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            workspace = Path(root) / "workspace"
+            state = Path(root) / "state"
+            workspace.mkdir(mode=0o700)
+            state.mkdir(mode=0o700)
+            history = state / "workspace-processes.sqlite3"
+            fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            first = WorkspaceProcessTable(history_path=history)
+            try:
+                started = first.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "print('persisted-output')"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+            deadline = time.monotonic() + 3
+            result = first.read(process_id=str(started["process_id"]), identity=identity())
+            while result["status"] == "running" and time.monotonic() < deadline:
+                time.sleep(0.01)
+                result = first.read(process_id=str(started["process_id"]), identity=identity())
+            self.assertEqual(result["status"], "completed")
+            recovered = WorkspaceProcessTable(history_path=history)
+            try:
+                restored = recovered.read(process_id=str(started["process_id"]), identity=identity())
+                self.assertEqual(restored["status"], "completed")
+                self.assertEqual(restored["lines"][0]["line"], "persisted-output")
+            finally:
+                recovered.shutdown()
+                first.shutdown()
 
 
 if __name__ == "__main__":

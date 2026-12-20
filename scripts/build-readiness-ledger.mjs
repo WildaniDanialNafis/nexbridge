@@ -19,6 +19,8 @@ if (!/^[a-f0-9]{40,64}$/i.test(candidateSha)) {
 const matrix = await readFile(matrixPath, "utf8");
 const rows = [...matrix.matchAll(/^\|\s*([A-Z]+-\d{3})\s*\|\s*(Critical|High|Medium|Low)\s*\|\s*([^|]+)\|\s*([^|]+)\|/gm)];
 if (!rows.length) throw new Error("No Test ID rows were found in the production readiness matrix.");
+const matrixIds = new Set(rows.map(row => row[1]));
+if (matrixIds.size !== rows.length) throw new Error("Duplicate Test IDs exist in the production readiness matrix.");
 
 async function collectXmlFiles(target) {
   let info;
@@ -50,6 +52,12 @@ for (const file of reportFiles) {
       skipped: /<skipped\b/.test(body),
     });
   }
+}
+
+const reportedIds = new Set(reportCases.flatMap(test => test.identity.match(/[A-Z]+-\\d{3}/g) ?? []));
+const unknownReportIds = [...reportedIds].filter(testId => !matrixIds.has(testId));
+if (unknownReportIds.length) {
+  throw new Error(`JUnit reports contain Test IDs absent from the canonical matrix: ${unknownReportIds.join(", ")}`);
 }
 
 let hostRecords = {};

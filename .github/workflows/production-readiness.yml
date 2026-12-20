@@ -23,6 +23,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  decision-engine-contract:
+    name: TEST-RUN decision engine contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Validate registry schema against the canonical registry
+        run: node scripts/validate-test-registry-schema.mjs
+      - name: Test TEST-RUN GO evaluator and negative controls
+        run: node --test scripts/evaluate-test-run.test.mjs
+      - name: Test evidence ledger and JUnit parser contracts
+        run: node --test scripts/build-readiness-ledger.test.mjs
+
   architecture-validation:
     name: Testing architecture and evidence contract
     runs-on: ubuntu-24.04
@@ -41,12 +61,6 @@ jobs:
       - name: Validate canonical requirement-to-test registry
         if: always()
         run: node scripts/validate-test-registry.mjs
-      - name: Test TEST-RUN GO evaluator and negative controls
-        if: always()
-        run: node --test scripts/evaluate-test-run.test.mjs
-      - name: Test evidence ledger and JUnit parser contracts
-        if: always()
-        run: node --test scripts/build-readiness-ledger.test.mjs
 
   python-agent:
     name: Python Agent tests (Linux)
@@ -78,6 +92,12 @@ jobs:
         if: always() && steps.python-dependencies.outcome == 'success'
         run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
 
+      - name: Preserve a NOT RUN report when pytest cannot emit JUnit
+        if: always()
+        run: |
+          if [ ! -f agent-pytest-results.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > agent-pytest-results.xml
+          fi
       - name: Write Python evidence provenance
         if: always()
         run: |
@@ -163,6 +183,13 @@ jobs:
           CI: "true"
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run test:dashboard:browser
+      - name: Preserve a NOT RUN report when browser tests cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/dashboard-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > test-results/dashboard-junit.xml
+          fi
       - name: Write Dashboard evidence provenance
         if: always()
         run: |
@@ -196,6 +223,13 @@ jobs:
       - name: Run Worker against local Wrangler runtime
         timeout-minutes: 10
         run: timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime
+      - name: Preserve a NOT RUN report when Worker tests cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/worker-runtime-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > test-results/worker-runtime-junit.xml
+          fi
       - name: Write Worker evidence provenance
         if: always()
         run: |
@@ -263,6 +297,7 @@ jobs:
       - dashboard-browser
       - worker-runtime
       - architecture-validation
+      - decision-engine-contract
       - evidence-ledger
     runs-on: ubuntu-24.04
     timeout-minutes: 10

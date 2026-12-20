@@ -12,7 +12,12 @@ function run(command, args, timeout = 900_000) {
     encoding: "utf8",
     timeout,
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, CI: "true", NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      ...process.env,
+      CI: "true",
+      NEXT_TELEMETRY_DISABLED: "1",
+      PYTHONPATH: path.join(root, "agent"),
+    },
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, [

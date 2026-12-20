@@ -1,0 +1,462 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import stat
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+_PROJECT_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+_SNAPSHOT_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+_DEFAULT_MAX_FILES = 20_000
+_DEFAULT_MAX_FILE_BYTES = 64 * 1024 * 1024
+_DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024
+_DEFAULT_MAX_DEPTH = 32
+_DEFAULT_MAX_PATH_BYTES = 4096
+_CHUNK_SIZE = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    project_id: str
+    snapshot_id: str
+    digest: str
+    source_generation: str
+    file_count: int
+    total_bytes: int
+
+
+@dataclass(frozen=True)
+class _Entry:
+    path: str
+    kind: str
+    mode: int
+    size: int
+    digest: str
+
+
+class ProjectStoreError(RuntimeError):
+    """A fail-closed Project Store validation or storage error."""
+
+
+class ProjectStore:
+    """Filesystem snapshot/workspace primitives for the trusted Project Store.
+
+    This module deliberately does not expose source paths to the Executor and
+    does not implement publication. The service boundary, authenticated IPC,
+    OS identity separation, durable transaction journal and atomic publisher
+    must be supplied before production use.
+    """
+
+    def __init__(
+        self,
+        *,
+        source_root: Path,
+        store_root: Path,
+        max_files: int = _DEFAULT_MAX_FILES,
+        max_file_bytes: int = _DEFAULT_MAX_FILE_BYTES,
+        max_total_bytes: int = _DEFAULT_MAX_TOTAL_BYTES,
+        max_depth: int = _DEFAULT_MAX_DEPTH,
+        max_path_bytes: int = _DEFAULT_MAX_PATH_BYTES,
+    ) -> None:
+        self.source_root = self._existing_directory(source_root, "source root")
+        self.store_root = self._existing_directory(store_root, "store root")
+        if self.source_root == self.store_root:
+            raise ValueError("Source and Project Store roots must be separate.")
+        try:
+            self.source_root.relative_to(self.store_root)
+            raise ValueError("Project Store must not be inside the source root.")
+        except ValueError:
+            pass
+        try:
+            self.store_root.relative_to(self.source_root)
+            raise ValueError("Project Store must not be inside the source root.")
+        except ValueError:
+            pass
+        limits = (max_files, max_file_bytes, max_total_bytes, max_depth, max_path_bytes)
+        if any(type(value) is not int or value <= 0 for value in limits):
+            raise ValueError("Project Store limits must be positive integers.")
+        if max_file_bytes > max_total_bytes:
+            raise ValueError("Per-file limit cannot exceed the total snapshot limit.")
+        self.max_files = max_files
+        self.max_file_bytes = max_file_bytes
+        self.max_total_bytes = max_total_bytes
+        self.max_depth = max_depth
+        self.max_path_bytes = max_path_bytes
+        self.snapshots_root = self.store_root / "snapshots"
+        self.workspaces_root = self.store_root / "workspaces"
+        self.staging_root = self.store_root / "staging"
+        for directory in (self.snapshots_root, self.workspaces_root, self.staging_root):
+            directory.mkdir(mode=0o700, exist_ok=True)
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or directory.is_symlink():
+                raise ProjectStoreError("Project Store internal paths must be real directories.")
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise PermissionError("Project Store internal directories must be private and service-owned.")
+
+    @staticmethod
+    def _existing_directory(path: Path, label: str) -> Path:
+        value = Path(path)
+        if not value.is_absolute() or value.is_symlink():
+            raise ValueError(f"Project Store {label} must be an absolute non-symlink path.")
+        resolved = value.resolve(strict=True)
+        info = resolved.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"Project Store {label} must be a directory.")
+        return resolved
+
+    @staticmethod
+    def _validate_project_id(project_id: str) -> str:
+        if (
+            not isinstance(project_id, str)
+            or not project_id
+            or len(project_id) > 64
+            or project_id in {".", ".."}
+            or any(character not in _PROJECT_ID_CHARS for character in project_id)
+        ):
+            raise ValueError("Project ID is invalid.")
+        return project_id
+
+    @staticmethod
+    def _validate_snapshot_id(snapshot_id: str) -> str:
+        if (
+            not isinstance(snapshot_id, str)
+            or not snapshot_id
+            or len(snapshot_id) > 64
+            or any(character not in _SNAPSHOT_ID_CHARS for character in snapshot_id)
+        ):
+            raise ValueError("Snapshot ID is invalid.")
+        return snapshot_id
+
+    def _open_source(self, project_id: str) -> tuple[int, int]:
+        path = self.source_root / self._validate_project_id(project_id)
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            descriptor = os.open(path, flags)
+        except OSError as exc:
+            raise ProjectStoreError("Granted source project could not be opened safely.") from exc
+        info = os.fstat(descriptor)
+        if not stat.S_ISDIR(info.st_mode):
+            os.close(descriptor)
+            raise ProjectStoreError("Granted source project is not a directory.")
+        return descriptor, info.st_dev
+
+    def _read_file(self, parent_fd: int, name: str, device: int) -> tuple[bytes, os.stat_result]:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            descriptor = os.open(name, flags, dir_fd=parent_fd)
+        except OSError as exc:
+            raise ProjectStoreError("Project file could not be opened without following links.") from exc
+        try:
+            before = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_dev != device
+                or before.st_nlink != 1
+                or before.st_size > self.max_file_bytes
+            ):
+                raise ProjectStoreError("Snapshot contains an unsupported, linked, cross-device, or oversized file.")
+            chunks = bytearray()
+            while True:
+                chunk = os.read(descriptor, min(_CHUNK_SIZE, self.max_file_bytes + 1 - len(chunks)))
+                if not chunk:
+                    break
+                chunks.extend(chunk)
+                if len(chunks) > self.max_file_bytes:
+                    raise ProjectStoreError("Snapshot file exceeded its size limit while being read.")
+            after = os.fstat(descriptor)
+            if (
+                before.st_dev != after.st_dev
+                or before.st_ino != after.st_ino
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns
+                or len(chunks) != after.st_size
+            ):
+                raise ProjectStoreError("Project file changed while snapshotting.")
+            return bytes(chunks), after
+        finally:
+            os.close(descriptor)
+
+    def _scan(self, root_fd: int, device: int) -> tuple[list[_Entry], int]:
+        entries: list[_Entry] = []
+        total = 0
+
+        def walk(directory_fd: int, prefix: str, depth: int) -> None:
+            nonlocal total
+            if depth > self.max_depth:
+                raise ProjectStoreError("Snapshot directory depth limit exceeded.")
+            try:
+                names = os.listdir(directory_fd)
+            except OSError as exc:
+                raise ProjectStoreError("Project directory could not be enumerated.") from exc
+            normalized: list[tuple[bytes, str]] = []
+            seen: set[str] = set()
+            for name in names:
+                if (
+                    not isinstance(name, str)
+                    or name in {"", ".", ".."}
+                    or "/" in name
+                    or "\x00" in name
+                    or unicodedata.normalize("NFC", name) != name
+                ):
+                    raise ProjectStoreError("Project contains an ambiguous or unsupported path name.")
+                try:
+                    encoded = name.encode("utf-8", errors="strict")
+                except UnicodeEncodeError as exc:
+                    raise ProjectStoreError("Project path is not valid UTF-8.") from exc
+                if name in seen:
+                    raise ProjectStoreError("Project contains duplicate normalized paths.")
+                seen.add(name)
+                normalized.append((encoded, name))
+            for encoded, name in sorted(normalized):
+                relative = f"{prefix}/{name}" if prefix else name
+                if len(relative.encode("utf-8")) > self.max_path_bytes:
+                    raise ProjectStoreError("Snapshot path length limit exceeded.")
+                metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if metadata.st_dev != device:
+                    raise ProjectStoreError("Snapshot rejects mount crossings.")
+                if stat.S_ISDIR(metadata.st_mode):
+                    child_fd = os.open(
+                        name,
+                        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                        dir_fd=directory_fd,
+                    )
+                    try:
+                        opened = os.fstat(child_fd)
+                        if opened.st_dev != metadata.st_dev or opened.st_ino != metadata.st_ino:
+                            raise ProjectStoreError("Project directory changed during traversal.")
+                        entries.append(_Entry(relative, "directory", metadata.st_mode & 0o111, 0, ""))
+                        if len(entries) > self.max_files:
+                            raise ProjectStoreError("Snapshot entry-count limit exceeded.")
+                        walk(child_fd, relative, depth + 1)
+                    finally:
+                        os.close(child_fd)
+                elif stat.S_ISREG(metadata.st_mode):
+                    content, opened = self._read_file(directory_fd, name, device)
+                    total += len(content)
+                    if total > self.max_total_bytes:
+                        raise ProjectStoreError("Snapshot total-size limit exceeded.")
+                    entries.append(_Entry(
+                        relative,
+                        "file",
+                        opened.st_mode & 0o111,
+                        len(content),
+                        hashlib.sha256(content).hexdigest(),
+                    ))
+                    if len(entries) > self.max_files:
+                        raise ProjectStoreError("Snapshot entry-count limit exceeded.")
+                else:
+                    raise ProjectStoreError("Snapshot rejects symlinks and special filesystem entries.")
+
+        walk(root_fd, "", 0)
+        entries.sort(key=lambda item: item.path.encode("utf-8"))
+        return entries, total
+
+    @staticmethod
+    def _manifest(entries: list[_Entry]) -> bytes:
+        payload = {
+            "version": 1,
+            "policy": "nexbridge-project-snapshot-v1",
+            "entries": [
+                {
+                    "path": entry.path,
+                    "type": entry.kind,
+                    "executable": bool(entry.mode),
+                    "size": entry.size,
+                    "sha256": entry.digest,
+                }
+                for entry in entries
+            ],
+        }
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    def _copy_tree(self, source_fd: int, destination_fd: int, device: int) -> None:
+        for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
+            metadata = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
+            if metadata.st_dev != device:
+                raise ProjectStoreError("Snapshot rejects mount crossings.")
+            if stat.S_ISDIR(metadata.st_mode):
+                os.mkdir(name, 0o700, dir_fd=destination_fd)
+                src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
+                dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
+                try:
+                    self._copy_tree(src_child, dst_child, device)
+                    os.fsync(dst_child)
+                    os.fchmod(dst_child, 0o555)
+                finally:
+                    os.close(src_child)
+                    os.close(dst_child)
+            elif stat.S_ISREG(metadata.st_mode):
+                content, opened = self._read_file(source_fd, name, device)
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+                target = os.open(name, flags, 0o600, dir_fd=destination_fd)
+                try:
+                    view = memoryview(content)
+                    while view:
+                        written = os.write(target, view)
+                        view = view[written:]
+                    os.fsync(target)
+                    os.fchmod(target, 0o555 if opened.st_mode & 0o111 else 0o444)
+                finally:
+                    os.close(target)
+            else:
+                raise ProjectStoreError("Snapshot rejects symlinks and special filesystem entries.")
+        os.fsync(destination_fd)
+
+    def create_snapshot(self, project_id: str) -> Snapshot:
+        project_id = self._validate_project_id(project_id)
+        source_fd, device = self._open_source(project_id)
+        snapshot_id = secrets.token_urlsafe(18).replace("-", "_")
+        staging = self.staging_root / f"snapshot-{snapshot_id}"
+        final = self.snapshots_root / snapshot_id
+        staging.mkdir(mode=0o700)
+        try:
+            before_entries, before_bytes = self._scan(source_fd, device)
+            before_manifest = self._manifest(before_entries)
+            tree = staging / "tree"
+            tree.mkdir(mode=0o700)
+            destination_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                self._copy_tree(source_fd, destination_fd, device)
+            finally:
+                os.close(destination_fd)
+            after_entries, after_bytes = self._scan(source_fd, device)
+            copied_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                copied_entries, copied_bytes = self._scan(copied_fd, os.fstat(copied_fd).st_dev)
+            finally:
+                os.close(copied_fd)
+            after_manifest = self._manifest(after_entries)
+            copied_manifest = self._manifest(copied_entries)
+            if before_manifest != after_manifest or before_manifest != copied_manifest or before_bytes != after_bytes or before_bytes != copied_bytes:
+                raise ProjectStoreError("Source changed during snapshot capture; snapshot rejected.")
+            digest = hashlib.sha256(before_manifest).hexdigest()
+            metadata = {
+                "version": 1,
+                "project_id": project_id,
+                "snapshot_id": snapshot_id,
+                "digest": digest,
+                "source_generation": digest,
+                "file_count": sum(entry.kind == "file" for entry in before_entries),
+                "entry_count": len(before_entries),
+                "total_bytes": before_bytes,
+                "manifest": json.loads(before_manifest.decode("utf-8")),
+            }
+            metadata_path = staging / "manifest.json"
+            descriptor = os.open(metadata_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                encoded = json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                os.write(descriptor, encoded)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            os.chmod(metadata_path, 0o400)
+            os.chmod(tree, 0o555)
+            directory_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+            os.rename(staging, final)
+            parent_fd = os.open(self.snapshots_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(parent_fd)
+            finally:
+                os.close(parent_fd)
+            return Snapshot(
+                project_id=project_id,
+                snapshot_id=snapshot_id,
+                digest=digest,
+                source_generation=digest,
+                file_count=metadata["file_count"],
+                total_bytes=before_bytes,
+            )
+        except Exception:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            raise
+        finally:
+            os.close(source_fd)
+
+    def create_workspace(self, snapshot_id: str) -> Path:
+        snapshot_id = self._validate_snapshot_id(snapshot_id)
+        snapshot = self.snapshots_root / snapshot_id
+        if snapshot.is_symlink() or not snapshot.is_dir():
+            raise ProjectStoreError("Approved snapshot does not exist.")
+        metadata_path = snapshot / "manifest.json"
+        info = metadata_path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400:
+            raise ProjectStoreError("Snapshot metadata is not a private immutable regular file.")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if metadata.get("snapshot_id") != snapshot_id or metadata.get("version") != 1:
+            raise ProjectStoreError("Snapshot metadata identity is invalid.")
+        tree = snapshot / "tree"
+        tree_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            entries, total = self._scan(tree_fd, os.fstat(tree_fd).st_dev)
+        finally:
+            os.close(tree_fd)
+        manifest = self._manifest(entries)
+        digest = hashlib.sha256(manifest).hexdigest()
+        if digest != metadata.get("digest") or total != metadata.get("total_bytes"):
+            raise ProjectStoreError("Snapshot content no longer matches its approved digest.")
+        workspace_id = secrets.token_urlsafe(18).replace("-", "_")
+        staging = self.staging_root / f"workspace-{workspace_id}"
+        workspace = self.workspaces_root / workspace_id
+        staging.mkdir(mode=0o700)
+        try:
+            source_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            destination_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                self._copy_workspace(source_fd, destination_fd, os.fstat(source_fd).st_dev)
+            finally:
+                os.close(source_fd)
+                os.close(destination_fd)
+            os.rename(staging, workspace)
+            parent_fd = os.open(self.workspaces_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(parent_fd)
+            finally:
+                os.close(parent_fd)
+            return workspace
+        except Exception:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            raise
+
+    def _copy_workspace(self, source_fd: int, destination_fd: int, device: int) -> None:
+        for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
+            metadata = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
+            if metadata.st_dev != device:
+                raise ProjectStoreError("Snapshot workspace rejects mount crossings.")
+            if stat.S_ISDIR(metadata.st_mode):
+                os.mkdir(name, 0o700, dir_fd=destination_fd)
+                src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
+                dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
+                try:
+                    self._copy_workspace(src_child, dst_child, device)
+                finally:
+                    os.close(src_child)
+                    os.close(dst_child)
+            elif stat.S_ISREG(metadata.st_mode):
+                content, opened = self._read_file(source_fd, name, device)
+                target = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=destination_fd)
+                try:
+                    view = memoryview(content)
+                    while view:
+                        written = os.write(target, view)
+                        view = view[written:]
+                    os.fsync(target)
+                    os.fchmod(target, 0o755 if opened.st_mode & 0o111 else 0o644)
+                finally:
+                    os.close(target)
+            else:
+                raise ProjectStoreError("Workspace materialization encountered an unsupported entry.")
+        os.fsync(destination_fd)

@@ -118,7 +118,8 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         thread = self._start()
         try:
             client = ProjectStoreClient(
-                socket_path=self.socket_path,
+                socket_path=self.runtime / "broker-control.sock",
+                workspace_socket_path=self.socket_path,
                 expected_uid=os.getuid(),
             )
             snapshot = client.inspect_script(project_id="demo", script_name="test")

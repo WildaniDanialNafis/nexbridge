@@ -149,9 +149,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: worker-runtime-logs
-          path: .wrangler/
-          if-no-files-found: ignore
+          name: worker-runtime-results
+          path: test-results/worker-runtime-junit.xml
+          if-no-files-found: error
   readiness-gate:
     name: Production readiness CI gate
     if: always()

@@ -450,9 +450,26 @@
       "priority": "High",
       "requirement": "RPC request IDs are correlated and replay-protected across all actions",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes the Broker request-correlation/replay contract; failures remain visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "run-010-cross-action-request-replay",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_run_010_request_ids_are_replay_protected_across_actions",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_010_request_ids_are_replay_protected_across_actions",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "run-010.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1248,9 +1265,26 @@
       "priority": "High",
       "requirement": "Request ID replay is prevented across restart using durable state",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes the Broker request-correlation/replay contract; failures remain visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "auth-012-durable-request-replay",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_auth_012_request_id_replay_survives_broker_restart",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_012_request_id_replay_survives_broker_restart",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "auth-012.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1514,9 +1548,26 @@
       "priority": "High",
       "requirement": "Broker list request correlation is unambiguous across multiple workspaces",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated pytest adapter executes the Broker request-correlation/replay contract; failures remain visible as FAIL evidence.",
+      "mappings": [
+        {
+          "mapping_id": "proc-011-multi-workspace-list-correlation",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_proc_011_list_request_is_correlated_across_multiple_workspaces",
+          "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_011_list_request_is_correlated_across_multiple_workspaces",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04 Linux runner",
+          "evidence_format": "junit",
+          "assertion_id": "proc-011.behavior",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

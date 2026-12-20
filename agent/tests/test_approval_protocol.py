@@ -4,6 +4,7 @@ from pathlib import Path
 
 from nexbridge_agent.approval_protocol import (
     ApprovalRequest,
+    WorkspaceApprovalRequest,
     HMACGrantAuthority,
     Ed25519GrantSigner,
     Ed25519GrantVerifier,
@@ -414,3 +415,68 @@ class ApprovalProtocolTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WorkspaceApprovalRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.request = WorkspaceApprovalRequest.create(
+            request_id="workspace-approval-001",
+            argv=["/usr/bin/npm", "run", "build"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="workspace_identifier_123",
+            package_manifest_sha256="c" * 64,
+        )
+
+    def test_workspace_identity_contains_no_source_path_or_cwd(self):
+        self.assertFalse(hasattr(self.request, "project_path"))
+        self.assertFalse(hasattr(self.request, "cwd"))
+        self.assertEqual(self.request.operation, "package_script")
+
+    def test_fingerprint_binds_workspace_and_snapshot_identity(self):
+        changed = WorkspaceApprovalRequest.create(
+            request_id="workspace-approval-001",
+            argv=["/usr/bin/npm", "run", "build"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="different_workspace_id_123",
+            package_manifest_sha256="c" * 64,
+        )
+        self.assertNotEqual(self.request.fingerprint(), changed.fingerprint())
+
+    def test_ed25519_grant_round_trip_is_path_free_and_one_time(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        private = Ed25519PrivateKey.generate()
+        private_bytes = private.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        public_bytes = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        signer = Ed25519GrantSigner(private_bytes, "workspace-executor-instance")
+        verifier = Ed25519GrantVerifier(public_bytes, "workspace-executor-instance")
+        grant = signer.issue(self.request)
+        self.assertTrue(verifier.consume(grant, self.request))
+        self.assertFalse(verifier.consume(grant, self.request))
+
+    def test_workspace_grant_rejects_different_workspace(self):
+        authority = HMACGrantAuthority(b"w" * 32, "workspace-grant-instance")
+        grant = authority.issue(self.request)
+        changed = WorkspaceApprovalRequest.create(
+            request_id="workspace-approval-001",
+            argv=["/usr/bin/npm", "run", "build"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="different_workspace_id_123",
+            package_manifest_sha256="c" * 64,
+        )
+        self.assertFalse(authority.consume(grant, changed))

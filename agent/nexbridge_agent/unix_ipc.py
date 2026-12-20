@@ -141,12 +141,12 @@ def send_json_with_fd(
         connection.sendall(frame[sent:])
 
 
-def receive_json_with_fd(
+def receive_json_with_optional_fd(
     connection: socket.socket,
     *,
     max_bytes: int = _MAX_FRAME_BYTES,
-) -> tuple[dict[str, Any], int]:
-    """Receive one framed JSON object and exactly one close-on-exec FD."""
+) -> tuple[dict[str, Any], int | None]:
+    """Receive one framed JSON object and zero or one close-on-exec FD."""
     if connection.family != socket.AF_UNIX:
         raise ValueError("Descriptor handoff hanya didukung melalui AF_UNIX.")
     if type(max_bytes) is not int or not 1 <= max_bytes <= _MAX_FRAME_BYTES:
@@ -168,8 +168,8 @@ def receive_json_with_fd(
             usable = len(payload) - (len(payload) % values.itemsize)
             values.frombytes(payload[:usable])
             received.extend(values)
-        if len(received) != 1:
-            raise ValueError("Handoff wajib membawa tepat satu file descriptor.")
+        if len(received) > 1:
+            raise ValueError("Handoff tidak boleh membawa lebih dari satu file descriptor.")
         if len(header_part) > _FRAME_LENGTH.size:
             raise ValueError("Header IPC tidak valid.")
         header = header_part + _recv_exact(
@@ -179,11 +179,23 @@ def receive_json_with_fd(
         if length == 0 or length > max_bytes:
             raise ValueError("Ukuran frame Unix socket tidak diizinkan.")
         payload = _recv_exact(connection, length)
-        descriptor = received[0]
-        os.set_inheritable(descriptor, False)
+        descriptor = received[0] if received else None
+        if descriptor is not None:
+            os.set_inheritable(descriptor, False)
         decoded = _decode_json(payload)
         received.clear()
         return decoded, descriptor
     finally:
         for descriptor in received:
             os.close(descriptor)
+
+
+def receive_json_with_fd(
+    connection: socket.socket,
+    *,
+    max_bytes: int = _MAX_FRAME_BYTES,
+) -> tuple[dict[str, Any], int]:
+    response, descriptor = receive_json_with_optional_fd(connection, max_bytes=max_bytes)
+    if descriptor is None:
+        raise ValueError("Handoff wajib membawa tepat satu file descriptor.")
+    return response, descriptor

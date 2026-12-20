@@ -372,7 +372,7 @@ class ProjectStore:
             if metadata.st_dev != device:
                 raise ProjectStoreError("Snapshot rejects mount crossings.")
             if stat.S_ISDIR(metadata.st_mode):
-                os.mkdir(name, 0o700, dir_fd=destination_fd)
+                os.mkdir(name, 0o770, dir_fd=destination_fd)
                 src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
                 dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
                 try:
@@ -613,7 +613,8 @@ class ProjectStore:
         workspace = self.workspaces_root / workspace_id
         staging_created = False
         try:
-            staging.mkdir(mode=0o700)
+            staging.mkdir(mode=0o770)
+            os.chmod(staging, 0o770)
             staging_created = True
             source_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             destination_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -622,6 +623,7 @@ class ProjectStore:
             finally:
                 os.close(source_fd)
                 os.close(destination_fd)
+            os.chmod(staging, 0o770)
             os.rename(staging, workspace)
             parent_fd = os.open(self.workspaces_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
@@ -739,6 +741,99 @@ class ProjectStore:
             raise
         return record
 
+    def open_bound_workspace_fd(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        executor_uid: int,
+    ) -> int:
+        """Open a validated workspace directory for Broker-only FD handoff."""
+        workspace_id = self._validate_snapshot_id(workspace_id)
+        project_id = self._validate_project_id(project_id)
+        snapshot_id = self._validate_snapshot_id(snapshot_id)
+        if (
+            type(executor_uid) is not int
+            or executor_uid <= 0
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or not isinstance(source_generation, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", source_generation)
+        ):
+            raise ValueError("Workspace open binding is invalid.")
+
+        record_path = self.workspace_records_root / f"{workspace_id}.json"
+        record_fd = os.open(
+            record_path,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        )
+        try:
+            record_info = os.fstat(record_fd)
+            if (
+                not stat.S_ISREG(record_info.st_mode)
+                or record_info.st_uid != os.geteuid()
+                or record_info.st_nlink != 1
+                or stat.S_IMODE(record_info.st_mode) != 0o400
+                or record_info.st_size > 4096
+            ):
+                raise ProjectStoreError("Workspace ownership record is not trusted.")
+            chunks = bytearray()
+            while len(chunks) <= 4096:
+                chunk = os.read(record_fd, 4097 - len(chunks))
+                if not chunk:
+                    break
+                chunks.extend(chunk)
+            if len(chunks) > 4096:
+                raise ProjectStoreError("Workspace ownership record exceeds its size limit.")
+            record = json.loads(chunks.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProjectStoreError("Workspace ownership record is unavailable or malformed.") from exc
+        finally:
+            os.close(record_fd)
+
+        expected = {
+            "version": 1,
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "snapshot_id": snapshot_id,
+            "digest": digest,
+            "source_generation": source_generation,
+            "executor_uid": executor_uid,
+            "state": "active",
+        }
+        if record != expected:
+            raise PermissionError("Workspace FD request does not match its persisted ownership record.")
+
+        parent_fd = os.open(
+            self.workspaces_root,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        )
+        try:
+            before = os.stat(workspace_id, dir_fd=parent_fd, follow_symlinks=False)
+            if not stat.S_ISDIR(before.st_mode):
+                raise ProjectStoreError("Workspace is not a real directory.")
+            descriptor = os.open(
+                workspace_id,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+                dir_fd=parent_fd,
+            )
+        finally:
+            os.close(parent_fd)
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or (info.st_dev, info.st_ino) != (before.st_dev, before.st_ino)
+            or info.st_uid != os.geteuid()
+            or info.st_gid != os.getegid()
+            or stat.S_IMODE(info.st_mode) != 0o770
+        ):
+            os.close(descriptor)
+            raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
+        return descriptor
+
     def release_bound_workspace(self, *, workspace_id: str, executor_uid: int) -> bool:
         """Release only a workspace assigned to the authenticated Executor UID."""
         workspace_id = self._validate_snapshot_id(workspace_id)
@@ -797,6 +892,7 @@ class ProjectStore:
                 dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
                 try:
                     self._copy_workspace(src_child, dst_child, device)
+                    os.fchmod(dst_child, 0o770)
                 finally:
                     os.close(src_child)
                     os.close(dst_child)
@@ -809,7 +905,7 @@ class ProjectStore:
                         written = os.write(target, view)
                         view = view[written:]
                     os.fsync(target)
-                    os.fchmod(target, 0o755 if opened.st_mode & 0o111 else 0o644)
+                    os.fchmod(target, 0o770 if opened.st_mode & 0o111 else 0o660)
                 finally:
                     os.close(target)
             else:

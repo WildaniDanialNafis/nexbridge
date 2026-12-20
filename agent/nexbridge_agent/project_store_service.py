@@ -10,7 +10,7 @@ from typing import Any
 from .project_store import ProjectStore, ProjectStoreError
 from .project_store_protocol import ProjectStoreRequest, authorize_project_store_peer
 from .service_runtime import reject_extended_acl
-from .unix_ipc import peer_credentials, receive_json, send_json
+from .unix_ipc import peer_credentials, receive_json, send_json, send_json_with_fd
 
 _PROTOCOL_VERSION = 1
 _MAX_CLIENT_SECONDS = 5.0
@@ -161,12 +161,39 @@ class ProjectStoreUnixServer:
 
     def handle_connection(self, connection: socket.socket) -> None:
         request_id: str | None = None
+        workspace_fd: int | None = None
         try:
             peer = peer_credentials(connection)
             raw = receive_json(connection)
             request = ProjectStoreRequest.parse(raw)
             request_id = request.request_id
-            result = self._dispatch(request, peer.uid)
+            if request.operation == "workspace.open":
+                authorize_project_store_peer(
+                    request.operation, peer.uid,
+                    broker_uid=self.broker_uid, executor_uid=self.executor_uid,
+                )
+                if request.payload["project_id"] not in self.allowed_projects:
+                    raise PermissionError("Project is not in the Project Store allowlist.")
+                if request.payload["executor_uid"] != self.executor_uid:
+                    raise PermissionError("Workspace target Executor identity is not configured.")
+                workspace_fd = self.store.open_bound_workspace_fd(
+                    workspace_id=request.payload["workspace_id"],
+                    project_id=request.payload["project_id"],
+                    snapshot_id=request.payload["snapshot_id"],
+                    digest=request.payload["digest"],
+                    source_generation=request.payload["source_generation"],
+                    executor_uid=request.payload["executor_uid"],
+                )
+                result = {
+                    "workspace_id": request.payload["workspace_id"],
+                    "project_id": request.payload["project_id"],
+                    "snapshot_id": request.payload["snapshot_id"],
+                    "digest": request.payload["digest"],
+                    "source_generation": request.payload["source_generation"],
+                    "executor_uid": request.payload["executor_uid"],
+                }
+            else:
+                result = self._dispatch(request, peer.uid)
             response = {
                 "version": _PROTOCOL_VERSION,
                 "request_id": request_id,
@@ -186,9 +213,15 @@ class ProjectStoreUnixServer:
         except Exception:
             response = self._error_response(request_id, "internal_error")
         try:
-            send_json(connection, response)
+            if workspace_fd is None:
+                send_json(connection, response)
+            else:
+                send_json_with_fd(connection, response, workspace_fd)
         except (OSError, ConnectionError, ValueError):
             return
+        finally:
+            if workspace_fd is not None:
+                os.close(workspace_fd)
 
     def _bind(self) -> socket.socket:
         if self.socket_path.exists() or self.socket_path.is_symlink():

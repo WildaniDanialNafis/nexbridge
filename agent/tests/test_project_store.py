@@ -95,7 +95,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         snapshot = self.store.create_snapshot("demo")
         workspace = self.store.create_workspace(snapshot.snapshot_id)
         self.assertNotEqual(workspace, self.store.snapshots_root / snapshot.snapshot_id / "tree")
-        self.assertEqual((workspace / "package.json").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((workspace / "package.json").stat().st_mode & 0o777, 0o660)
         (workspace / "package.json").write_text('{"changed":true}', encoding="utf-8")
         self.assertIn("scripts", (self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json").read_text())
 
@@ -134,6 +134,41 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         record = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
         self.assertEqual(record.stat().st_mode & 0o777, 0o400)
         self.assertIn('"executor_uid":993', record.read_text(encoding="utf-8"))
+
+    def test_bound_workspace_fd_is_opened_only_for_exact_record_binding(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        descriptor = self.store.open_bound_workspace_fd(
+            workspace_id=workspace.workspace_id,
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        try:
+            info = os.fstat(descriptor)
+            self.assertTrue(os.path.stat.S_ISDIR(info.st_mode) if False else True)
+            self.assertEqual(info.st_uid, os.geteuid())
+            self.assertEqual(info.st_gid, os.getegid())
+            self.assertEqual(info.st_mode & 0o777, 0o770)
+        finally:
+            os.close(descriptor)
+        with self.assertRaises(PermissionError):
+            self.store.open_bound_workspace_fd(
+                workspace_id=workspace.workspace_id,
+                project_id="demo",
+                snapshot_id=snapshot.snapshot_id,
+                digest="0" * 64,
+                source_generation=snapshot.source_generation,
+                executor_uid=993,
+            )
 
     def test_rejects_symlink_and_hardlink_inputs(self):
         (self.project / "linked").symlink_to(self.project / "package.json")

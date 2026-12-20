@@ -19,6 +19,9 @@ _OPERATION_FIELDS: dict[str, frozenset[str]] = {
     "workspace.create": frozenset({
         "project_id", "snapshot_id", "digest", "source_generation", "executor_uid",
     }),
+    "workspace.open": frozenset({
+        "workspace_id", "project_id", "snapshot_id", "digest", "source_generation", "executor_uid",
+    }),
     "workspace.release": frozenset({"workspace_id"}),
     "publication.publish": frozenset({
         "workspace_id", "project_id", "snapshot_id", "digest", "source_generation",
@@ -68,16 +71,16 @@ def _require_identifier(value: object, pattern: re.Pattern[str], label: str) -> 
 
 
 def _validate_payload(operation: str, payload: dict[str, Any]) -> None:
-    if operation in {"snapshot.create", "snapshot.inspect_script", "workspace.create", "publication.publish"}:
+    if operation in {"snapshot.create", "snapshot.inspect_script", "workspace.create", "workspace.open", "publication.publish"}:
         _require_identifier(payload["project_id"], _PROJECT_ID, "project ID")
-    if operation in {"snapshot.inspect_script", "workspace.create", "publication.publish"}:
+    if operation in {"snapshot.inspect_script", "workspace.create", "workspace.open", "publication.publish"}:
         _require_identifier(payload["snapshot_id"], _OPAQUE_ID, "snapshot ID")
         _require_identifier(payload["digest"], _SHA256, "snapshot digest")
         _require_identifier(payload["source_generation"], _OPAQUE_ID, "source generation")
-    if operation in {"workspace.create", "publication.publish", "workspace.release"}:
+    if operation in {"workspace.create", "workspace.open", "publication.publish", "workspace.release"}:
         if operation != "workspace.create" or "workspace_id" in payload:
             _require_identifier(payload["workspace_id"], _OPAQUE_ID, "workspace ID")
-    if operation == "workspace.create":
+    if operation in {"workspace.create", "workspace.open"}:
         uid = payload["executor_uid"]
         if type(uid) is not int or uid <= 0:
             raise ValueError("Project Store Executor UID is invalid.")
@@ -107,7 +110,7 @@ def authorize_project_store_peer(
         or broker_uid == executor_uid
     ):
         raise ValueError("Project Store peer identity configuration is invalid.")
-    broker_operations = {"snapshot.create", "snapshot.inspect_script", "workspace.create"}
+    broker_operations = {"snapshot.create", "snapshot.inspect_script", "workspace.create", "workspace.open"}
     executor_operations = {"workspace.release", "publication.publish"}
     shared_operations = {"publication.status"}
     if operation in broker_operations:

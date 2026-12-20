@@ -391,3 +391,12 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             "ExecutorProcessTableTest",
             "test_interrupted_process_restart_is_marked_failed_with_output",
         )
+
+
+    def test_iso_012_executor_cannot_open_project_store_internals(self) -> None:
+        """TEST-ID: ISO-012"""
+        self._run_case(
+            "test_project_store_service",
+            "ProjectStoreUnixServerTest",
+            "test_broker_cannot_open_executor_workspace_descriptor",
+        )

@@ -152,6 +152,7 @@ class WorkspacePackageScriptController:
                 "LANG": "C.UTF-8",
                 "GIT_TERMINAL_PROMPT": "0",
                 "PYTHONNOUSERSITE": "1",
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
             }
             return self.process_table.start(
                 identity=identity,

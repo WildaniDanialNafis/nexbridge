@@ -154,6 +154,15 @@ class ProjectStoreUnixServer:
                 "workspace_id": request.payload["workspace_id"],
                 "released": released,
             }
+        if request.operation == "workspace.abort":
+            aborted = self.store.abort_bound_workspace(
+                workspace_id=request.payload["workspace_id"],
+                allowed_projects=self.allowed_projects,
+            )
+            return {
+                "workspace_id": request.payload["workspace_id"],
+                "aborted": aborted,
+            }
         raise NotImplementedError("Project Store operation is not enabled by this service version.")
 
     @staticmethod

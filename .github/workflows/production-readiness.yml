@@ -53,7 +53,7 @@ jobs:
         with:
           name: python-agent-test-results
           path: agent-pytest-results.xml
-          if-no-files-found: warn
+          if-no-files-found: error
 
   application-qa:
     name: Application, Worker and Agent regression

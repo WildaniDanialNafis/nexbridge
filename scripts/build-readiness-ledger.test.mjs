@@ -83,3 +83,10 @@ test("quality IDs use explicit CI step outcomes", async t => {
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
   assert.equal(ledger.entries.find(item => item.test_id === "BASE-008")?.status, "PASS");
 });
+
+test("unknown Test IDs in JUnit reports are rejected", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="bad" name="UNKNOWN-001 unregistered"/></testsuite>');
+  const result = run(paths);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /absent from the canonical matrix/);
+});

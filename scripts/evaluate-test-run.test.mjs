@@ -32,7 +32,8 @@ async function fixture(t) {
   }];
   const registry = JSON.stringify({
     schema_version: 1, registry_version: "test-fixture-v1",
-    tests: [{ test_id: "AUTH-001", lifecycle: "implemented", mappings }],
+    tests: [{ test_id: "AUTH-001", required_for_test_go: true, lifecycle: "implemented", mappings }],
+    scopes: [{ scope_id: "approval-contract", description: "Approval protocol contract test scope.", required_for_production_go: false, required_test_ids: ["AUTH-001"] }],
   });
   await writeFile(path.join(evidence, "report.xml"), report);
   await writeFile(path.join(evidence, "provenance.json"), provenance);
@@ -75,6 +76,16 @@ test("TEST-RUN GO requires every canonical mapping, assertion, testcase and SHA-
   assert.equal(decision.decision, "GO");
   assert.equal(decision.candidate_sha, sha);
   assert.deepEqual(decision.counts, { PASS: 1, FAIL: 0, BLOCKED: 0, "NOT RUN": 0, INVALID: 0, required: 1 });
+});
+
+
+test("a decision bundle cannot shrink or invent its canonical scope inventory", async t => {
+  const paths = await fixture(t);
+  paths.bundle.required_test_ids = ["AUTH-002"];
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Scope inventory mismatch/);
 });
 
 test("missing required Test ID produces INVALID / NO-GO", async t => {

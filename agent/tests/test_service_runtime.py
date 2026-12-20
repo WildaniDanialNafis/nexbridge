@@ -103,14 +103,20 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
 
     def test_project_store_identity_is_distinct_and_non_root(self):
         require_distinct_project_store_uids(
-            project_store_uid=1003, broker_uid=1000, executor_uid=1002
+            project_store_uid=1003, agent_uid=1001, broker_uid=1000, executor_uid=1002
         )
-        for values in ((0, 1000, 1002), (1003, 1003, 1002), (1003, 1000, 1000)):
+        for values in (
+            (0, 1001, 1000, 1002),
+            (1003, 1003, 1000, 1002),
+            (1003, 1001, 1001, 1002),
+            (1003, 1001, 1000, 1000),
+        ):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 require_distinct_project_store_uids(
                     project_store_uid=values[0],
-                    broker_uid=values[1],
-                    executor_uid=values[2],
+                    agent_uid=values[1],
+                    broker_uid=values[2],
+                    executor_uid=values[3],
                 )
 
     def test_runtime_identity_requires_exact_non_root_uid(self):

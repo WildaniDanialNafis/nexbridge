@@ -32,7 +32,12 @@ const reportFiles = parsedReports.reportFiles;
 const reportCases = parsedReports.reportCases;
 
 if (args.includes("--require-manifests")) {
-  const manifestNames = ["python-agent-evidence.json", "dashboard-browser-evidence.json", "worker-runtime-evidence.json"];
+  const expectedManifests = {
+    "python-agent-evidence.json": { job: "python-agent", report: "agent-pytest-results.xml" },
+    "dashboard-browser-evidence.json": { job: "dashboard-browser", report: "test-results/dashboard-junit.xml" },
+    "worker-runtime-evidence.json": { job: "worker-runtime", report: "test-results/worker-runtime-junit.xml" },
+  };
+  const manifestNames = Object.keys(expectedManifests);
   const manifests = [];
   for (const name of manifestNames) {
     let manifest;
@@ -44,8 +49,11 @@ if (args.includes("--require-manifests")) {
     if (manifest.schema_version !== 1 || manifest.candidate_sha !== candidateSha) {
       throw new Error("Report provenance manifest has an unsupported schema or stale candidate SHA: " + name);
     }
-    if (!Array.isArray(manifest.reports) || !manifest.reports.length) {
-      throw new Error("Report provenance manifest must list at least one report: " + name);
+    if (manifest.job !== expectedManifests[name].job ||
+        !Array.isArray(manifest.reports) ||
+        manifest.reports.length !== 1 ||
+        manifest.reports[0] !== expectedManifests[name].report) {
+      throw new Error("Report provenance manifest does not match its expected job/report contract: " + name);
     }
     manifests.push(manifest);
   }

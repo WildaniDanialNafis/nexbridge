@@ -53,6 +53,50 @@ before(async () => {
   await waitForServer();
 });
 
+
+test("Worker rejects unsupported roles before creating a Durable Object session", async () => {
+  const response = await fetch(`${base}/ws/runtime-test-device?role=owner&token=${agentToken}`, {
+    headers: { Upgrade: "websocket" },
+  });
+  assert.equal(response.status, 400);
+});
+
+test("Worker keeps Dashboard requests isolated to the matching device room", async () => {
+  const agentA = connect("agent", agentToken, "device-a");
+  const connectedA = nextMessage(agentA, value => value.type === "connected");
+  await connectedA;
+  const agentB = connect("agent", agentToken, "device-b");
+  const connectedB = nextMessage(agentB, value => value.type === "connected");
+  await connectedB;
+
+  const dashboardA = connect("dashboard", dashboardToken, "device-a");
+  await nextMessage(dashboardA, value => value.type === "agent_status" && value.message === "online");
+  const dashboardB = connect("dashboard", dashboardToken, "device-b");
+  await nextMessage(dashboardB, value => value.type === "agent_status" && value.message === "online");
+
+  const routed = nextMessage(agentA, value => value.type === "list_projects" && value.request_id === "device-a-only");
+  dashboardA.send(JSON.stringify({ type: "list_projects", request_id: "device-a-only" }));
+  await routed;
+
+  const leaked = new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), 250);
+    agentB.addEventListener("message", event => {
+      try {
+        if (JSON.parse(String(event.data)).request_id === "device-a-only") {
+          clearTimeout(timer);
+          resolve(true);
+        }
+      } catch { /* Ignore unrelated frames. */ }
+    }, { once: true });
+  });
+  assert.equal(await leaked, false);
+
+  agentA.close();
+  agentB.close();
+  dashboardA.close();
+  dashboardB.close();
+});
+
 after(() => {
   if (processHandle && processHandle.exitCode === null) processHandle.kill("SIGTERM");
 });

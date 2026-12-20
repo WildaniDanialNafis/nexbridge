@@ -507,7 +507,7 @@ class HMACGrantAuthority:
             }
             identity_type = "legacy"
         claims = {
-            "v": 2, "instance": self._instance_id, "nonce": secrets.token_urlsafe(24),
+            "v": 2, "instance": self._instance_id, "nonce": secrets.token_urlsafe(23),
             "identity_type": identity_type, "request": request_claims,
             "issued_at": now, "expires_at": now + ttl_seconds,
         }

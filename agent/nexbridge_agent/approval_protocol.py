@@ -202,14 +202,13 @@ class ApprovalRequest:
                 raise ValueError("Snapshot digest is invalid.")
             if not re.fullmatch(r"[a-f0-9]{64}", source_generation):
                 raise ValueError("Source generation is invalid.")
-        if operation == "package_script":
-            if not all(isinstance(value, str) for value in snapshot_values):
-                raise ValueError("Package script approval requires an immutable snapshot identity.")
-            if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", project_path.name):
-                raise ValueError("Package script project ID is invalid.")
+        if operation == "package_script" and not all(isinstance(value, str) for value in snapshot_values):
+            raise ValueError("Package script approval requires an immutable snapshot identity.")
         if operation != "package_script" and any(value is not None for value in snapshot_values):
             raise ValueError("Snapshot identity is only valid for package_script.")
         project = canonical_project_path(project_path, granted_root)
+        if operation == "package_script" and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", project.name):
+            raise ValueError("Package script project ID is invalid.")
         cwd = Path(working_directory).resolve(strict=True)
         if cwd != project:
             raise ValueError("Working directory harus tepat di root proyek yang diminta.")
@@ -401,6 +400,18 @@ class HMACGrantAuthority:
     def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
         if not isinstance(request, ApprovalRequest):
             raise TypeError("Approval request tidak valid.")
+        if request.operation == "package_script" and (
+            request.project_id != Path(request.project_path).name
+            or not isinstance(request.snapshot_id, str)
+            or not isinstance(request.snapshot_digest, str)
+            or not isinstance(request.source_generation, str)
+        ):
+            raise ValueError("Package script grant requires a complete Project Store snapshot identity.")
+        if request.operation != "package_script" and any(
+            value is not None
+            for value in (request.project_id, request.snapshot_id, request.snapshot_digest, request.source_generation)
+        ):
+            raise ValueError("Snapshot claims are only valid for package_script grants.")
         if (
             type(ttl_seconds) not in (int, float)
             or not math.isfinite(ttl_seconds)

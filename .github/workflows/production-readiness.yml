@@ -6,7 +6,6 @@ on:
       - main
       - "feat/**"
       - "security/**"
-      - "test/**"
   pull_request:
   workflow_dispatch:
     inputs:
@@ -19,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexbridge-production-readiness-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

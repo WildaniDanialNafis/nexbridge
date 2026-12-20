@@ -24,6 +24,7 @@ class ProjectStoreRuntimeConfig:
     source_root: Path
     store_root: Path
     socket_path: Path
+    executor_socket_path: Path
 
 
 def _required(env: dict[str, str], name: str) -> str:
@@ -78,8 +79,12 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
     if store_root == source_root or store_root.is_relative_to(source_root) or source_root.is_relative_to(store_root):
         raise ValueError("Project Store storage and source roots must not contain one another.")
     socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_SOCKET")
-    if socket_path.is_relative_to(source_root) or socket_path.is_relative_to(store_root):
-        raise ValueError("Project Store socket must be outside source and storage roots.")
+    executor_socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET")
+    if socket_path == executor_socket_path:
+        raise ValueError("Broker and Executor Project Store sockets must be distinct.")
+    for candidate in (socket_path, executor_socket_path):
+        if candidate.is_relative_to(source_root) or candidate.is_relative_to(store_root):
+            raise ValueError("Project Store sockets must be outside source and storage roots.")
 
     return ProjectStoreRuntimeConfig(
         service_uid=service_uid,
@@ -92,4 +97,5 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
         source_root=source_root,
         store_root=store_root,
         socket_path=socket_path,
+        executor_socket_path=executor_socket_path,
     )

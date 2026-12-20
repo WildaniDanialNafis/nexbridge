@@ -30,6 +30,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Install system Python test dependencies
+        id: python-dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes python3-pytest python3-cryptography
@@ -38,10 +39,12 @@ jobs:
         run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
 
       - name: Run unittest discovery
+        if: always() && steps.python-dependencies.outcome == 'success'
         working-directory: agent
         run: /usr/bin/python3 -W error -m unittest discover -s tests -v
 
       - name: Compile Agent source and tests
+        if: always() && steps.python-dependencies.outcome == 'success'
         run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
 
       - name: Upload Python test report

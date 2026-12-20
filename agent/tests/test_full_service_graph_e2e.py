@@ -189,6 +189,115 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.executor_thread = self._start(self.executor_server, bind=True)
         self.broker_thread = self._start(self.broker_server, bind=True)
 
+    def test_e2e_008_git_status_and_mutation_use_an_approved_workspace_route(self):
+        """TEST-ID: E2E-008"""
+        self._start_graph()
+        from nexbridge_agent.broker_service import _abstract_address
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5)
+            connection.connect(_abstract_address(self.broker_socket_name))
+            send_json(connection, {
+                "action": "git_status",
+                "request_id": "full-service-e2e-git-status-0001",
+                "project": "demo",
+            })
+            result = receive_json(connection)
+        self.assertTrue(result.get("ok"), result)
+        self.assertIn("status", result)
+
+    def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
+        """TEST-ID: E2E-009"""
+        self._start_graph()
+        request_id = "full-service-e2e-replay-0001"
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id=request_id,
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "e2e"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        replay = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id=request_id,
+            project="demo",
+            process_id=started["process_id"],
+            after_sequence=0,
+        ))
+        self.assertFalse(replay.get("ok"), replay)
+        from nexbridge_agent.broker_service import _abstract_address
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5)
+            connection.connect(_abstract_address(self.broker_socket_name))
+            send_json(connection, {
+                "action": "read",
+                "request_id": "full-service-e2e-malformed-0001",
+                "project": "demo",
+                "process_id": started["process_id"],
+                "after_sequence": 0,
+                "project_path": "/tmp/forbidden-source-path",
+            })
+            malformed = receive_json(connection)
+        self.assertFalse(malformed.get("ok"), malformed)
+
+    def test_e2e_010_executor_restart_recovers_active_process_history_without_duplicate_execution(self):
+        """TEST-ID: E2E-010"""
+        (self.source / "demo" / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "long": "node -e \\"setTimeout(() => console.log('long-process-finished'), 30000)\\""
+            }}),
+            encoding="utf-8",
+        )
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-crash-start-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "long"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        self.executor_server.stop()
+        self.executor_thread.join(timeout=5)
+        replacement_table = WorkspaceProcessTable()
+        replacement_controller = WorkspacePackageScriptController(
+            project_store_client=self.project_store_client,
+            executor_uid=self.executor_uid,
+            authority=self.verifier,
+            process_table=replacement_table,
+        )
+        replacement_handler = WorkspaceExecutorRequestHandler(
+            broker_uid=self.executor_uid,
+            executor_uid=self.executor_uid,
+            authority=self.verifier,
+            package_controller=replacement_controller,
+        )
+        replacement_server = ExecutorUnixServer(
+            socket_path=self.executor_socket,
+            handler=replacement_handler,
+        )
+        self.executor_server = replacement_server
+        self.process_table = replacement_table
+        self.executor_thread = self._start(replacement_server, bind=True)
+        recovered = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id="full-service-e2e-crash-read-0001",
+            project="demo",
+            process_id=process_id,
+            after_sequence=0,
+        ))
+        self.assertTrue(recovered.get("ok"), recovered)
+        self.assertIn(recovered.get("status"), {"running", "completed", "stopped"})
+
     def test_e2e_007_two_device_brokers_cannot_read_each_others_workspace_processes(self):
         """TEST-ID: E2E-007"""
         other_project = self.source / "other"

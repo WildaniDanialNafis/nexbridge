@@ -76,15 +76,15 @@ Run the explicitly host-dependent tests on the supported Ubuntu environment usin
 
 Keep the workflow small and understandable. Use separate jobs where isolation, runtime, or reporting requirements differ:
 
-1. **Repository quality:** locked install, lint, type/build, dependency audit and configuration checks.
-2. **Dashboard and bridge:** unit/component tests and browser-level tests when configured.
-3. **Worker/Relay:** Worker unit, contract and runtime integration tests.
-4. **Python Agent:** complete pytest suite, unittest compatibility/discovery where required, compile checks and JUnit report.
-5. **Broker/Store/Executor integration:** real local IPC/FD transfer and workspace/process lifecycle tests on Linux.
-6. **System E2E:** controlled local system integration, no production credentials or deployment.
-7. **Readiness gate:** always-run aggregation that succeeds only when every mandatory automated job succeeds and required reports exist.
+1. **Repository quality:** locked install, lint, production build, dependency audit and configuration checks (`application-qa`).
+2. **Dashboard browser:** Playwright Chromium on desktop and mobile profiles, controlled WebSocket boundary, navigation, state rendering, focus and JUnit artifact (`dashboard-browser`). The browser runner is pinned in CI; application dependencies remain installed from the lockfile.
+3. **Worker/Relay runtime:** Wrangler local runtime with Durable Objects, authenticated WebSocket clients, role validation, same-device routing and cross-device isolation (`worker-runtime`).
+4. **Python Agent + Broker/Store/Executor:** full pytest suite, unittest discovery, warning-strict compile and JUnit report on Linux (`python-agent`). Existing tests exercise Agent, Broker, Project Store, Executor, IPC, workspace, approval and process boundaries.
+5. **Bridge and repository regression:** existing bridge/Worker helper suites, lint/build and dependency checks (`application-qa`).
+6. **System E2E:** a dedicated full Dashboard → Relay → Agent → Broker → Project Store → Executor workflow harness is still required; the current browser and Worker jobs test their respective boundaries and must not be described as full-system E2E.
+7. **Readiness gate:** always-run aggregation includes all automated jobs and fails closed when any required job fails or is skipped.
 
-Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA.
+Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA. The Dashboard and Worker runtime jobs are wired into the fail-closed readiness gate; their presence does not close the separate full-system E2E or target-host acceptance requirements.
 
 ## 5. Host-only and external prerequisites
 

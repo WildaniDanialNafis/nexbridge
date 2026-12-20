@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from .service_runtime import (
+    parse_project_names,
+    parse_uid,
+    require_distinct_project_store_uids,
+    validate_project_root,
+)
+
+
+@dataclass(frozen=True)
+class ProjectStoreRuntimeConfig:
+    service_uid: int
+    broker_uid: int
+    executor_uid: int
+    socket_gid: int
+    allowed_projects: frozenset[str]
+    source_root: Path
+    store_root: Path
+    socket_path: Path
+
+
+def _required(env: dict[str, str], name: str) -> str:
+    value = env.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"{name} is required for the Project Store service.")
+    return value
+
+
+def _absolute_existing_directory(env: dict[str, str], name: str) -> Path:
+    raw = Path(_required(env, name))
+    if not raw.is_absolute() or raw.is_symlink():
+        raise ValueError(f"{name} must be an absolute, non-symlink path.")
+    resolved = raw.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError(f"{name} must identify an existing directory.")
+    return resolved
+
+
+def _absolute_socket_path(env: dict[str, str], name: str) -> Path:
+    path = Path(_required(env, name))
+    if not path.is_absolute() or path.is_symlink() or not path.parent.is_dir():
+        raise ValueError(f"{name} must be an absolute socket path in an existing directory.")
+    if len(os.fsencode(path)) >= 108:
+        raise ValueError(f"{name} exceeds the Linux AF_UNIX path limit.")
+    return path
+
+
+def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
+    service_uid = parse_uid(
+        "NEXBRIDGE_PROJECT_STORE_UID",
+        _required(env, "NEXBRIDGE_PROJECT_STORE_UID"),
+    )
+    broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", _required(env, "NEXBRIDGE_BROKER_UID"))
+    executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", _required(env, "NEXBRIDGE_EXECUTOR_UID"))
+    socket_gid = parse_uid("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", _required(env, "NEXBRIDGE_PROJECT_STORE_SOCKET_GID"))
+    require_distinct_project_store_uids(
+        project_store_uid=service_uid,
+        broker_uid=broker_uid,
+        executor_uid=executor_uid,
+    )
+    if socket_gid <= 0:
+        raise ValueError("Project Store socket GID must be a non-root group ID.")
+
+    projects = parse_project_names(_required(env, "NEXBRIDGE_PROJECTS"))
+    source_root = _absolute_existing_directory(env, "NEXBRIDGE_PROJECT_ROOT")
+    validate_project_root(source_root, projects)
+    store_root = _absolute_existing_directory(env, "NEXBRIDGE_PROJECT_STORE_ROOT")
+    if store_root == source_root or store_root.is_relative_to(source_root) or source_root.is_relative_to(store_root):
+        raise ValueError("Project Store storage and source roots must not contain one another.")
+    socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_SOCKET")
+    if socket_path.parent in {source_root, store_root}:
+        raise ValueError("Project Store socket must be outside source and storage roots.")
+
+    return ProjectStoreRuntimeConfig(
+        service_uid=service_uid,
+        broker_uid=broker_uid,
+        executor_uid=executor_uid,
+        socket_gid=socket_gid,
+        allowed_projects=projects,
+        source_root=source_root,
+        store_root=store_root,
+        socket_path=socket_path,
+    )

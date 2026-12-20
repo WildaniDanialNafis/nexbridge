@@ -167,6 +167,9 @@ class ApprovalRequest:
     project_path: str
     operation: str
     command_sha256: str
+    snapshot_id: str | None = None
+    snapshot_digest: str | None = None
+    source_generation: str | None = None
 
     @classmethod
     def create(
@@ -179,12 +182,29 @@ class ApprovalRequest:
         argv: list[str],
         working_directory: Path,
         package_manifest_sha256: str | None = None,
+        snapshot_id: str | None = None,
+        snapshot_digest: str | None = None,
+        source_generation: str | None = None,
     ) -> "ApprovalRequest":
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID tidak valid.")
         if not isinstance(operation, str) or operation not in _ALLOWED_OPERATIONS:
             raise ValueError("Operasi tidak termasuk allowlist persetujuan.")
         _validate_git_operation_argv(operation, argv)
+        snapshot_values = (snapshot_id, snapshot_digest, source_generation)
+        if any(value is not None for value in snapshot_values):
+            if not all(isinstance(value, str) for value in snapshot_values):
+                raise ValueError("Snapshot approval identity must be supplied as a complete tuple.")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", snapshot_id):
+                raise ValueError("Snapshot ID is invalid.")
+            if not re.fullmatch(r"[a-f0-9]{64}", snapshot_digest):
+                raise ValueError("Snapshot digest is invalid.")
+            if not re.fullmatch(r"[a-f0-9]{64}", source_generation):
+                raise ValueError("Source generation is invalid.")
+        if operation == "package_script" and not all(isinstance(value, str) for value in snapshot_values):
+            raise ValueError("Package script approval requires an immutable snapshot identity.")
+        if operation != "package_script" and any(value is not None for value in snapshot_values):
+            raise ValueError("Snapshot identity is only valid for package_script.")
         project = canonical_project_path(project_path, granted_root)
         cwd = Path(working_directory).resolve(strict=True)
         if cwd != project:
@@ -199,6 +219,9 @@ class ApprovalRequest:
                 operation=operation,
                 _package_manifest_sha256=package_manifest_sha256,
             ),
+            snapshot_id=snapshot_id,
+            snapshot_digest=snapshot_digest,
+            source_generation=source_generation,
         )
 
     def fingerprint(self) -> str:
@@ -208,6 +231,9 @@ class ApprovalRequest:
                 "project_path": self.project_path,
                 "operation": self.operation,
                 "command_sha256": self.command_sha256,
+                "snapshot_id": self.snapshot_id,
+                "snapshot_digest": self.snapshot_digest,
+                "source_generation": self.source_generation,
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -387,6 +413,9 @@ class HMACGrantAuthority:
                 "project_path": request.project_path,
                 "operation": request.operation,
                 "command_sha256": request.command_sha256,
+                "snapshot_id": request.snapshot_id,
+                "snapshot_digest": request.snapshot_digest,
+                "source_generation": request.source_generation,
             },
             "issued_at": now,
             "expires_at": now + ttl_seconds,
@@ -493,6 +522,9 @@ class HMACGrantAuthority:
             "project_path": request.project_path,
             "operation": request.operation,
             "command_sha256": request.command_sha256,
+            "snapshot_id": request.snapshot_id,
+            "snapshot_digest": request.snapshot_digest,
+            "source_generation": request.source_generation,
         }
         if claims.get("request") != expected_request:
             return False

@@ -119,10 +119,10 @@ const entries = rows.map((row) => {
     status = jobStatus(jobName, outputName);
     evidence = status === "NOT RUN" ? [] : [`GitHub Actions job ${jobName} step ${outputName}`];
     reason = `Status derived from the named CI step outcome: ${status}.`;
-  } else if (testId === "QUAL-010") {
+  } else if (testId === "QUAL-010" && reportFiles.length > 0) {
     status = "PASS";
-    evidence = ["production-readiness-ledger.json"];
-    reason = "The ledger was generated with a validated full candidate commit SHA.";
+    evidence = ["production-readiness-ledger.json", ...reportFiles];
+    reason = "Machine-readable test reports were aggregated and bound to the validated full candidate commit SHA.";
   }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });

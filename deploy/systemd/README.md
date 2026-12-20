@@ -1,6 +1,6 @@
 # Ubuntu Isolated Services — Runtime Templates
 
-Status: **review-only templates**. The repository now includes `scripts/provision-linux-identities.sh` for a narrow, explicit account/group bootstrap. It has not been run on the host. Neither the helper nor these templates grant projects, create the metadata mirror entries/keys, install units, start services, or make NexBridge production-ready. Do not install or activate the templates while the release gate is NO-GO.
+Status: **RETIRED FOR PRODUCTION VALIDATION — DO NOT INSTALL**. These templates still grant the Executor direct access to the mutable source project tree and therefore violate the approved immutable-snapshot boundary. They are retained only as historical implementation context until replaced by the Project Store / Snapshot Publisher service model. The repository now includes `scripts/provision-linux-identities.sh` for a narrow, explicit account/group bootstrap. It has not been run on the host. Neither the helper nor these templates grant projects, create the metadata mirror entries/keys, install units, start services, or make NexBridge production-ready. Do not install or activate the templates while the release gate is NO-GO.
 
 ## Identity bootstrap helper
 
@@ -25,7 +25,7 @@ It creates only the Agent and Executor non-login users, the three groups describ
 |---|---|---:|---|
 | Owner login | Interactive Broker and human approval | Yes | Full owner access to explicitly granted projects |
 | nexbridge-agent | Relay-facing Agent | No | Metadata mirror only; no access to real project ACL groups |
-| nexbridge-executor | Executor service and user manager | No account-level membership | Read/write only to explicitly granted project roots and its cache |
+| nexbridge-executor | Executor service and user manager | No account-level membership | Read-only approved snapshot metadata plus read/write access only to its unique execution workspace and cache; no source-project access |
 
 The Executor system service uses primary group nexbridge-approval so the service process can read the grant key and create a group-accessible socket. The Executor login account must not be added to nexbridge-approval: its systemd user manager launches project commands, and those commands must not inherit approval-key group access. The Executor account must be in nexbridge-project-read and nexbridge-project-write so its user manager can access explicitly granted real projects. The owner account retains normal owner access. The systemd service unit itself uses Group=nexbridge-approval.
 
@@ -35,7 +35,7 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 
 - Project root: /srv/nexbridge/projects, outside all home directories.
 - Agent: systemd bind-mounts a separate root-owned metadata mirror over /srv/nexbridge/projects inside the Agent namespace. The real project tree is not exposed through that path. The mirror contains only project names, package.json, lockfile presence markers, and an optional node_modules presence marker; source, .env, .git, and dependency contents are absent.
-- Executor: read/write ACLs only on each explicitly granted project and /var/cache/nexbridge-executor.
+- Executor: no ACL on owner-managed source projects; access only to its isolated execution workspace and dedicated cache.
 - Owner Broker: runs under the owner login and reads the project manifest to show the exact script body.
 - Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
 - Executor replay database: /var/lib/nexbridge-executor/grant-replay.sqlite3, Executor-owned mode 0600 inside a mode-0700 state directory. The Executor keeps consumed grant nonces across service restarts.
@@ -47,7 +47,7 @@ The service templates assume NexBridge code and its virtual environment are inst
 
 ## Per-project grant model
 
-The Agent must not receive a filesystem view of the real project tree. Keep the Agent out of the real-project ACL groups. Populate a separate metadata mirror at /var/lib/nexbridge-project-metadata and let the Agent systemd unit bind that mirror read-only over /srv/nexbridge/projects. Each mirror project directory is non-listable (execute-only to the Agent); package.json is readable; lockfiles and node_modules are represented by empty presence markers only. The Broker and Executor continue to see the real project root at /srv/nexbridge/projects.
+The Agent must not receive a filesystem view of the real project tree. Keep the Agent out of the real-project ACL groups. Populate a separate metadata mirror at /var/lib/nexbridge-project-metadata and let the Agent systemd unit bind that mirror read-only over /srv/nexbridge/projects. Each mirror project directory is non-listable (execute-only to the Agent); package.json is readable; lockfiles and node_modules are represented by empty presence markers only. The Broker and trusted Project Store may access owner-managed source according to their separate trust boundaries. Executor must never see the mutable source project root.
 
 The real project grant remains separate:
 - Agent: sees only the metadata mirror; no source, .env, Git metadata, dependency contents, or real project files.
@@ -70,7 +70,7 @@ Outside the Agent mount namespace, the actual project root is owner-controlled a
 
 - /srv/nexbridge/projects: owner login as owner, group nexbridge-project-read, mode 0750.
 - Each explicitly granted project: owner login as owner, group nexbridge-project-write, setgid directory mode 2770.
-- Executor account: member of nexbridge-project-read and nexbridge-project-write so both its service process and user manager can access granted projects.
+- Executor account: must not be a member of source-project groups; it receives access only to a per-run workspace created by the trusted Project Store.
 - Owner Broker: uses the owner's normal owner permissions.
 - Agent: is not a member of either real-project group. Its mount namespace sees only the metadata mirror described below.
 
@@ -117,3 +117,10 @@ This command is documented for a future controlled host test; do not run it unti
 The templates and entrypoints are repository code, not host evidence. No real Linux accounts, groups, ACLs, mounts, units, keys, or service processes have been created by this change. Immutable project snapshots and source-tree TOCTOU closure are still missing. The Executor command scope is not a container/VM and retains network access. Adversarial multi-UID Ubuntu tests, failure injection, credential rotation, tamper-evident audit, independent security review, and rollback evidence remain mandatory.
 
 **Production remains NO-GO. Do not install, enable, start, deploy, or expose remote execution based only on these templates or passing CI.**
+
+
+## Superseded Executor source access model
+
+The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the old provisioning helper with `--apply`, install these unit files, or create project ACLs from these instructions.
+
+The replacement implementation must introduce a separately isolated trusted Project Store / Snapshot Publisher. Only that component may read/mutate owner-managed source generations and immutable snapshots. Executor receives a distinct writable workspace derived from the approved immutable snapshot; it receives no source-project path or group membership. The current files remain blocked until the replacement service, IPC, workspace lifecycle, atomic publication, conflict recovery, and host tests are implemented.

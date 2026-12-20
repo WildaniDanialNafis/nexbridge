@@ -15,21 +15,49 @@ const matrix = [
   "| HOST-001 | Critical | Host identity | target Ubuntu |",
 ].join("\n");
 
-async function fixture(t, xml = "") {
+async function fixture(t, xml = "", mapped = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "nexbridge-ledger-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const matrixPath = path.join(root, "matrix.md");
+  const registryPath = path.join(root, "registry.json");
   const reports = path.join(root, "reports");
   await mkdir(reports);
   await writeFile(matrixPath, matrix);
   if (xml) await writeFile(path.join(reports, "junit.xml"), xml);
-  return { root, matrixPath, reports, output: path.join(root, "ledger.json") };
+  const rows = [
+    ["E2E-001", "Critical", "Browser round trip"],
+    ["BASE-008", "Critical", "Full QA"],
+    ["AUTH-001", "High", "Grant rejection"],
+    ["HOST-001", "Critical", "Host identity"],
+  ];
+  const tests = rows.map(([test_id, priority, requirement]) => ({
+    test_id, priority, requirement,
+    lifecycle: mapped[test_id] ? "implemented" : "not_implemented",
+    ...(mapped[test_id] ? {} : { lifecycle_reason: "No verified executable mapping is declared in this fixture." }),
+    mappings: mapped[test_id] ? [{
+      mapping_id: test_id + "-mapping",
+      kind: "automated",
+      test_path: "tests/fixture.test.mjs",
+      test_selector: "tests/fixture.test.mjs::" + test_id,
+      assertion_id: test_id + "-assertion",
+      command: "node --test tests/fixture.test.mjs",
+      layer: "L2",
+      environment: "ubuntu-24.04",
+      ci_job: mapped[test_id].ci_job ?? "dashboard-browser",
+      evidence_format: "junit",
+      report_path: "junit.xml",
+      report_identity: mapped[test_id].identity,
+    }] : [],
+  }));
+  await writeFile(registryPath, JSON.stringify({ schema_version: 1, registry_version: "fixture-v1", tests }));
+  return { root, matrixPath, registryPath, reports, output: path.join(root, "ledger.json") };
 }
 
 function run(paths, extra = []) {
   return spawnSync(process.execPath, [
     "scripts/build-readiness-ledger.mjs",
     "--matrix", paths.matrixPath,
+    "--registry", paths.registryPath,
     "--reports", paths.reports,
     "--output", paths.output,
     "--sha", sha,
@@ -51,7 +79,7 @@ function run(paths, extra = []) {
 }
 
 test("only explicitly tagged passing JUnit cases produce PASS", async t => {
-  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>');
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', { "E2E-001": { identity: "browser E2E-001 browser round trip" } });
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
@@ -61,6 +89,27 @@ test("only explicitly tagged passing JUnit cases produce PASS", async t => {
   assert.equal(ledger.entries.find(item => item.test_id === "BASE-008").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "BLOCKED");
   assert.equal(ledger.decision, "NO-GO");
+});
+
+test("a JUnit Test ID label without a canonical mapping cannot produce PASS", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 forged label"/></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+  assert.equal(ledger.execution_summary.mapped_testcase_count, 0);
+  assert.equal(ledger.unmapped_testcases[0].status, "EXECUTED_UNMAPPED");
+});
+
+test("a matching Test ID with a non-canonical JUnit identity cannot produce PASS", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 forged identity"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 expected identity" },
+  });
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+  assert.equal(ledger.execution_summary.mapped_testcase_count, 0);
 });
 
 test("successful CI job outputs and report-file presence never substitute for Test ID assertions", async t => {
@@ -75,7 +124,7 @@ test("successful CI job outputs and report-file presence never substitute for Te
 });
 
 test("a tagged JUnit failure is never counted as PASS", async t => {
-  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><failure message="denied"/></testcase></testsuite>');
+  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><failure message="denied"/></testcase></testsuite>', { "AUTH-001": { identity: "approval AUTH-001 grant" } });
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
@@ -84,7 +133,7 @@ test("a tagged JUnit failure is never counted as PASS", async t => {
 });
 
 test("skipped tagged tests remain NOT RUN", async t => {
-  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><skipped/></testcase></testsuite>');
+  const paths = await fixture(t, '<testsuite><testcase classname="approval" name="AUTH-001 grant"><skipped/></testcase></testsuite>', { "AUTH-001": { identity: "approval AUTH-001 grant" } });
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
@@ -124,7 +173,7 @@ test("unknown Test IDs in JUnit reports are rejected", async t => {
 
 
 test("JUnit parser handles XML entities and ignores markup inside CDATA", async t => {
-  const paths = await fixture(t, '<testsuite><testcase classname="browser &amp; relay" name="E2E-001 browser &quot;round trip&quot;"><system-out><![CDATA[<failure message="not a test failure"/>]]></system-out></testcase></testsuite>');
+  const paths = await fixture(t, '<testsuite><testcase classname="browser &amp; relay" name="E2E-001 browser &quot;round trip&quot;"><system-out><![CDATA[<failure message="not a test failure"/>]]></system-out></testcase></testsuite>', { "E2E-001": { identity: 'browser & relay E2E-001 browser "round trip"' } });
   const result = run(paths);
   assert.equal(result.status, 0, result.stderr);
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));

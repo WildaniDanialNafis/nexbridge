@@ -69,7 +69,7 @@ async function sourceFiles(directory) {
   for (const entry of entries) {
     const full = directory + "/" + entry.name;
     if (entry.isDirectory()) files.push(...await sourceFiles(full));
-    else if (entry.isFile() && /\\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
+    else if (entry.isFile() && /\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
   }
   return files;
 }
@@ -78,13 +78,13 @@ const executableIds = new Set();
 for (const file of executableFiles) {
   const source = await readFile(file, "utf8");
   // JavaScript, Node and Playwright: the stable ID must lead the test title.
-  for (const match of source.matchAll(/\\b(?:test|it)\\s*\\(\\s*["'`]([A-Z][A-Z0-9]*-\\d{3})\\b/g)) {
+  for (const match of source.matchAll(/\b(?:test|it)\s*\(\s*["'`]([A-Z][A-Z0-9]*-\d{3})\b/g)) {
     executableIds.add(match[1]);
   }
   // Python: use an explicit TEST-ID marker in the test function docstring.
-  const functions = [...source.matchAll(/^\\s*def\\s+(test_[A-Za-z0-9_]+)\\s*\\([^)]*\\):([\\s\\S]*?)(?=^\\s*def\\s+|^\\s*class\\s+|\\Z)/gm)];
+  const functions = [...source.matchAll(/^\s*def\s+(test_[A-Za-z0-9_]+)\s*\([^)]*\):([\s\S]*?)(?=^\s*def\s+|^\s*class\s+|\Z)/gm)];
   for (const fn of functions) {
-    const marker = fn[2].match(/^\\s*["']{3}TEST-ID:\\s*([A-Z][A-Z0-9]*-\\d{3})["']{3}/);
+    const marker = fn[2].match(/^\s*["']{3}TEST-ID:\s*([A-Z][A-Z0-9]*-\d{3})["']{3}/);
     if (marker) executableIds.add(marker[1]);
   }
 }
@@ -97,9 +97,9 @@ try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; 
 try { await access(hostFixture); } catch { hostFixtureExists = false; }
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
 const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
-  .filter(testId => !new RegExp("\\b" + testId + "\\b").test(fullGraphText));
+  .filter(testId => !new RegExp("\b" + testId + "\b").test(fullGraphText));
 const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
-const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\b" + testId + "\\b").test(hostFixtureText));
+const missingFixtureCases = hostIds.filter(testId => !new RegExp("\b" + testId + "\b").test(hostFixtureText));
 const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
 const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
 

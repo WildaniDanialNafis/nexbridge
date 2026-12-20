@@ -18,6 +18,10 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self.assertEqual(result.errors, [])
         self.assertEqual(result.failures, [])
 
+    def _run_case(self, module: str, class_name: str, method: str) -> None:
+        import importlib
+        case_class = getattr(importlib.import_module(module), class_name)
+        self._run_existing_case(case_class(method))
     def test_os_002_peer_credentials_are_kernel_derived(self) -> None:
         """TEST-ID: OS-002"""
         self._run_existing_case(UnixIPCTest("test_reads_kernel_peer_credentials"))
@@ -126,3 +130,78 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         """TEST-ID: PROC-007"""
         from test_workspace_process_table import WorkspaceProcessTableTests
         self._run_existing_case(WorkspaceProcessTableTests("test_output_ring_buffer_is_bounded_and_reports_truncation"))
+
+    def test_production_entrypoint_starts_isolated_services(self) -> None:
+        """TEST-ID: RUN-001"""
+        self._run_case("test_production_entrypoint_guard", "ProductionEntrypointGuardTests", "test_execution_guard_runs_before_manager_or_relay_startup")
+
+
+    def test_broker_start_creates_project_store_workspace(self) -> None:
+        """TEST-ID: RUN-002"""
+        self._run_case("test_broker_workspace_runtime", "BrokerWorkspaceRuntimeTests", "test_start_creates_workspace_and_sends_only_opaque_identity")
+
+
+    def test_project_store_opens_exact_workspace_descriptor(self) -> None:
+        """TEST-ID: RUN-003"""
+        self._run_case("test_project_store_service", "ProjectStoreUnixServerTest", "test_executor_receives_only_record_bound_workspace_descriptor")
+
+
+    def test_active_executor_uses_workspace_rpc_dispatch(self) -> None:
+        """TEST-ID: RUN-005"""
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_executor_entrypoint_uses_workspace_runtime_not_legacy_path_sandbox")
+
+
+    def test_workspace_lifecycle_is_bound_to_workspace_identity(self) -> None:
+        """TEST-ID: RUN-006"""
+        self._run_case("test_broker_workspace_runtime", "BrokerWorkspaceRuntimeTests", "test_stop_uses_workspace_bound_one_time_grant_and_retains_history_mapping")
+
+
+    def test_broker_executor_rpc_has_no_path_fields(self) -> None:
+        """TEST-ID: RUN-007"""
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_executor_entrypoint_does_not_receive_source_project_paths_or_allowlists")
+
+
+    def test_legacy_path_execution_fallback_is_absent(self) -> None:
+        """TEST-ID: RUN-008"""
+        self._run_case("test_active_runtime_architecture_contract", "ActiveRuntimeArchitectureContractTests", "test_broker_socket_handler_has_no_legacy_path_execution_fallback")
+
+
+    def test_workspace_files_are_distinct_and_writable(self) -> None:
+        """TEST-ID: ISO-002"""
+        self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_workspace_is_distinct_and_writable")
+
+
+    def test_snapshot_script_inspection_is_digest_bound(self) -> None:
+        """TEST-ID: AUTH-002"""
+        self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_snapshot_script_inspection_rejects_wrong_binding")
+
+
+    def test_workspace_requires_exact_snapshot_identity(self) -> None:
+        """TEST-ID: AUTH-003"""
+        self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_bound_workspace_requires_exact_snapshot_identity")
+
+
+    def test_agent_forwarding_does_not_expose_grant(self) -> None:
+        """TEST-ID: AUTH-008"""
+        self._run_case("test_broker_service", "BrokerServiceTest", "test_agent_request_is_approved_and_forwarded_without_exposing_grant")
+
+
+    def test_process_start_returns_workspace_bound_identity(self) -> None:
+        """TEST-ID: PROC-001"""
+        self._run_case("test_workspace_process_table", "WorkspaceProcessTableTests", "test_start_read_and_list_are_bound_to_workspace_identity")
+
+
+    def test_process_read_is_project_bound(self) -> None:
+        """TEST-ID: PROC-002"""
+        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_process_is_bound_to_its_project")
+
+
+    def test_stop_terminates_process_group(self) -> None:
+        """TEST-ID: PROC-005"""
+        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_stop_terminates_process_group")
+
+
+    def test_process_history_survives_table_restart(self) -> None:
+        """TEST-ID: PROC-006"""
+        self._run_case("test_executor_processes", "ExecutorProcessTableTests", "test_completed_process_history_and_output_survive_table_restart")
+

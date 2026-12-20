@@ -13,6 +13,9 @@ import stat
 import threading
 import time
 from dataclasses import dataclass
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from pathlib import Path
 
 from .service_runtime import reject_extended_acl
@@ -441,7 +444,7 @@ class HMACGrantAuthority:
         payload = json.dumps(
             claims, separators=(",", ":"), sort_keys=True, allow_nan=False
         ).encode("utf-8")
-        signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        signature = self._sign_payload(payload)
         token = (
             base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
             + "."
@@ -450,6 +453,13 @@ class HMACGrantAuthority:
         if len(token) > self._MAX_TOKEN_BYTES:
             raise ValueError("Grant melebihi batas ukuran.")
         return SignedApprovalGrant(token)
+
+    def _sign_payload(self, payload: bytes) -> bytes:
+        return hmac.new(self._secret, payload, hashlib.sha256).digest()
+
+    def _verify_signature(self, signature: bytes, payload: bytes) -> bool:
+        expected = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        return hmac.compare_digest(signature, expected)
 
     @staticmethod
     def _decode_segment(value: str) -> bytes:
@@ -498,8 +508,7 @@ class HMACGrantAuthority:
         except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
             return False
 
-        expected_signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
-        if not hmac.compare_digest(signature, expected_signature):
+        if not self._verify_signature(signature, payload):
             return False
         required_claims = {"v", "instance", "nonce", "request", "issued_at", "expires_at"}
         if (
@@ -550,3 +559,45 @@ class HMACGrantAuthority:
 
         with self._lock:
             return self._consume_nonce(nonce, expires_at, now)
+
+
+class Ed25519GrantSigner(HMACGrantAuthority):
+    """Broker-only Ed25519 grant issuer; private key material never leaves Broker."""
+
+    def __init__(self, private_key_bytes: bytes, executor_instance_id: str, *, clock=time.time):
+        if not isinstance(private_key_bytes, bytes) or len(private_key_bytes) != 32:
+            raise ValueError("Ed25519 private key must be exactly 32 raw bytes.")
+        self._private_key = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
+        super().__init__(b"nexbridge-ed25519-signer-placeholder-key", executor_instance_id, clock=clock)
+
+    def _sign_payload(self, payload: bytes) -> bytes:
+        return self._private_key.sign(payload)
+
+    def _verify_signature(self, signature: bytes, payload: bytes) -> bool:
+        return False
+
+    def consume(self, grant: SignedApprovalGrant, request: ApprovalRequest) -> bool:
+        raise RuntimeError("Broker signing authority cannot consume Executor grants.")
+
+
+class Ed25519GrantVerifier(HMACGrantAuthority):
+    """Executor-only Ed25519 verifier; it contains no signing private key."""
+
+    def __init__(self, public_key_bytes: bytes, executor_instance_id: str, *, clock=time.time, consumed_store_path: Path | None = None):
+        if not isinstance(public_key_bytes, bytes) or len(public_key_bytes) != 32:
+            raise ValueError("Ed25519 public key must be exactly 32 raw bytes.")
+        self._public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+        super().__init__(b"nexbridge-ed25519-verifier-placeholder-key", executor_instance_id, clock=clock, consumed_store_path=consumed_store_path)
+
+    def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
+        raise RuntimeError("Executor verification authority cannot issue approval grants.")
+
+    def _verify_signature(self, signature: bytes, payload: bytes) -> bool:
+        try:
+            self._public_key.verify(signature, payload)
+            return True
+        except InvalidSignature:
+            return False
+
+    def _sign_payload(self, payload: bytes) -> bytes:
+        raise RuntimeError("Executor verification authority has no signing key.")

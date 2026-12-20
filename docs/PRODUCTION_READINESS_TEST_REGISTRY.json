@@ -8,9 +8,26 @@
       "priority": "Critical",
       "requirement": "Accepted Dashboard → Relay → Agent route remains functional",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "base-001-dashboard-agent-roundtrip",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "BASE-001 Dashboard requests and Agent responses complete a same-device Worker round trip",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test BASE-001 Dashboard requests and Agent responses complete a same-device Worker round trip",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "base-001.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -18,9 +35,26 @@
       "priority": "Critical",
       "requirement": "Agent outbound WSS and correct device routing remain intact",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "base-002-agent-outbound-authenticated-route",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "BASE-002 Worker runtime authenticates both roles and routes messages through Durable Object",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test BASE-002 Worker runtime authenticates both roles and routes messages through Durable Object",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "base-002.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -130,9 +164,26 @@
       "priority": "High",
       "requirement": "LAN startup and host selection do not regress",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "base-007-lan-selection",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "BASE-007 LAN selection prefers active physical Wi-Fi and rejects inactive overrides",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test BASE-007 LAN selection prefers active physical Wi-Fi and rejects inactive overrides",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "base-007.behavior",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

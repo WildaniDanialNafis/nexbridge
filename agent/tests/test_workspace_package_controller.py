@@ -8,7 +8,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nexbridge_agent.approval_protocol import HMACGrantAuthority, WorkspaceApprovalRequest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from nexbridge_agent.approval_protocol import (
+    Ed25519GrantSigner,
+    Ed25519GrantVerifier,
+    WorkspaceApprovalRequest,
+)
 from nexbridge_agent.project_store_client import BoundWorkspace, ProjectStoreClient
 from nexbridge_agent.workspace_package_controller import WorkspacePackageScriptController
 
@@ -41,7 +48,13 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         )
         self.argv = ["/usr/bin/npm", "run", "build"]
         self.raw_manifest = json.dumps({"scripts": {"build": "next build"}}).encode()
-        self.authority = HMACGrantAuthority(b"x" * 32, "executor-test-instance")
+        private_key = Ed25519PrivateKey.from_private_bytes(b"x" * 32)
+        public_key = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.signer = Ed25519GrantSigner(b"x" * 32, "executor-test-instance")
+        self.authority = Ed25519GrantVerifier(public_key, "executor-test-instance")
         self.table = _RecordingProcessTable()
         self.client = ProjectStoreClient(
             socket_path=Path("/tmp/nexbridge-project-store-test.sock"),
@@ -70,7 +83,7 @@ class WorkspacePackageControllerTests(unittest.TestCase):
 
     def test_start_opens_only_bound_workspace_and_passes_path_free_identity(self) -> None:
         request = self._approved_request()
-        grant = self.authority.issue(request)
+        grant = self.signer.issue(request)
         with tempfile.TemporaryDirectory() as root:
             (Path(root) / "package.json").write_bytes(self.raw_manifest)
             original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)

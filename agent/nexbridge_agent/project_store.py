@@ -129,6 +129,7 @@ class ProjectStore:
                 raise ProjectStoreError("Project Store internal paths must be real directories.")
             if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
                 raise PermissionError("Project Store internal directories must be private and service-owned.")
+        self.recover_publications()
 
     @staticmethod
     def _existing_directory(path: Path, label: str) -> Path:
@@ -1271,6 +1272,7 @@ class ProjectStore:
         digest: str,
         source_generation: str,
         process_id: str,
+        executor_uid: int,
         execution_status: str,
         transaction_id: str,
         workspace_digest: str,
@@ -1281,6 +1283,8 @@ class ProjectStore:
         project_id = self._validate_project_id(project_id)
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", process_id):
             raise ValueError("Publication process identity is invalid.")
+        if type(executor_uid) is not int or executor_uid <= 0:
+            raise ValueError("Publication Executor identity is invalid.")
         if execution_status not in {"completed", "failed", "stopped"}:
             raise PermissionError("Workspace publication requires a terminal Executor process state.")
         if not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[0-9a-f]{64}", workspace_digest):
@@ -1325,7 +1329,7 @@ class ProjectStore:
                 "snapshot_id": snapshot_id,
                 "digest": digest,
                 "source_generation": source_generation,
-                "executor_uid": os.geteuid(),
+                "executor_uid": executor_uid,
                 "state": "opened",
             }
             if any(workspace_record.get(key) != value for key, value in expected_record.items()):
@@ -1337,7 +1341,7 @@ class ProjectStore:
                 snapshot_id=snapshot_id,
                 digest=digest,
                 source_generation=source_generation,
-                executor_uid=os.geteuid(),
+                executor_uid=executor_uid,
             )
             source_root_fd = -1
             source_fd = -1
@@ -1372,7 +1376,12 @@ class ProjectStore:
                     self._write_publication_journal(transaction_id, conflict)
                     return self.publication_status(transaction_id=transaction_id)
 
-                os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                marker_fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    os.write(marker_fd, transaction_id.encode("ascii"))
+                    os.fsync(marker_fd)
+                finally:
+                    os.close(marker_fd)
                 copying = dict(identity)
                 copying.update({
                     "state": "copying",
@@ -1434,7 +1443,7 @@ class ProjectStore:
                 self._remove_pending_publication(workspace_id)
                 workspace_cleanup_pending = not self.release_bound_workspace(
                     workspace_id=workspace_id,
-                    executor_uid=os.geteuid(),
+                    executor_uid=executor_uid,
                 )
                 result = self.publication_status(transaction_id=transaction_id)
                 result["execution_status"] = execution_status
@@ -1443,7 +1452,19 @@ class ProjectStore:
                 return result
             except Exception:
                 current = self._read_publication_journal(transaction_id)
-                if current is None or current.get("state") in {"copying", "prepared"}:
+                state = current.get("state") if current is not None else None
+                exchanged = False
+                not_exchanged = state == "copying"
+                if state == "prepared" and source_root_fd >= 0:
+                    try:
+                        current_source = os.stat(project_id, dir_fd=source_root_fd, follow_symlinks=False)
+                        current_stage = (self.source_root / stage_name).lstat()
+                        exchanged = ([current_source.st_dev, current_source.st_ino] == current.get("source_inode") and [current_stage.st_dev, current_stage.st_ino] == current.get("original_inode"))
+                        not_exchanged = ([current_source.st_dev, current_source.st_ino] == current.get("original_inode") and [current_stage.st_dev, current_stage.st_ino] == current.get("stage_inode"))
+                    except OSError:
+                        exchanged = False
+                        not_exchanged = False
+                if state is None or state == "copying" or (state == "prepared" and not_exchanged):
                     if stage_fd >= 0:
                         os.close(stage_fd)
                         stage_fd = -1
@@ -1454,6 +1475,12 @@ class ProjectStore:
                     failed = dict(identity)
                     failed.update({"state": "failed", "reason": "publication-operation-failed"})
                     self._write_publication_journal(transaction_id, failed)
+                elif state == "prepared" and not exchanged:
+                    current["state"] = "needs_review"
+                    current["reason"] = "directory-identities-ambiguous-after-error"
+                    self._write_publication_journal(transaction_id, current)
+                # If exchange occurred, leave the journal and pending marker intact.
+                # Startup recovery completes the retained-generation transition.
                 raise
             finally:
                 if stage_fd >= 0:

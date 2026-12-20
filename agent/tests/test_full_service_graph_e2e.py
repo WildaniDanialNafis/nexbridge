@@ -248,7 +248,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         """TEST-ID: E2E-010"""
         (self.source / "demo" / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "long": "node -e \\"setTimeout(() => console.log('long-process-finished'), 30000)\\""
+                "long": "node -e \"setTimeout(() => console.log('long-process-finished'), 30000)\""
             }}),
             encoding="utf-8",
         )

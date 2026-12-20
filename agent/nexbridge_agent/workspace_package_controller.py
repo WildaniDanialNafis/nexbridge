@@ -229,7 +229,7 @@ class WorkspacePackageScriptController:
     def read_process(
         self, *, workspace: BoundWorkspace, process_id: str, after_sequence: int = 0
     ) -> dict[str, object]:
-        identity = WorkspaceProcessIdentity.from_workspace(workspace)
+        identity = self._verified_identity(workspace)
         if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
             raise ValueError("Workspace process ID is invalid.")
         result = self.process_table.read(
@@ -244,7 +244,7 @@ class WorkspacePackageScriptController:
         return enriched
 
     def list_processes(self, *, workspace: BoundWorkspace) -> list[dict[str, object]]:
-        identity = WorkspaceProcessIdentity.from_workspace(workspace)
+        identity = self._verified_identity(workspace)
         return self.process_table.list(identity=identity)
 
     def stop_process(

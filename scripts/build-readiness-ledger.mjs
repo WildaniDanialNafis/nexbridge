@@ -103,10 +103,13 @@ if (args.includes("--require-manifests")) {
         manifest.reports[0] !== expectedManifests[name].report) {
       throw new Error("Report provenance manifest does not match its expected job/report contract: " + name);
     }
-    if (manifest.collection_manifest === undefined) {
+    const jobHasCanonicalMappings = registry.tests.some(item =>
+      item.mappings.some(mapping => mapping.kind === "automated" && mapping.ci_job === manifest.job)
+    );
+    if (jobHasCanonicalMappings && manifest.collection_manifest === undefined) {
       throw new Error("Required SHA-bound test collection manifest is missing: " + name);
     }
-    {
+    if (manifest.collection_manifest !== undefined) {
       const collectionRef = manifest.collection_manifest;
       if (!collectionRef || typeof collectionRef.path !== "string" ||
           typeof collectionRef.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(collectionRef.sha256)) {

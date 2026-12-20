@@ -60,6 +60,7 @@ const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml
   workflow.includes("python-agent-evidence.json") &&
   workflow.includes("dashboard-browser-evidence.json") &&
   workflow.includes("worker-runtime-evidence.json") &&
+  workflow.includes("application-quality-evidence.json") &&
   workflow.includes("--require-manifests");
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&

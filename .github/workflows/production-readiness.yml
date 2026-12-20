@@ -38,6 +38,8 @@ jobs:
           node-version: 24
       - name: Validate test architecture completeness
         run: node scripts/validate-test-architecture.mjs
+      - name: Validate canonical requirement-to-test registry
+        run: node scripts/validate-test-registry.mjs
       - name: Test evidence ledger and JUnit parser contracts
         if: always()
         run: node --test scripts/build-readiness-ledger.test.mjs

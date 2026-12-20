@@ -68,6 +68,12 @@ class ProjectStoreUnixServer:
         if not isinstance(allowed_projects, (set, frozenset)) or not allowed_projects:
             raise ValueError("Project Store requires a non-empty explicit project allowlist.")
         self.store = store
+        store_lock = getattr(store, "_service_socket_lock", None)
+        if store_lock is None:
+            store_lock = threading.RLock()
+            setattr(store, "_service_socket_lock", store_lock)
+        self._store_lock = store_lock
+        self._ready = threading.Event()
         self.allowed_projects = frozenset(allowed_projects)
         for project_id in self.allowed_projects:
             ProjectStore._validate_project_id(project_id)
@@ -176,14 +182,15 @@ class ProjectStoreUnixServer:
                     raise PermissionError("Project is not in the Project Store allowlist.")
                 if request.payload["executor_uid"] != self.executor_uid:
                     raise PermissionError("Workspace target Executor identity is not configured.")
-                workspace_fd = self.store.open_bound_workspace_fd(
-                    workspace_id=request.payload["workspace_id"],
-                    project_id=request.payload["project_id"],
-                    snapshot_id=request.payload["snapshot_id"],
-                    digest=request.payload["digest"],
-                    source_generation=request.payload["source_generation"],
-                    executor_uid=request.payload["executor_uid"],
-                )
+                with self._store_lock:
+                    workspace_fd = self.store.open_bound_workspace_fd(
+                        workspace_id=request.payload["workspace_id"],
+                        project_id=request.payload["project_id"],
+                        snapshot_id=request.payload["snapshot_id"],
+                        digest=request.payload["digest"],
+                        source_generation=request.payload["source_generation"],
+                        executor_uid=request.payload["executor_uid"],
+                    )
                 result = {
                     "workspace_id": request.payload["workspace_id"],
                     "project_id": request.payload["project_id"],
@@ -193,7 +200,8 @@ class ProjectStoreUnixServer:
                     "executor_uid": request.payload["executor_uid"],
                 }
             else:
-                result = self._dispatch(request, peer.uid)
+                with self._store_lock:
+                    result = self._dispatch(request, peer.uid)
             response = {
                 "version": _PROTOCOL_VERSION,
                 "request_id": request_id,
@@ -270,12 +278,16 @@ class ProjectStoreUnixServer:
         finally:
             self._bound_identity = None
 
+    def wait_until_ready(self, timeout: float) -> bool:
+        return self._ready.wait(timeout)
+
     def serve_forever(self) -> None:
         if self._server is not None:
             raise RuntimeError("Project Store server is already running.")
         self._stop.clear()
         server = self._bind()
         self._server = server
+        self._ready.set()
         try:
             while not self._stop.is_set():
                 try:

@@ -62,8 +62,8 @@
       "priority": "High",
       "requirement": "Existing local approval cannot be bypassed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "base-003-behavior",
@@ -114,8 +114,8 @@
       "priority": "High",
       "requirement": "Package scripts, output, stop and restart behavior remain compatible",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "base-005-behavior",
@@ -139,8 +139,8 @@
       "priority": "High",
       "requirement": "Git Manager fixed-argv and approval behavior remains intact",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "base-006-behavior",
@@ -271,8 +271,8 @@
       "priority": "Critical",
       "requirement": "Production entrypoint starts Broker, Project Store and Executor with expected socket identities",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-001-behavior",
@@ -296,8 +296,8 @@
       "priority": "Critical",
       "requirement": "Broker workspace start obtains snapshot and creates workspace through Project Store",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-002-behavior",
@@ -321,8 +321,8 @@
       "priority": "Critical",
       "requirement": "Project Store opens workspace FD for the exact workspace identity",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-003-behavior",
@@ -373,8 +373,8 @@
       "priority": "Critical",
       "requirement": "Active Executor dispatches workspace RPC handler, not legacy handler",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-005-behavior",
@@ -398,8 +398,8 @@
       "priority": "Critical",
       "requirement": "start/read/list/stop operate only on the same workspace identity",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-006-behavior",
@@ -423,8 +423,8 @@
       "priority": "Critical",
       "requirement": "No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-007-behavior",
@@ -448,8 +448,8 @@
       "priority": "Critical",
       "requirement": "Legacy path-based process routes are unreachable or fail closed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "run-008-behavior",
@@ -554,8 +554,8 @@
       "priority": "Critical",
       "requirement": "Workspace files have distinct inodes from source and immutable snapshot files",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "iso-002-behavior",
@@ -1225,8 +1225,8 @@
       "priority": "Critical",
       "requirement": "Grant binds project, snapshot ID and snapshot digest",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-002-behavior",
@@ -1250,8 +1250,8 @@
       "priority": "Critical",
       "requirement": "Grant binds source generation and workspace ID",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-003-behavior",
@@ -1383,8 +1383,8 @@
       "priority": "Critical",
       "requirement": "Agent never receives signing key or raw grant",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-008-behavior",
@@ -1408,8 +1408,8 @@
       "priority": "High",
       "requirement": "Approval denial and timeout do not leak workspace/process resources",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-009-behavior",
@@ -1433,8 +1433,8 @@
       "priority": "Critical",
       "requirement": "Audit persistence failure blocks protected execution",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-010-behavior",
@@ -1458,8 +1458,8 @@
       "priority": "High",
       "requirement": "Audit records contain identity and outcome but no command secrets",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "auth-011-behavior",
@@ -1510,8 +1510,8 @@
       "priority": "Critical",
       "requirement": "Start returns unique process ID bound to workspace",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-001-behavior",
@@ -1535,8 +1535,8 @@
       "priority": "Critical",
       "requirement": "Read returns only output for authorized workspace/process",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-002-behavior",
@@ -1614,8 +1614,8 @@
       "priority": "Critical",
       "requirement": "Stop terminates entire process group and descendants",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-005-behavior",
@@ -1639,8 +1639,8 @@
       "priority": "High",
       "requirement": "Final stdout/stderr and exit status remain readable after termination",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-006-behavior",
@@ -1691,8 +1691,8 @@
       "priority": "High",
       "requirement": "One-shot terminal/Bash/Git operations do not enter managed process history",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-008-behavior",
@@ -1716,8 +1716,8 @@
       "priority": "High",
       "requirement": "Duplicate process IDs and malformed status records fail closed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-009-behavior",
@@ -1741,8 +1741,8 @@
       "priority": "Critical",
       "requirement": "Concurrent start/stop/read/list cannot corrupt lifecycle state",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-010-behavior",
@@ -1793,8 +1793,8 @@
       "priority": "High",
       "requirement": "Repeated stop is idempotent or returns a defined safe terminal result",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
       "mappings": [
         {
           "mapping_id": "proc-012-behavior",
@@ -2704,8 +2704,8 @@
       "priority": "Critical",
       "requirement": "Dedicated service identities exist with correct UID/GID and no interactive login",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-001-target-host-acceptance",
@@ -2725,8 +2725,8 @@
       "priority": "Critical",
       "requirement": "Agent cannot access Executor socket/key/store; Executor can access only approved IPC",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-002-target-host-acceptance",
@@ -2746,8 +2746,8 @@
       "priority": "Critical",
       "requirement": "SCM_RIGHTS workspace FD transfer works with real peer credentials",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-003-target-host-acceptance",
@@ -2767,8 +2767,8 @@
       "priority": "Critical",
       "requirement": "Source descriptors are absent from Executor and descendants",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-004-target-host-acceptance",
@@ -2788,8 +2788,8 @@
       "priority": "Critical",
       "requirement": "Landlock kernel ABI and actual enforcement are verified",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-005-target-host-acceptance",
@@ -2809,8 +2809,8 @@
       "priority": "Critical",
       "requirement": "Source read/write attempts fail while workspace operations succeed",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-006-target-host-acceptance",
@@ -2830,8 +2830,8 @@
       "priority": "Critical",
       "requirement": "Mount/bind-mount crossing behavior is verified on target kernel",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-007-target-host-acceptance",
@@ -2851,8 +2851,8 @@
       "priority": "Critical",
       "requirement": "Process group stop/reap works with real child trees",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-008-target-host-acceptance",
@@ -2872,8 +2872,8 @@
       "priority": "High",
       "requirement": "Broker/Executor service restart and recovery work under systemd",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-009-target-host-acceptance",
@@ -2893,8 +2893,8 @@
       "priority": "High",
       "requirement": "Service startup fails closed when required security properties are unavailable",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-010-target-host-acceptance",

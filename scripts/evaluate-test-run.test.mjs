@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -14,33 +14,42 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const evidence = path.join(root, "evidence");
   await mkdir(evidence);
-  const report = "<testsuite><testcase name=\"AUTH-001 approval\"/></testsuite>";
+  const report = "<testsuite><testcase classname=\"ApprovalProtocolTest\" name=\"AUTH-001 approval\"/></testsuite>";
   const provenance = JSON.stringify({
-    repository: "WildaniDanialNafis/nexbridge",
-    candidate_sha: sha,
-    scope_id: "approval-contract",
-    workflow_run_id: 1234,
-    run_attempt: 1,
+    repository: "WildaniDanialNafis/nexbridge", candidate_sha: sha,
+    scope_id: "approval-contract", workflow_run_id: 1234, run_attempt: 1,
     environment_id: "ubuntu-24.04-node24-python3",
+  });
+  const registry = JSON.stringify({
+    schema_version: 1, registry_version: "test-fixture-v1",
+    tests: [{
+      test_id: "AUTH-001", lifecycle: "implemented",
+      mappings: [{
+        mapping_id: "AUTH-001-python-approval",
+        kind: "automated", test_path: "agent/tests/test_approval_protocol.py",
+        test_selector: "agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
+        assertion_id: "grant-binds-argv", report_identity: "AUTH-001 approval",
+        layer: "L2", environment: "ubuntu-24.04-node24-python3",
+        ci_job: "python-agent", evidence_format: "junit",
+      }],
+    }],
   });
   await writeFile(path.join(evidence, "report.xml"), report);
   await writeFile(path.join(evidence, "provenance.json"), provenance);
+  await writeFile(path.join(evidence, "registry.json"), registry);
   const bundle = {
-    schema_version: 1,
-    decision_type: "TEST-RUN",
-    repository: "WildaniDanialNafis/nexbridge",
-    candidate_sha: sha,
-    scope_id: "approval-contract",
-    environment: { id: "ubuntu-24.04-node24-python3" },
-    workflow: { run_id: 1234, attempt: 1 },
-    evidence_root: "evidence",
+    schema_version: 1, decision_type: "TEST-RUN",
+    repository: "WildaniDanialNafis/nexbridge", candidate_sha: sha,
+    scope_id: "approval-contract", environment: { id: "ubuntu-24.04-node24-python3" },
+    workflow: { run_id: 1234, attempt: 1 }, evidence_root: "evidence",
     provenance: { path: "provenance.json", sha256: digest(provenance) },
+    registry: { path: "registry.json", sha256: digest(registry), version: "test-fixture-v1" },
     required_test_ids: ["AUTH-001"],
     results: [{
-      test_id: "AUTH-001",
-      status: "PASS",
+      test_id: "AUTH-001", mapping_id: "AUTH-001-python-approval", status: "PASS",
+      test_path: "agent/tests/test_approval_protocol.py",
       selector: "agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
-      job: "python-agent",
+      layer: "L2", job: "python-agent",
       assertions: [{ assertion_id: "grant-binds-argv", status: "PASS" }],
       report: { path: "report.xml", sha256: digest(report) },
     }],
@@ -54,14 +63,14 @@ function run(bundlePath) {
   return spawnSync(process.execPath, ["scripts/evaluate-test-run.mjs", bundlePath], { encoding: "utf8" });
 }
 
-test("TEST-RUN GO requires exact inventory, passing assertions and SHA-bound evidence", async t => {
+test("TEST-RUN GO requires registry mapping, exact testcase, assertions and SHA-bound evidence", async t => {
   const paths = await fixture(t);
   const result = run(paths.bundlePath);
   assert.equal(result.status, 0, result.stderr);
   const decision = JSON.parse(result.stdout);
   assert.equal(decision.decision, "GO");
   assert.equal(decision.candidate_sha, sha);
-  assert.deepEqual(decision.counts, { required: 1, PASS: 1, FAIL: 0, BLOCKED: 0, NOT_RUN: 0, INVALID: 0 });
+  assert.deepEqual(decision.counts, { PASS: 1, FAIL: 0, BLOCKED: 0, "NOT RUN": 0, INVALID: 0, required: 1 });
 });
 
 test("missing required Test ID produces INVALID / NO-GO", async t => {
@@ -85,11 +94,8 @@ test("skipped or blocked assertions cannot produce GO", async t => {
 test("stale candidate provenance is rejected", async t => {
   const paths = await fixture(t);
   const provenance = JSON.stringify({
-    repository: "WildaniDanialNafis/nexbridge",
-    candidate_sha: "b".repeat(64),
-    scope_id: "approval-contract",
-    workflow_run_id: 1234,
-    run_attempt: 1,
+    repository: "WildaniDanialNafis/nexbridge", candidate_sha: "b".repeat(64),
+    scope_id: "approval-contract", workflow_run_id: 1234, run_attempt: 1,
     environment_id: "ubuntu-24.04-node24-python3",
   });
   await writeFile(path.join(paths.evidence, "provenance.json"), provenance);
@@ -122,4 +128,38 @@ test("duplicate results and unsafe evidence paths are rejected", async t => {
   const traversal = run(paths.bundlePath);
   assert.notEqual(traversal.status, 0);
   assert.match(traversal.stderr, /unsafe/);
+});
+
+test("a passing assertion cannot be attached to a different registry selector", async t => {
+  const paths = await fixture(t);
+  paths.bundle.results[0].selector = "agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_other";
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /differs from its canonical registry mapping/);
+});
+
+test("a report without the mapped testcase cannot produce GO", async t => {
+  const paths = await fixture(t);
+  const report = "<testsuite><testcase classname=\"ApprovalProtocolTest\" name=\"unrelated test\"/></testsuite>";
+  await writeFile(path.join(paths.evidence, "report.xml"), report);
+  paths.bundle.results[0].report.sha256 = digest(report);
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /exactly one JUnit testcase/);
+});
+
+test("a registry entry without implemented mapping cannot produce GO", async t => {
+  const paths = await fixture(t);
+  const registry = JSON.stringify({
+    schema_version: 1, registry_version: "test-fixture-v1",
+    tests: [{ test_id: "AUTH-001", lifecycle: "not_implemented", mappings: [] }],
+  });
+  await writeFile(path.join(paths.evidence, "registry.json"), registry);
+  paths.bundle.registry.sha256 = digest(registry);
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /not marked implemented/);
 });

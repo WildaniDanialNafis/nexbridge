@@ -163,6 +163,25 @@ class ProjectStoreUnixServer:
                 "workspace_id": request.payload["workspace_id"],
                 "aborted": aborted,
             }
+        if request.operation == "publication.publish":
+            if request.payload["project_id"] not in self.allowed_projects:
+                raise PermissionError("Project Store publication project is not allowlisted.")
+            return self.store.publish_workspace(
+                workspace_id=request.payload["workspace_id"],
+                project_id=request.payload["project_id"],
+                snapshot_id=request.payload["snapshot_id"],
+                digest=request.payload["digest"],
+                source_generation=request.payload["source_generation"],
+                process_id=request.payload["process_id"],
+                executor_uid=peer_uid,
+                execution_status=request.payload["execution_status"],
+                transaction_id=request.payload["transaction_id"],
+                workspace_digest=request.payload["workspace_digest"],
+            )
+        if request.operation == "publication.status":
+            return self.store.publication_status(
+                transaction_id=request.payload["transaction_id"],
+            )
         raise NotImplementedError("Project Store operation is not enabled by this service version.")
 
     @staticmethod

@@ -250,6 +250,67 @@ class ApprovalRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceApprovalRequest:
+    """Path-free package-script approval identity for the isolated Executor."""
+
+    request_id: str
+    operation: str
+    command_sha256: str
+    project_id: str
+    snapshot_id: str
+    snapshot_digest: str
+    source_generation: str
+    workspace_id: str
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        request_id: str,
+        argv: list[str],
+        project_id: str,
+        snapshot_id: str,
+        snapshot_digest: str,
+        source_generation: str,
+        workspace_id: str,
+        package_manifest_sha256: str,
+    ) -> "WorkspaceApprovalRequest":
+        if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
+            raise ValueError("Request ID tidak valid.")
+        if not isinstance(project_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", project_id):
+            raise ValueError("Project ID tidak valid.")
+        if not isinstance(snapshot_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", snapshot_id):
+            raise ValueError("Snapshot ID tidak valid.")
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ValueError("Workspace ID tidak valid.")
+        for value, label in ((snapshot_digest, "Snapshot digest"), (source_generation, "Source generation"), (package_manifest_sha256, "package.json digest")):
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ValueError(f"{label} tidak valid.")
+        if (
+            not isinstance(argv, list) or len(argv) != 3
+            or not isinstance(argv[0], str) or not Path(argv[0]).is_absolute()
+            or Path(argv[0]).name not in {"npm", "pnpm", "yarn", "bun"}
+            or argv[1] != "run" or not isinstance(argv[2], str)
+            or not re.fullmatch(r"[A-Za-z0-9:_-]{1,80}", argv[2])
+        ):
+            raise ValueError("Argumen package script tidak valid.")
+        digest = hashlib.sha256(json.dumps(
+            {"argv": argv, "operation": "package_script", "package_manifest_sha256": package_manifest_sha256},
+            ensure_ascii=False, separators=(",", ":"), sort_keys=True,
+        ).encode("utf-8")).hexdigest()
+        return cls(request_id, "package_script", digest, project_id, snapshot_id, snapshot_digest, source_generation, workspace_id)
+
+    def fingerprint(self) -> str:
+        payload = json.dumps({
+            "request_id": self.request_id, "operation": self.operation,
+            "command_sha256": self.command_sha256, "project_id": self.project_id,
+            "snapshot_id": self.snapshot_id, "snapshot_digest": self.snapshot_digest,
+            "source_generation": self.source_generation, "workspace_id": self.workspace_id,
+        }, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
 class _Grant:
     fingerprint: str
     expires_at: float
@@ -425,22 +486,26 @@ class HMACGrantAuthority:
         now = self._clock()
         if not math.isfinite(now):
             raise RuntimeError("Clock broker tidak valid.")
+        if isinstance(request, WorkspaceApprovalRequest):
+            request_claims = {
+                "request_id": request.request_id, "operation": request.operation,
+                "command_sha256": request.command_sha256, "project_id": request.project_id,
+                "snapshot_id": request.snapshot_id, "snapshot_digest": request.snapshot_digest,
+                "source_generation": request.source_generation, "workspace_id": request.workspace_id,
+            }
+            identity_type = "workspace"
+        else:
+            request_claims = {
+                "request_id": request.request_id, "project_path": request.project_path,
+                "operation": request.operation, "command_sha256": request.command_sha256,
+                "project_id": request.project_id, "snapshot_id": request.snapshot_id,
+                "snapshot_digest": request.snapshot_digest, "source_generation": request.source_generation,
+            }
+            identity_type = "legacy"
         claims = {
-            "v": 2,
-            "instance": self._instance_id,
-            "nonce": secrets.token_urlsafe(24),
-            "request": {
-                "request_id": request.request_id,
-                "project_path": request.project_path,
-                "operation": request.operation,
-                "command_sha256": request.command_sha256,
-                "project_id": request.project_id,
-                "snapshot_id": request.snapshot_id,
-                "snapshot_digest": request.snapshot_digest,
-                "source_generation": request.source_generation,
-            },
-            "issued_at": now,
-            "expires_at": now + ttl_seconds,
+            "v": 2, "instance": self._instance_id, "nonce": secrets.token_urlsafe(24),
+            "identity_type": identity_type, "request": request_claims,
+            "issued_at": now, "expires_at": now + ttl_seconds,
         }
         payload = json.dumps(
             claims, separators=(",", ":"), sort_keys=True, allow_nan=False
@@ -545,17 +610,23 @@ class HMACGrantAuthority:
         ):
             return False
 
-        expected_request = {
-            "request_id": request.request_id,
-            "project_path": request.project_path,
-            "operation": request.operation,
-            "command_sha256": request.command_sha256,
-            "project_id": request.project_id,
-            "snapshot_id": request.snapshot_id,
-            "snapshot_digest": request.snapshot_digest,
-            "source_generation": request.source_generation,
-        }
-        if claims.get("request") != expected_request:
+        if isinstance(request, WorkspaceApprovalRequest):
+            expected_request = {
+                "request_id": request.request_id, "operation": request.operation,
+                "command_sha256": request.command_sha256, "project_id": request.project_id,
+                "snapshot_id": request.snapshot_id, "snapshot_digest": request.snapshot_digest,
+                "source_generation": request.source_generation, "workspace_id": request.workspace_id,
+            }
+            expected_identity_type = "workspace"
+        else:
+            expected_request = {
+                "request_id": request.request_id, "project_path": request.project_path,
+                "operation": request.operation, "command_sha256": request.command_sha256,
+                "project_id": request.project_id, "snapshot_id": request.snapshot_id,
+                "snapshot_digest": request.snapshot_digest, "source_generation": request.source_generation,
+            }
+            expected_identity_type = "legacy"
+        if claims.get("identity_type") != expected_identity_type or claims.get("request") != expected_request:
             return False
 
         with self._lock:

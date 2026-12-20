@@ -32,6 +32,8 @@ class WorkspaceExecutorRequestHandler:
     _READ_FIELDS = _WORKSPACE_FIELDS | {"process_id", "after_sequence"}
     _LIST_FIELDS = _WORKSPACE_FIELDS
     _STOP_FIELDS = _WORKSPACE_FIELDS | {"operation", "process_id"}
+    _GIT_STATUS_FIELDS = _WORKSPACE_FIELDS | {"process_id"}
+    _GIT_MUTATION_FIELDS = _WORKSPACE_FIELDS | {"operation", "process_id", "argv"}
 
     def __init__(
         self,
@@ -143,6 +145,49 @@ class WorkspaceExecutorRequestHandler:
                 raise ValueError("Workspace output cursor is invalid.")
             result = self.package_controller.read_process(
                 workspace=workspace, process_id=process_id, after_sequence=cursor,
+            )
+            return {"ok": True, "action": action, **result}
+
+        if action == "git_status":
+            if set(envelope) != {"rpc"}:
+                raise ValueError("Git status does not accept an approval grant.")
+            workspace, _request_id = self._parse_workspace_identity(rpc, self._GIT_STATUS_FIELDS)
+            if workspace.executor_uid != self.executor_uid:
+                raise PermissionError("Workspace is not bound to this Executor identity.")
+            process_id = rpc["process_id"]
+            if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+                raise ValueError("Workspace process ID is invalid.")
+            result = self.package_controller.git_status(workspace=workspace, process_id=process_id)
+            return {"ok": True, "action": action, **result}
+
+        if action == "git_mutation":
+            if set(envelope) != {"rpc", "grant"} or not isinstance(token, str) or not token:
+                raise ValueError("Git mutation requires exactly one signed grant.")
+            workspace, request_id = self._parse_workspace_identity(rpc, self._GIT_MUTATION_FIELDS)
+            if workspace.executor_uid != self.executor_uid:
+                raise PermissionError("Workspace is not bound to this Executor identity.")
+            if rpc["operation"] != "git_operation":
+                raise PermissionError("Workspace Git mutation operation is invalid.")
+            process_id = rpc["process_id"]
+            argv = rpc["argv"]
+            if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+                raise ValueError("Workspace process ID is invalid.")
+            request = WorkspaceApprovalRequest.create_git_operation(
+                request_id=request_id,
+                argv=argv,
+                project_id=workspace.project_id,
+                snapshot_id=workspace.snapshot_id,
+                snapshot_digest=workspace.digest,
+                source_generation=workspace.source_generation,
+                workspace_id=workspace.workspace_id,
+                process_id=process_id,
+            )
+            result = self.package_controller.git_mutation(
+                workspace=workspace,
+                process_id=process_id,
+                argv=argv,
+                request=request,
+                grant=SignedApprovalGrant(token),
             )
             return {"ok": True, "action": action, **result}
 

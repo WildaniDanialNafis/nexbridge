@@ -69,10 +69,11 @@ class ProjectStore:
         self.store_root = self._existing_directory(store_root, "store root")
         if self.source_root == self.store_root:
             raise ValueError("Source and Project Store roots must be separate.")
-        if self.source_root == self.store_root:
-            raise ValueError("Source and Project Store roots must be separate.")
         if self.store_root.is_relative_to(self.source_root) or self.source_root.is_relative_to(self.store_root):
             raise ValueError("Source and Project Store roots must not contain one another.")
+        store_info = self.store_root.lstat()
+        if store_info.st_uid != os.geteuid() or stat.S_IMODE(store_info.st_mode) != 0o700:
+            raise PermissionError("Project Store root must be private and service-owned.")
         limits = (max_files, max_file_bytes, max_total_bytes, max_depth, max_path_bytes)
         if any(type(value) is not int or value <= 0 for value in limits):
             raise ValueError("Project Store limits must be positive integers.")
@@ -271,6 +272,32 @@ class ProjectStore:
         }
         return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
+    @staticmethod
+    def _remove_staging(path: Path) -> None:
+        if not path.exists():
+            return
+        for current, directories, files in os.walk(path, topdown=False, followlinks=False):
+            current_path = Path(current)
+            for name in files:
+                target = current_path / name
+                if not target.is_symlink():
+                    try:
+                        target.chmod(0o600)
+                    except OSError:
+                        pass
+            for name in directories:
+                target = current_path / name
+                if not target.is_symlink():
+                    try:
+                        target.chmod(0o700)
+                    except OSError:
+                        pass
+            try:
+                current_path.chmod(0o700)
+            except OSError:
+                pass
+        shutil.rmtree(path)
+
     def _copy_tree(self, source_fd: int, destination_fd: int, device: int) -> None:
         for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
             metadata = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
@@ -347,7 +374,10 @@ class ProjectStore:
             descriptor = os.open(metadata_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
                 encoded = json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                os.write(descriptor, encoded)
+                view = memoryview(encoded)
+                while view:
+                    written = os.write(descriptor, view)
+                    view = view[written:]
                 os.fsync(descriptor)
             finally:
                 os.close(descriptor)
@@ -374,7 +404,7 @@ class ProjectStore:
             )
         except Exception:
             if staging.exists():
-                shutil.rmtree(staging, ignore_errors=True)
+                self._remove_staging(staging)
             raise
         finally:
             os.close(source_fd)

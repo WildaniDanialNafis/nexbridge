@@ -51,17 +51,26 @@ Initial operation set:
 | Operation | Authorized caller | Required identity |
 |---|---|---|
 | snapshot.create | Broker | project_id |
+| snapshot.inspect_script | Broker | project_id, snapshot_id, digest, source_generation, script_name |
 | workspace.create | Broker | project_id, snapshot_id, digest, source_generation, Executor UID |
 | workspace.release | Executor | workspace_id |
 | publication.publish | Executor | workspace_id, approved snapshot identity |
 | publication.status | Broker / Executor (scoped) | transaction_id |
 
-The initial service slice now implements only `snapshot.create` over a bounded
+The service slice implements `snapshot.create` and `snapshot.inspect_script` over a bounded
 length-prefixed Unix socket. It authenticates each accepted connection with
 kernel SO_PEERCRED, checks the operation-to-UID matrix, enforces an explicit
 project allowlist, requires a service-owned 0710 ACL-free socket parent and a
 0660 socket owned by the configured Broker group, and returns request-correlated
 typed success or bounded error-code responses.
+`snapshot.inspect_script` accepts only an allowlisted project and a complete
+snapshot identity tuple. It revalidates the stored manifest against the snapshot
+tree, then returns only one named package script (bounded to 8,000 characters)
+and the package.json SHA-256. It never accepts a filesystem path or returns the
+whole manifest. This lets the Broker prepare an approval prompt from immutable
+snapshot content; it does not yet bind the Executor grant or execution to a
+snapshot/workspace.
+
 Other parsed/authorized operations remain disabled and fail closed. The
 server is a library component in this slice; it is not installed, started, or
 wired into the production service entrypoint.

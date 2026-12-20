@@ -849,28 +849,6 @@ class ProjectStore:
         }
         if record.get("state") not in {"created", "opened"} or record != expected:
             raise PermissionError("Workspace FD request does not match its persisted ownership record.")
-        if record["state"] == "created":
-            updated = dict(record)
-            updated["state"] = "opened"
-            temporary = self.workspace_records_root / f".{workspace_id}.{secrets.token_hex(8)}.tmp"
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            try:
-                encoded = json.dumps(updated, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                view = memoryview(encoded)
-                while view:
-                    written = os.write(descriptor, view)
-                    view = view[written:]
-                os.fsync(descriptor)
-                os.fchmod(descriptor, 0o400)
-            finally:
-                os.close(descriptor)
-            os.replace(temporary, record_path)
-            records_fd = os.open(self.workspace_records_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
-            try:
-                os.fsync(records_fd)
-            finally:
-                os.close(records_fd)
-
         parent_fd = os.open(
             self.workspaces_root,
             os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
@@ -896,6 +874,32 @@ class ProjectStore:
         ):
             os.close(descriptor)
             raise ProjectStoreError("Workspace directory ownership or group access is not trusted.")
+        try:
+            if record["state"] == "created":
+                updated = dict(record)
+                updated["state"] = "opened"
+                temporary = self.workspace_records_root / f".{workspace_id}.{secrets.token_hex(8)}.tmp"
+                descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    encoded = json.dumps(updated, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    view = memoryview(encoded)
+                    while view:
+                        written = os.write(descriptor, view)
+                        view = view[written:]
+                    os.fsync(descriptor)
+                    os.fchmod(descriptor, 0o400)
+                finally:
+                    os.close(descriptor)
+                os.replace(temporary, record_path)
+                records_fd = os.open(self.workspace_records_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+                try:
+                    os.fsync(records_fd)
+                finally:
+                    os.close(records_fd)
+    
+        except Exception:
+            os.close(descriptor)
+            raise
         return descriptor
 
     def _release_bound_workspace_unlocked(self, *, workspace_id: str, executor_uid: int) -> bool:

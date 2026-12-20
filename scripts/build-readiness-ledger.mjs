@@ -49,7 +49,7 @@ if (args.includes("--require-manifests")) {
     }
     manifests.push(manifest);
   }
-  const expectedJobs = ["python-agent", "dashboard-browser", "worker-runtime"];
+  const expectedJobs = ["dashboard-browser", "python-agent", "worker-runtime"];
   const actualJobs = manifests.map(item => item.job).sort();
   if (JSON.stringify(actualJobs) !== JSON.stringify(expectedJobs)) {
     throw new Error("Report provenance manifests do not cover the exact required test jobs.");

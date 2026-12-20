@@ -145,3 +145,7 @@ The architecture-validation job has two distinct blocking contracts. Registry sc
 The evidence ledger also preserves every JUnit testcase that lacks an explicit canonical Test ID under `unmapped_testcases`, including report, suite, testcase name and observed outcome. These executions are useful for coverage triage but never count toward any Test ID, never become PASS by inference, and keep the production decision NO-GO until a verified mapping is added.
 
 CI execution health is recorded separately under `ci_job_summary`. Each required job's GitHub Actions conclusion (`success`, `failure`, `cancelled`, or `skipped`) and published outputs remain visible even when no canonical Test ID mapping exists. This summary is diagnostic and does not promote an unmapped testcase to a requirement-level PASS or assign a requirement-level FAIL without an exact mapping. The readiness gate still requires explicit PASS for every mandatory Test ID; job health and requirement coverage must be read together.
+
+## 14. Local execution entrypoint
+
+The supported local regression entrypoint is `npm run test:readiness:local`. Its preparation steps, suite order, exit codes, host-only limitations and required result bundle are documented in [LOCAL_READINESS_TESTING.md](./LOCAL_READINESS_TESTING.md). The runner deliberately reports missing full-service-graph and target-host harnesses as BLOCKED; it does not convert those gaps into a pass or claim Production GO.

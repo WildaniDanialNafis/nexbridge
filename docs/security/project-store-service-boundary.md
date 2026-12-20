@@ -53,21 +53,25 @@ Initial operation set:
 | snapshot.create | Broker | project_id |
 | snapshot.inspect_script | Broker | project_id, snapshot_id, digest, source_generation, script_name |
 | workspace.create | Broker | project_id, snapshot_id, digest, source_generation, Executor UID |
+| workspace.open | Executor | workspace_id, project_id, snapshot_id, digest, source_generation, Executor UID |
 | workspace.release | Executor | workspace_id |
 | publication.publish | Executor | workspace_id, approved snapshot identity |
 | publication.status | Broker / Executor (scoped) | transaction_id |
 
 The service slice implements `snapshot.create`, `snapshot.inspect_script`,
-`workspace.create`, and `workspace.release` over a bounded length-prefixed
-Unix socket. It authenticates each accepted connection with kernel SO_PEERCRED,
+`workspace.create`, `workspace.open`, and `workspace.release` over a bounded
+length-prefixed Unix socket. It authenticates each accepted connection with kernel SO_PEERCRED,
 checks the operation-to-UID matrix, enforces an explicit project allowlist,
 requires a service-owned 0710 ACL-free socket parent and a 0660 socket owned by
 the configured Broker group, and returns request-correlated typed success or
 bounded error-code responses. Workspace creation is Broker-only and requires
 the exact project/snapshot/digest/source-generation tuple plus the configured
-Executor UID; the Broker cannot select another UID. The Project Store persists
-a private, read-only ownership record and returns only the opaque workspace ID.
-Release is Executor-only and verifies that the authenticated Executor UID owns
+Executor UID; the Broker cannot select another UID. Workspace descriptor
+opening is Executor-only: the Project Store verifies the complete identity
+tuple against its private ownership record and passes exactly one directory FD
+with SCM_RIGHTS. The Broker cannot open or receive an Executor workspace FD.
+The Project Store persists a private, read-only ownership record and returns
+only the opaque workspace ID to the Broker. Release is Executor-only and verifies that the authenticated Executor UID owns
 the record before removing the workspace. Missing records are treated as an
 already-released result.
 

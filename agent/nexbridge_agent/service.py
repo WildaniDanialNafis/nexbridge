@@ -228,8 +228,8 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     validate_named_group_id("nexbridge-approval", config.socket_gid)
     validate_account_groups(
         config.service_uid,
-        required_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-workspace"},
-        forbidden_groups={"nexbridge-project-write", "nexbridge-executor-rpc"},
+        required_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write", "nexbridge-workspace"},
+        forbidden_groups={"nexbridge-executor-rpc"},
     )
     # The socket is group-readable/writable; fail startup if the configured
     # Broker identity cannot traverse its parent and connect to the socket.
@@ -239,12 +239,15 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     )
     _require_group(config.socket_gid, "Project Store socket")
     validate_named_group_id("nexbridge-workspace", config.workspace_gid)
+    validate_named_group_id("nexbridge-project-write", config.project_write_gid)
     _require_group(config.workspace_gid, "workspace")
+    _require_group(config.project_write_gid, "project-write")
 
     store = ProjectStore(
         source_root=config.source_root,
         store_root=config.store_root,
         workspace_gid=config.workspace_gid,
+        project_write_gid=config.project_write_gid,
     )
     broker_server = ProjectStoreUnixServer(
         socket_path=config.socket_path,

@@ -36,6 +36,8 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Validate TEST-RUN architecture contract
+        run: node scripts/validate-test-architecture.mjs
       - name: Validate registry schema against the canonical registry
         run: node scripts/validate-test-registry-schema.mjs
       - name: Test TEST-RUN GO evaluator and negative controls
@@ -44,7 +46,7 @@ jobs:
         run: node --test scripts/build-readiness-ledger.test.mjs
 
   architecture-validation:
-    name: Testing architecture and evidence contract
+    name: Production coverage and host architecture completeness
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -56,8 +58,8 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Validate test architecture completeness
-        run: node scripts/validate-test-architecture.mjs
+      - name: Validate production coverage and host architecture completeness
+        run: node scripts/validate-production-readiness-architecture.mjs
       - name: Validate canonical requirement-to-test registry
         if: always()
         run: node scripts/validate-test-registry.mjs

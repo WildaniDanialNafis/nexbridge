@@ -22,6 +22,7 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         (project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
         self.env = {
             "NEXBRIDGE_PROJECT_STORE_UID": "993",
+            "NEXBRIDGE_AGENT_UID": "992",
             "NEXBRIDGE_BROKER_UID": "1000",
             "NEXBRIDGE_EXECUTOR_UID": "994",
             "NEXBRIDGE_PROJECT_STORE_SOCKET_GID": "1001",
@@ -37,6 +38,7 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
     def test_loads_explicit_runtime_configuration(self):
         config = load_project_store_config(self.env)
         self.assertEqual(config.service_uid, 993)
+        self.assertEqual(config.agent_uid, 992)
         self.assertEqual(config.broker_uid, 1000)
         self.assertEqual(config.executor_uid, 994)
         self.assertEqual(config.socket_gid, 1001)
@@ -56,6 +58,7 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
     def test_rejects_identity_collisions_and_root_identity(self):
         for key, value in (
             ("NEXBRIDGE_PROJECT_STORE_UID", "1000"),
+            ("NEXBRIDGE_PROJECT_STORE_UID", "992"),
             ("NEXBRIDGE_PROJECT_STORE_UID", "0"),
             ("NEXBRIDGE_EXECUTOR_UID", "993"),
             ("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", "0"),

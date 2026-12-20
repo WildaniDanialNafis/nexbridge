@@ -179,7 +179,7 @@ class OwnerBrokerServer:
         # Broker-only abort operation, never the Executor release operation.
         release = getattr(self.project_store_client, "release_workspace", None)
         if callable(release):
-            release(workspace, workspace.executor_uid)
+            release(workspace=workspace, executor_uid=workspace.executor_uid)
 
     def _snapshot_script(self, project_name: str, argv: list[str]) -> SnapshotScript:
         if (
@@ -422,33 +422,9 @@ class OwnerBrokerServer:
         if peer.uid != self.agent_uid:
             raise PermissionError("UID Agent tidak diizinkan.")
         payload = receive_json(connection)
-        if "action" in payload:
-            result = asyncio.run(self._process_rpc(payload))
-            send_json(connection, result)
-            return
-        if set(payload) != _REQUEST_FIELDS:
-            raise ValueError("Skema permintaan broker tidak valid.")
-        request_id = payload["request_id"]
-        if not isinstance(payload["project"], str) or not isinstance(payload["operation"], str):
-            raise ValueError("Proyek atau operasi tidak valid.")
-        if payload["operation"] not in ONE_SHOT_OPERATIONS:
-            raise PermissionError("Operasi ini wajib memakai RPC process lifecycle khusus.")
-        if not isinstance(payload["argv"], list) or not payload["argv"]:
-            raise ValueError("Argumen eksekusi tidak valid.")
-        if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
-            raise ValueError("Metadata operator tidak valid.")
-        project_path = self._validate_project(payload["project"])
-        if payload["operation"] != "package_script":
-            ApprovalRequest.create(
-                request_id=request_id,
-                project_path=project_path,
-                granted_root=self.granted_root,
-                operation=payload["operation"],
-                argv=payload["argv"],
-                working_directory=project_path,
-            )
-        self._claim_request_id(request_id)
-        result = asyncio.run(self._approve_and_execute(payload))
+        if not isinstance(payload, dict) or "action" not in payload:
+            raise PermissionError("Legacy path-based execution requests are disabled.")
+        result = asyncio.run(self._process_rpc(payload))
         send_json(connection, result)
 
     def bind(self) -> socket.socket:

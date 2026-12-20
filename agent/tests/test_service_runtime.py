@@ -16,6 +16,7 @@ from nexbridge_agent.service_runtime import (
     parse_project_names,
     parse_uid,
     reject_extended_acl,
+    require_distinct_project_store_uids,
     require_distinct_service_uids,
     validate_account_groups,
     validate_agent_metadata_mount,
@@ -100,8 +101,21 @@ class ServiceRuntimeConfigTest(unittest.TestCase):
                     agent_uid=values[0], broker_uid=values[1], executor_uid=values[2]
                 )
 
+    def test_project_store_identity_is_distinct_and_non_root(self):
+        require_distinct_project_store_uids(
+            project_store_uid=1003, broker_uid=1000, executor_uid=1002
+        )
+        for values in ((0, 1000, 1002), (1003, 1003, 1002), (1003, 1000, 1000)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                require_distinct_project_store_uids(
+                    project_store_uid=values[0],
+                    broker_uid=values[1],
+                    executor_uid=values[2],
+                )
+
     def test_runtime_identity_requires_exact_non_root_uid(self):
         validate_service_identity("executor", expected_uid=1002, current_uid=1002)
+        validate_service_identity("project-store", expected_uid=1003, current_uid=1003)
         for role, expected, current in (
             ("executor", 1002, 0),
             ("executor", 1002, 1001),

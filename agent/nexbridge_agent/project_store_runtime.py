@@ -77,6 +77,12 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
     projects = parse_project_names(_required(env, "NEXBRIDGE_PROJECTS"))
     source_root = _absolute_existing_directory(env, "NEXBRIDGE_PROJECT_ROOT")
     validate_project_root(source_root, projects)
+    source_info = source_root.stat(follow_symlinks=False)
+    source_mode = source_info.st_mode & 0o7777
+    if source_info.st_gid != project_write_gid or source_mode & 0o2070 != 0o2070:
+        raise PermissionError("Project root must be setgid and group-writable/searchable by the dedicated project-write group.")
+    if source_info.st_uid == service_uid:
+        raise PermissionError("Project root owner must remain separate from the Project Store service identity.")
     store_root = _absolute_existing_directory(env, "NEXBRIDGE_PROJECT_STORE_ROOT")
     if store_root == source_root or store_root.is_relative_to(source_root) or source_root.is_relative_to(store_root):
         raise ValueError("Project Store storage and source roots must not contain one another.")

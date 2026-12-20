@@ -302,6 +302,7 @@ class HMACGrantAuthority:
     _MAX_TOKEN_BYTES = 8192
     _MAX_PAYLOAD_BYTES = 6144
     _MAX_REPLAY_ENTRIES = 10_000
+    _SIGNATURE_SIZE = hashlib.sha256().digest_size
 
     def __init__(
         self,
@@ -498,7 +499,7 @@ class HMACGrantAuthority:
                 return False
             payload = self._decode_segment(encoded_payload)
             signature = self._decode_segment(encoded_signature)
-            if len(payload) > self._MAX_PAYLOAD_BYTES or len(signature) != hashlib.sha256().digest_size:
+            if len(payload) > self._MAX_PAYLOAD_BYTES or len(signature) != self._SIGNATURE_SIZE:
                 return False
             claims = json.loads(
                 payload.decode("utf-8"),
@@ -562,6 +563,8 @@ class HMACGrantAuthority:
 
 
 class Ed25519GrantSigner(HMACGrantAuthority):
+    _SIGNATURE_SIZE = 64
+
     """Broker-only Ed25519 grant issuer; private key material never leaves Broker."""
 
     def __init__(self, private_key_bytes: bytes, executor_instance_id: str, *, clock=time.time):
@@ -581,6 +584,8 @@ class Ed25519GrantSigner(HMACGrantAuthority):
 
 
 class Ed25519GrantVerifier(HMACGrantAuthority):
+    _SIGNATURE_SIZE = 64
+
     """Executor-only Ed25519 verifier; it contains no signing private key."""
 
     def __init__(self, public_key_bytes: bytes, executor_instance_id: str, *, clock=time.time, consumed_store_path: Path | None = None):

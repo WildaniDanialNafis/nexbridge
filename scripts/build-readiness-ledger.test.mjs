@@ -378,6 +378,9 @@ async function addMappedCiProvenance(paths, { includeCollection }) {
       report_sha256: { [report]: createHash("sha256").update(await readFile(full)).digest("hex") },
     };
     if (job === "dashboard-browser" && includeCollection) {
+      const discoveryPath = "dashboard-discovery.txt";
+      const discovery = mapping.test_path + "\\n" + mapping.test_selector + "\\n";
+      await writeFile(path.join(paths.reports, discoveryPath), discovery);
       const collection = {
         schema_version: 1,
         candidate_sha: sha,
@@ -387,6 +390,11 @@ async function addMappedCiProvenance(paths, { includeCollection }) {
         run_id: "50595808944",
         run_attempt: "1",
         job,
+        execution_command: mapping.command,
+        discovery_report: {
+          path: discoveryPath,
+          sha256: createHash("sha256").update(discovery).digest("hex"),
+        },
         collected_tests: [{
           test_id: "E2E-001",
           mapping_id: mapping.mapping_id,
@@ -407,16 +415,14 @@ async function addMappedCiProvenance(paths, { includeCollection }) {
   }
 }
 
-test("a passing JUnit testcase without a SHA-bound selector collection remains NOT RUN", async t => {
+test("a mapped CI job without a SHA-bound selector collection is rejected", async t => {
   const paths = await fixture(t, "", {
     "E2E-001": { identity: "browser E2E-001 browser round trip" },
   });
   await addMappedCiProvenance(paths, { includeCollection: false });
   const result = run(paths, ["--require-manifests"]);
-  assert.equal(result.status, 0, result.stderr);
-  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
-  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
-  assert.match(ledger.entries.find(item => item.test_id === "E2E-001").reason, /SHA-bound CI test-collection manifest/);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Required SHA-bound test collection manifest is missing/);
 });
 
 test("a passing JUnit testcase with exact SHA-bound selector collection can produce PASS", async t => {

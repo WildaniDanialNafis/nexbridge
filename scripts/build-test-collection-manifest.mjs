@@ -67,7 +67,7 @@ const manifest = {
   job,
   execution_command: executionCommand,
   discovery_report: {
-    path: discoveryPath.replaceAll("\\\\", "/"),
+    path: discoveryPath.replaceAll("\\", "/"),
     sha256: digest(discoveryBytes),
   },
   collected_tests: collected,

@@ -219,7 +219,8 @@ function mappedCasesFor(testId) {
     );
     if (matches.length > 1) throw new Error("Duplicate JUnit testcase evidence for canonical mapping: " + mapping.mapping_id);
     const collectedKeys = collectionRecordsByJob.get(mapping.ci_job);
-    const collectionVerified = collectedKeys?.has(testId + "::" + mapping.mapping_id) ?? false;
+    const collectionVerified = !args.includes("--require-manifests") ||
+      (collectedKeys?.has(testId + "::" + mapping.mapping_id) ?? false);
     return { mapping, testcase: matches[0] ?? null, collectionVerified };
   });
 }

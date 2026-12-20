@@ -63,7 +63,6 @@ if (args.includes("--require-manifests")) {
     "application-quality-evidence.json": { job: "application-quality", report: "test-results/quality-contract-junit.xml" },
     "dashboard-browser-evidence.json": { job: "dashboard-browser", report: "test-results/dashboard-junit.xml" },
     "worker-runtime-evidence.json": { job: "worker-runtime", report: "test-results/worker-runtime-junit.xml" },
-    "application-quality-evidence.json": { job: "application-quality", report: "test-results/quality-contract-junit.xml" },
     "full-service-graph-e2e-evidence.json": { job: "full-service-graph-e2e", report: "agent-e2e-junit.xml" },
   };
   const manifestNames = [

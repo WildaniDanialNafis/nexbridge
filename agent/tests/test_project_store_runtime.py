@@ -14,20 +14,24 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.source = self.root / "source"
         self.storage = self.root / "storage"
         self.runtime = self.root / "runtime"
-        self.source.mkdir()
+        self.source.mkdir(mode=0o700)
+        self.source.chmod(0o2770)
         self.storage.mkdir(mode=0o700)
         self.runtime.mkdir(mode=0o710)
         project = self.source / "demo"
         project.mkdir()
         (project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
+        self.project_write_gid = self.source.stat().st_gid
+        self.socket_gid = self.project_write_gid + 1
+        self.workspace_gid = self.project_write_gid + 2
         self.env = {
             "NEXBRIDGE_PROJECT_STORE_UID": "993",
             "NEXBRIDGE_AGENT_UID": "992",
             "NEXBRIDGE_BROKER_UID": "1000",
             "NEXBRIDGE_EXECUTOR_UID": "994",
-            "NEXBRIDGE_PROJECT_STORE_SOCKET_GID": "1001",
-            "NEXBRIDGE_WORKSPACE_GID": "1002",
-            "NEXBRIDGE_PROJECT_WRITE_GID": "1003",
+            "NEXBRIDGE_PROJECT_STORE_SOCKET_GID": str(self.socket_gid),
+            "NEXBRIDGE_WORKSPACE_GID": str(self.workspace_gid),
+            "NEXBRIDGE_PROJECT_WRITE_GID": str(self.project_write_gid),
             "NEXBRIDGE_PROJECTS": "demo",
             "NEXBRIDGE_PROJECT_ROOT": str(self.source),
             "NEXBRIDGE_PROJECT_STORE_ROOT": str(self.storage),
@@ -44,9 +48,9 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(config.agent_uid, 992)
         self.assertEqual(config.broker_uid, 1000)
         self.assertEqual(config.executor_uid, 994)
-        self.assertEqual(config.socket_gid, 1001)
-        self.assertEqual(config.workspace_gid, 1002)
-        self.assertEqual(config.project_write_gid, 1003)
+        self.assertEqual(config.socket_gid, self.socket_gid)
+        self.assertEqual(config.workspace_gid, self.workspace_gid)
+        self.assertEqual(config.project_write_gid, self.project_write_gid)
         self.assertEqual(config.allowed_projects, frozenset({"demo"}))
         self.assertEqual(config.source_root, self.source.resolve())
         self.assertEqual(config.store_root, self.storage.resolve())
@@ -69,7 +73,9 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
             ("NEXBRIDGE_EXECUTOR_UID", "993"),
             ("NEXBRIDGE_PROJECT_STORE_SOCKET_GID", "0"),
             ("NEXBRIDGE_WORKSPACE_GID", "0"),
-            ("NEXBRIDGE_WORKSPACE_GID", "1001"),
+            ("NEXBRIDGE_WORKSPACE_GID", str(self.socket_gid)),
+            ("NEXBRIDGE_PROJECT_WRITE_GID", "0"),
+            ("NEXBRIDGE_PROJECT_WRITE_GID", str(self.socket_gid)),
         ):
             with self.subTest(key=key, value=value):
                 invalid = dict(self.env)

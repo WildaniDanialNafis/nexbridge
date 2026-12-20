@@ -1275,7 +1275,7 @@ class ProjectStore:
         executor_uid: int,
         execution_status: str,
         transaction_id: str,
-        workspace_digest: str,
+        workspace_digest: str | None = None,
     ) -> dict[str, object]:
         workspace_id = self._validate_snapshot_id(workspace_id)
         snapshot_id = self._validate_snapshot_id(snapshot_id)
@@ -1287,7 +1287,7 @@ class ProjectStore:
             raise ValueError("Publication Executor identity is invalid.")
         if execution_status not in {"completed", "failed", "stopped"}:
             raise PermissionError("Workspace publication requires a terminal Executor process state.")
-        if not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[0-9a-f]{64}", workspace_digest):
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or (workspace_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", workspace_digest)):
             raise ValueError("Publication digest is invalid.")
         with self._publication_lock:
             existing = self._read_publication_journal(transaction_id)
@@ -1300,7 +1300,6 @@ class ProjectStore:
                 "source_generation": source_generation,
                 "process_id": process_id,
                 "execution_status": execution_status,
-                "workspace_digest": workspace_digest,
             }
             if existing is not None:
                 if any(existing.get(key) != value for key, value in identity.items()):
@@ -1352,8 +1351,10 @@ class ProjectStore:
                 workspace_info = os.fstat(workspace_fd)
                 workspace_entries, _workspace_bytes = self._scan(workspace_fd, workspace_info.st_dev)
                 actual_workspace_digest = hashlib.sha256(self._manifest(workspace_entries)).hexdigest()
-                if actual_workspace_digest != workspace_digest:
+                if workspace_digest is not None and actual_workspace_digest != workspace_digest:
                     raise PermissionError("Workspace content digest does not match the publication request.")
+                workspace_digest = actual_workspace_digest
+                identity["workspace_digest"] = workspace_digest
 
                 source_root_fd = os.open(
                     self.source_root,

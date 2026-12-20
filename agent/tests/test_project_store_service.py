@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import os
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from nexbridge_agent.project_store import ProjectStore
+from nexbridge_agent.project_store_service import ProjectStoreUnixServer
+from nexbridge_agent.unix_ipc import receive_json, send_json
+
+
+class ProjectStoreUnixServerTest(unittest.TestCase):
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("Project Store service tests require a non-root service identity.")
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        self.store_root = self.root / "store"
+        self.runtime = self.root / "runtime"
+        self.source.mkdir(mode=0o700)
+        self.store_root.mkdir(mode=0o700)
+        self.runtime.mkdir(mode=0o700)
+        self.runtime.chmod(0o710)
+        self.project = self.source / "demo"
+        self.project.mkdir()
+        (self.project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
+        self.store = ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.socket_path = self.runtime / "project-store.sock"
+        self.broker_uid = os.getuid()
+        self.executor_uid = self.broker_uid + 1
+        self.server = ProjectStoreUnixServer(
+            socket_path=self.socket_path,
+            store=self.store,
+            allowed_projects={"demo"},
+            broker_uid=self.broker_uid,
+            executor_uid=self.executor_uid,
+            socket_gid=os.getgid(),
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _start(self):
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 2
+        while not self.socket_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(self.socket_path.exists(), "Project Store socket did not become ready.")
+        return thread
+
+    def _request(self, value):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(2)
+            client.connect(str(self.socket_path))
+            send_json(client, value)
+            return receive_json(client)
+
+    def test_broker_can_create_allowlisted_snapshot_over_authenticated_socket(self):
+        thread = self._start()
+        try:
+            response = self._request({
+                "version": 1,
+                "request_id": "snapshot-001",
+                "operation": "snapshot.create",
+                "payload": {"project_id": "demo"},
+            })
+            self.assertTrue(response["ok"])
+            self.assertEqual(response["request_id"], "snapshot-001")
+            self.assertEqual(response["result"]["project_id"], "demo")
+            self.assertEqual(len(response["result"]["digest"]), 64)
+        finally:
+            self.server.stop()
+            thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(self.socket_path.exists())
+
+    def test_rejects_project_outside_explicit_allowlist(self):
+        thread = self._start()
+        try:
+            response = self._request({
+                "version": 1,
+                "request_id": "snapshot-002",
+                "operation": "snapshot.create",
+                "payload": {"project_id": "not-granted"},
+            })
+            self.assertFalse(response["ok"])
+            self.assertIn("allowlist", response["error"])
+        finally:
+            self.server.stop()
+            thread.join(timeout=2)
+
+    def test_authorized_but_unimplemented_operations_fail_closed(self):
+        thread = self._start()
+        try:
+            response = self._request({
+                "version": 1,
+                "request_id": "workspace-001",
+                "operation": "workspace.release",
+                "payload": {"workspace_id": "workspace_identifier_123"},
+            })
+            self.assertFalse(response["ok"])
+            self.assertIn("not enabled", response["error"])
+        finally:
+            self.server.stop()
+            thread.join(timeout=2)
+
+    def test_socket_path_collision_is_not_unlinked(self):
+        self.socket_path.touch()
+        with self.assertRaises(FileExistsError):
+            self.server._bind()
+        self.assertTrue(self.socket_path.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

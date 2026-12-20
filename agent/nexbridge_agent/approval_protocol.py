@@ -300,6 +300,40 @@ class WorkspaceApprovalRequest:
         ).encode("utf-8")).hexdigest()
         return cls(request_id, "package_script", digest, project_id, snapshot_id, snapshot_digest, source_generation, workspace_id)
 
+    @classmethod
+    def create_process_stop(
+        cls,
+        *,
+        request_id: str,
+        project_id: str,
+        snapshot_id: str,
+        snapshot_digest: str,
+        source_generation: str,
+        workspace_id: str,
+        process_id: str,
+    ) -> "WorkspaceApprovalRequest":
+        if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
+            raise ValueError("Request ID tidak valid.")
+        if not isinstance(project_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", project_id):
+            raise ValueError("Project ID tidak valid.")
+        if not isinstance(snapshot_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", snapshot_id):
+            raise ValueError("Snapshot ID tidak valid.")
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ValueError("Workspace ID tidak valid.")
+        for value, label in ((snapshot_digest, "Snapshot digest"), (source_generation, "Source generation")):
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ValueError(f"{label} tidak valid.")
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
+            raise ValueError("Process ID tidak valid.")
+        digest = hashlib.sha256(json.dumps(
+            {"operation": "stop_process", "process_id": process_id},
+            ensure_ascii=True, separators=(",", ":"), sort_keys=True,
+        ).encode("utf-8")).hexdigest()
+        return cls(
+            request_id, "stop_process", digest, project_id, snapshot_id,
+            snapshot_digest, source_generation, workspace_id,
+        )
+
     def fingerprint(self) -> str:
         payload = json.dumps({
             "request_id": self.request_id, "operation": self.operation,

@@ -39,7 +39,7 @@ A selected project must be a non-symlink immediate child of `~/Downloads`, conta
 
 ## Process lifecycle
 
-Each managed process has a random process ID, PID, project, command kind, command label, working directory, start time, status, and exit code. Processes are created in a new session/process group. Stop sends SIGTERM, waits up to five seconds, then escalates to SIGKILL. Normal Agent shutdown terminates managed process groups. A bounded output tail and process history are kept in Agent memory. Maximum active processes: eight; history: forty records.
+Each managed process has a random process ID, PID, project, command kind, command label, working directory, start time, status, and exit code. Processes are created in a new session/process group. Stop sends SIGTERM, waits up to five seconds, then escalates to SIGKILL. Normal Agent shutdown terminates managed process groups. In loopback development, a bounded output tail and process history are kept in Agent memory. In isolated Executor mode, process metadata and the bounded output tail are persisted in a dedicated Executor-owned SQLite database, separate from the approval-grant replay database. Interrupted active records are recovered as failed after an Executor restart. One-shot terminal, Bash, and Git operations remain request-scoped and are not part of the durable managed-process table. Maximum active processes: eight; history: forty records.
 
 ## LAN startup lifecycle
 

@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import sys
 import tempfile
 import time
@@ -70,6 +71,27 @@ class ExecutorProcessTableTest(unittest.TestCase):
             self.assertEqual(replay["next_sequence"], 1)
         finally:
             recovered.shutdown()
+
+        with sqlite3.connect(history) as database:
+            database.execute(
+                "UPDATE process_history SET status='running', exit_code=NULL WHERE process_id=?",
+                (started["process_id"],),
+            )
+        after_interruption = ExecutorProcessTable(
+            max_active=2, max_runtime_seconds=10, history_path=history
+        )
+        try:
+            interrupted = after_interruption.read(
+                process_id=started["process_id"], project=self.project
+            )
+            self.assertEqual(interrupted["status"], "failed")
+            self.assertEqual(interrupted["exit_code"], 255)
+            self.assertIn(
+                "Executor restarted",
+                interrupted["lines"][-1]["line"],
+            )
+        finally:
+            after_interruption.shutdown()
 
     def test_process_is_bound_to_its_project(self):
         started = self.start("import time; time.sleep(5)")

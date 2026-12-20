@@ -39,6 +39,7 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 - Owner Broker: runs under the owner login and reads the project manifest to show the exact script body.
 - Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
 - Executor replay database: /var/lib/nexbridge-executor/grant-replay.sqlite3, Executor-owned mode 0600 inside a mode-0700 state directory. The Executor keeps consumed grant nonces across service restarts.
+- Executor process history database: /var/lib/nexbridge-executor/process-history.sqlite3, Executor-owned mode 0600 in the same private state directory. It stores managed process metadata and the bounded output tail, separately from approval replay state. Interrupted active records are recovered as failed after restart. One-shot terminal/Bash/Git requests are not retained in this table.
 - Executor socket: /run/nexbridge-executor/executor.sock, mode 0660, group nexbridge-approval, in a 0750 RuntimeDirectory.
 - Agent-facing Broker socket: Linux abstract socket @nexbridge-agent-broker; every connection is authenticated with SO_PEERCRED and the exact Agent UID.
 

@@ -11,6 +11,7 @@
 - The owner Broker entrypoint requires an interactive stdin/stdout TTY and an accessible /dev/tty. It is not supplied as a background service.
 - The Executor entrypoint validates distinct non-root service UIDs, approval-group membership, explicit project grants, root-owned grant-key file permissions, and an Executor-owned persistent replay database.
 - Consumed HMAC grant nonces can be stored in the persistent Executor replay database and remain rejected after an Executor restart.
+- Managed Executor process metadata and the bounded output tail are stored in a separate Executor-owned SQLite history database with private directory/file permissions. Interrupted active records are marked failed with an explicit recovery log entry after an Executor restart; this is repository-level implementation and still requires host restart validation.
 - Agent and Executor systemd unit templates are provided under deploy/systemd. The Executor unit requires a dedicated user manager; the command launcher applies a transient systemd user-scope sandbox with PrivateUsers, NoNewPrivileges, ProtectSystem, ProtectHome, private temporary/device namespaces, kernel hardening, and project/cache-only writable paths. Protected key/state/socket paths are hidden from command subprocesses.
 - The templates and entrypoints are repository code only. No Linux users/groups, ACLs, project mounts, keys, environment files, services, or host permissions have been created or validated by this change.
 - Package-script approval fingerprints include the exact package.json bytes, but the source tree is still mutable between approval and package-manager file access. Immutable Executor-owned snapshots are not implemented.
@@ -28,7 +29,7 @@ A production release MUST remain blocked until every requirement below has repro
 | Project grants | Explicit grant/revoke workflow; per-project isolation; no wildcard Downloads access; symlink and race-resistant path handling | BLOCKED — static allowlists only; no provisioning/revocation or race-safe handoff |
 | All execution paths | Package scripts, Bash, terminal, Git, process start/read/stop/restart use Broker→Executor; no direct Agent subprocess fallback | PARTIAL — code paths migrated; live service integration not host-tested |
 | Approval integrity | Owner sees exact executable, argv, script content/digest, project and cwd; grant binds all of them, executor instance and expiry; replay/mismatch rejected | PARTIAL — signed grants and persistent Executor nonce storage implemented; no host adversarial proof |
-| Long-running processes | Broker-mediated start/read/stop; stop requires fresh approval; bounded output, process groups, cleanup and restart semantics | PARTIAL — lifecycle RPC and sandbox command builder exist; service runtime and process cleanup unverified on Ubuntu |
+| Long-running processes | Broker-mediated start/read/stop; stop requires fresh approval; bounded output, process groups, cleanup and restart semantics | PARTIAL — lifecycle RPC, sandbox command builder, and bounded persistent process history exist; live service restart, process cleanup, and host recovery unverified on Ubuntu |
 | Audit | Local and remote append-oriented records; audit failure blocks mutations; retention and operational access documented | PARTIAL — local/remote records exist; cryptographic tamper evidence and key lifecycle remain |
 | Network identity | Cloudflare Access enforced for remote dashboard/operator; separate Agent service identity; rate limits and audit verified | PARTIAL — Worker controls exist; account configuration and end-to-end host verification remain |
 | Host integration | Real Ubuntu multi-UID tests for file reads/writes, socket peer identity, grant secrecy, service restart, shutdown and failure injection | BLOCKED — not run |
@@ -45,7 +46,7 @@ A production release MUST remain blocked until every requirement below has repro
 6. Broker, Executor, audit, or grant-key provisioning failure never falls back to Agent-side subprocess execution.
 7. Executor cannot access an ungranted project, including through symlinks, renamed paths, bind-mount changes, or path replacement races.
 8. Command sandboxes cannot read the grant key, replay database, service socket/config, owner home, or Agent state; only the selected project and dedicated cache are writable.
-9. Process output and resource use remain bounded; shutdown and timeout kill the complete process group and transient scope.
+9. Process output and resource use remain bounded; process metadata and output survive Executor restart; shutdown and timeout kill the complete process group and transient scope.
 10. Tests run under actual distinct Linux UIDs and systemd/container policy, not merely mocked credentials or the developer's desktop UID.
 
 ## Evidence policy

@@ -155,7 +155,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         try:
             info = os.fstat(descriptor)
             self.assertEqual(info.st_uid, os.geteuid())
-            self.assertEqual(info.st_gid, os.getegid())
+            self.assertEqual(info.st_gid, self.store.workspace_gid)
             self.assertEqual(info.st_mode & 0o777, 0o770)
         finally:
             os.close(descriptor)

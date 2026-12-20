@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from nexbridge_agent.project_store import ProjectStore
-from nexbridge_agent.project_store_client import ProjectStoreClient
+from nexbridge_agent.project_store_client import BoundWorkspace, ProjectStoreClient
 from nexbridge_agent.project_store_service import ProjectStoreUnixServer
 
 
@@ -143,7 +143,15 @@ class ProjectStoreClientTest(unittest.TestCase):
                 socket_path=self.socket_path,
                 expected_uid=os.getuid(),
             )
-            descriptor = client.open_workspace(workspace)
+            client_workspace = BoundWorkspace(
+                workspace_id=workspace.workspace_id,
+                project_id=workspace.project_id,
+                snapshot_id=workspace.snapshot_id,
+                digest=workspace.digest,
+                source_generation=workspace.source_generation,
+                executor_uid=workspace.executor_uid,
+            )
+            descriptor = client.open_workspace(client_workspace)
             metadata = os.fstat(descriptor)
             self.assertTrue(stat.S_ISDIR(metadata.st_mode))
             self.assertEqual(metadata.st_uid, os.getuid())

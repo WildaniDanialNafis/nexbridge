@@ -1,4 +1,4 @@
-import { readFile, readdir, mkdir, writeFile, access } from "node:fs/promises";
+import { readFile, mkdir, writeFile, access } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 

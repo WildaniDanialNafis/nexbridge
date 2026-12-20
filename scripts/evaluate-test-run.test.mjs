@@ -24,7 +24,7 @@ async function fixture(t) {
   const mappings = [{
     mapping_id: "AUTH-001-python-approval", kind: "automated",
     test_path: "agent/tests/test_approval_protocol.py", test_selector: selector,
-    assertion_id: "grant-binds-argv", report_identity: "AUTH-001 approval",
+    assertion_id: "grant-binds-argv", report_identity: "ApprovalProtocolTest AUTH-001 approval",
     command: "pytest agent/tests/test_approval_protocol.py::ApprovalProtocolTest::test_grant_binds_argv",
     report_path: "report.xml",
     layer: "L2", environment: "ubuntu-24.04-node24-python3",
@@ -331,4 +331,17 @@ test("every mapping for a Test ID must execute and pass", async t => {
   const result = run(paths.bundlePath);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /exact canonical mapping inventory/);
+});
+
+test("a JUnit testcase with only a substring identity match cannot produce GO", async t => {
+  const paths = await fixture(t);
+  const report = "<testsuite><testcase classname=\\"ApprovalProtocolTest\\" name=\\"AUTH-001 approval forged suffix\\"/></testsuite>";
+  await writeFile(path.join(paths.evidence, "report.xml"), report);
+  paths.bundle.results[0].mappings[0].report.sha256 = digest(report);
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "NO-GO");
+  assert.equal(decision.results[0].status, "NOT RUN");
 });

@@ -52,5 +52,92 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self.assertNotIn("cwd", WorkspaceProcessTable.start.__annotations__)
 
 
+    def test_rejects_invalid_runtime_limits(self) -> None:
+        for kwargs in (
+            {"max_active": 0},
+            {"max_active": 9},
+            {"max_active": True},
+            {"max_runtime_seconds": 0},
+            {"max_runtime_seconds": 86401},
+            {"max_runtime_seconds": True},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                WorkspaceProcessTable(**kwargs)
+
+    def test_rejects_invalid_workspace_descriptor_before_spawn(self) -> None:
+        table = WorkspaceProcessTable()
+        with self.assertRaises(ValueError):
+            table.start(
+                identity=identity(),
+                workspace_fd=-1,
+                argv=["/usr/bin/true"],
+                environment={"PATH": "/usr/bin"},
+            )
+        self.assertEqual(table.list(identity=identity()), [])
+        table.shutdown()
+
+    def test_output_ring_buffer_is_bounded_and_reports_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            table = WorkspaceProcessTable()
+            try:
+                started = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "for i in range(125): print(i)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+            process_id = str(started["process_id"])
+            deadline = time.monotonic() + 5
+            result = table.read(process_id=process_id, identity=identity())
+            while result["status"] == "running" and time.monotonic() < deadline:
+                time.sleep(0.02)
+                result = table.read(process_id=process_id, identity=identity())
+            try:
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(len(result["lines"]), 100)
+                self.assertEqual(result["lines"][0]["sequence"], 26)
+                self.assertEqual(result["lines"][-1]["sequence"], 125)
+                self.assertTrue(table.read(
+                    process_id=process_id, identity=identity(), after_sequence=0
+                )["truncated"])
+                self.assertEqual(
+                    [item["line"] for item in table.read(
+                        process_id=process_id, identity=identity(), after_sequence=124
+                    )["lines"]],
+                    ["124"],
+                )
+            finally:
+                table.shutdown()
+
+    def test_read_cursor_and_workspace_ownership_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            table = WorkspaceProcessTable()
+            try:
+                started = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "import time; time.sleep(2)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+            process_id = str(started["process_id"])
+            try:
+                with self.assertRaises(ValueError):
+                    table.read(process_id=process_id, identity=identity(), after_sequence=-1)
+                with self.assertRaises(PermissionError):
+                    table.read(
+                        process_id=process_id,
+                        identity=identity("workspace_987654321"),
+                    )
+                self.assertEqual(table.list(identity=identity("workspace_987654321")), [])
+            finally:
+                table.stop(process_id=process_id, identity=identity())
+
+
 if __name__ == "__main__":
     unittest.main()

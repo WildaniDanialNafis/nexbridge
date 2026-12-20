@@ -259,3 +259,21 @@ test("CI report provenance rejects a report whose bytes changed after manifest c
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /content digest does not match provenance/);
 });
+
+
+test("unmapped JUnit executions remain visible without being promoted to requirement PASS", async t => {
+  const paths = await fixture(t, '<testsuite name="agent"><testcase classname="agent.tests.test_approval" name="test_approval_is_local"/><testcase classname="agent.tests.test_runtime" name="test_runtime_rejects_bad_input"><failure message="bad input"/></testcase><testcase classname="agent.tests.test_skip" name="test_optional"><skipped/></testcase></testsuite>');
+  const result = run(paths);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.deepEqual(ledger.execution_summary, {
+    junit_testcase_count: 3,
+    mapped_testcase_count: 0,
+    unmapped_testcase_count: 3,
+  });
+  assert.deepEqual(ledger.unmapped_testcases.map(item => item.status), [
+    "EXECUTED_UNMAPPED", "FAIL", "NOT RUN",
+  ]);
+  assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
+  assert.equal(ledger.decision, "NO-GO");
+});

@@ -56,5 +56,27 @@ class WorkspaceProcessIdentityTest(unittest.TestCase):
             WorkspaceProcessIdentity.from_workspace(SimpleNamespace(workspace_id="x"))
 
 
+    def test_rejects_project_identifier_boundary_and_control_values(self):
+        invalid = (
+            "", ".", "..", "../demo", "demo/child", r"demo\\child",
+            "demo\x00child", "x" * 129, " leading", "trailing ",
+        )
+        for project_id in invalid:
+            with self.subTest(project_id=project_id), self.assertRaises(ValueError):
+                WorkspaceProcessIdentity(**{**self.values, "project_id": project_id})
+
+    def test_rejects_non_string_identity_fields(self):
+        for field in self.values:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                WorkspaceProcessIdentity(**{**self.values, field: None})
+
+    def test_identity_is_immutable_and_slots_prevent_path_injection(self):
+        identity = WorkspaceProcessIdentity(**self.values)
+        with self.assertRaises((AttributeError, TypeError)):
+            identity.project_path = "/owner/source"
+        with self.assertRaises(AttributeError):
+            _ = identity.__dict__
+
+
 if __name__ == "__main__":
     unittest.main()

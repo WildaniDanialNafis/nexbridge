@@ -74,9 +74,9 @@ package.json SHA-256, and approval fingerprint. The signed grant's existing
 command fingerprint is calculated using the snapshot's package.json SHA-256,
 not by reading the mutable source manifest for its contents.
 
-The signed approval grant now binds the owner-granted project ID, snapshot
-ID, snapshot content digest, source-generation fingerprint, exact request ID,
-operation, and command fingerprint as HMAC-authenticated claims. The Broker
+The version-2 signed approval grant now binds the owner-granted project ID,
+snapshot ID, snapshot content digest, source-generation fingerprint, exact
+request ID, operation, and command fingerprint as HMAC-authenticated claims. The Broker
 carries that same identity tuple in the managed-process RPC. Executor requires
 the complete tuple, derives the project ID from its configured project path,
 rejects a project-ID mismatch, and verifies every claim through the one-time

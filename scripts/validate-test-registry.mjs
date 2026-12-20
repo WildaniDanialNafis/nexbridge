@@ -9,6 +9,7 @@ const matrixBlob = execFileSync("git", ["hash-object", matrixPath], { encoding: 
 const rows = [...matrix.matchAll(/^\|\s*([A-Z][A-Z0-9]*-\d{3})\s*\|\s*(Critical|High|Medium|Low)\s*\|\s*([^|]+)\|/gm)]
   .map(match => ({ test_id: match[1], priority: match[2], requirement: match[3].trim() }));
 const failures = [];
+const coverageGaps = [];
 if (registry.schema_version !== 1) failures.push("Unsupported registry schema_version.");
 if (registry.matrix_blob_sha !== matrixBlob) failures.push("Registry is stale: matrix_blob_sha does not match the checked-out matrix.");
 if (typeof registry.registry_version !== "string" || !registry.registry_version) failures.push("registry_version is required.");
@@ -88,7 +89,8 @@ for (const row of rows) {
   }
   if (item.lifecycle !== "implemented" || item.mappings.length === 0) {
     incomplete.push(row.test_id);
-    failures.push(`${row.test_id}: no verified executable or controlled host mapping (lifecycle=${item.lifecycle}).`);
+    const status = item.lifecycle === "blocked" ? "BLOCKED" : "UNMAPPED";
+    coverageGaps.push(`${status}: ${row.test_id} has no verified executable or controlled host mapping (lifecycle=${item.lifecycle}).`);
   } else {
     mapped.push(row.test_id);
   }
@@ -114,11 +116,16 @@ for (const id of new Set(registryIds)) if (registryIds.filter(value => value ===
 if (registryTests.length !== rows.length) failures.push("Registry record count does not equal the canonical matrix inventory.");
 console.log(`Matrix IDs: ${rows.length}; registry records: ${registryTests.length}`);
 console.log(`Verified mapped requirements: ${mapped.length}/${rows.length}`);
-console.log(`Unmapped requirements: ${incomplete.length}`);
+console.log(`Unmapped or blocked requirements: ${incomplete.length}`);
 if (failures.length) {
-  console.error(`Registry validation: FAIL (${failures.length} findings)`);
+  console.error(`Registry integrity: FAIL (${failures.length} findings)`);
   for (const failure of failures) console.error("FAIL: " + failure);
   process.exitCode = 1;
+} else if (coverageGaps.length) {
+  console.warn(`Registry coverage: INCOMPLETE (${coverageGaps.length} requirements need verified mappings)`);
+  for (const gap of coverageGaps) console.warn(gap);
+  process.exitCode = 2;
 } else {
-  console.log("Registry validation: PASS");
+  console.log("Registry integrity: PASS");
+  console.log("Registry coverage: COMPLETE");
 }

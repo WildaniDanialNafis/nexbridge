@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,9 @@ class WorkspacePackageScriptController:
             or not isinstance(argv[0], str)
             or not Path(argv[0]).is_absolute()
             or Path(argv[0]).name not in _PACKAGE_MANAGERS
-            or argv[1:] != ["run", request.command_sha256 and argv[2]]
+            or argv[1] != "run"
+            or not isinstance(argv[2], str)
+            or not re.fullmatch(r"[A-Za-z0-9:_-]{1,80}", argv[2])
         ):
             raise ValueError("Only an exact package-manager run script is accepted.")
 

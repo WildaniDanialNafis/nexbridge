@@ -188,3 +188,21 @@ This is the canonical inventory of required tests for a Production GO decision. 
 - Landlock system-runtime tests execute successfully with Ubuntu system Python; the earlier hosted-toolcache interpreter issue is avoided by this CI configuration.
 - Newly added Project Store inode, symlink-directory, socket-entry and Unicode-normalization tests were committed after this run and remain **NOT RUN** until a subsequent CI run.
 - Overall result: **FAIL / NO-GO**. Do not interpret the green substeps as a GO decision.
+
+
+## Expanded test execution evidence (2026-12-20)
+
+- Workflow: [Production Readiness run #13](https://github.com/WildaniDanialNafis/nexbridge/actions/runs/50583770551)
+- Tested revision: `f3339c231ee2fbee7fcf8220955104d7cb7eba34d6265cf2421f1da26f33c6f5`
+- Python Agent pytest: **280 PASS / 3 FAIL** (283 collected).
+- Python unittest discovery: **280 PASS / 3 FAIL** (283 collected).
+- Python compileall with `-W error`: **PASS**.
+- The same three architecture contract tests fail in both pytest and unittest; no other Agent test failed.
+- Project Store filesystem tests added in this branch all executed and passed: distinct inodes across source/snapshot/workspace; symlinked directory rejection; Unix socket special-file rejection; non-NFC Unicode path rejection.
+- Existing repository QA: dependency verification PASS; ESLint PASS; Next production build and TypeScript compilation PASS; Bridge tests **12/12 PASS**; Worker tests **5/5 PASS**; Wrangler TOML parse PASS; Agent suite fails on the same three architecture contracts.
+- `npm audit --audit-level=moderate`: PASS, zero reported vulnerabilities.
+- `npx eslint . --max-warnings=0`: PASS, zero ESLint warnings.
+- Next.js reports an informational `No build cache found` warning on the clean runner; it does not fail the build. It remains a CI performance advisory, not an application test failure.
+- Overall readiness CI gate: **FAIL / NO-GO**, correctly blocked by the three active-runtime architecture failures.
+
+The compile step is configured with `if: always()` after dependency installation so syntax/compile evidence is still collected when pytest fails. A failing test suite must not prevent independent checks from running.

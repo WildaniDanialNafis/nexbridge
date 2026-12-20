@@ -162,6 +162,9 @@ class OwnerApprovalBroker:
             argv=argv,
             working_directory=project,
             package_manifest_sha256=package_manifest_sha256,
+            snapshot_id=snapshot_script.snapshot_id if snapshot_script is not None else None,
+            snapshot_digest=snapshot_script.digest if snapshot_script is not None else None,
+            source_generation=snapshot_script.source_generation if snapshot_script is not None else None,
         )
         display_command = (
             _package_script_prompt(argv, request, snapshot_script)

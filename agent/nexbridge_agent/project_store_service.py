@@ -255,7 +255,14 @@ class ProjectStoreUnixServer:
                 send_json(connection, response)
             else:
                 send_json_with_fd(connection, response, workspace_fd)
-        except (OSError, ConnectionError, ValueError):
+        except (OSError, ConnectionError, ValueError) as exc:
+            if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") == "1":
+                try:
+                    fallback = self._error_response(request_id, "descriptor_transfer_failed")
+                    fallback["diagnostic"] = str(exc)
+                    send_json(connection, fallback)
+                except (OSError, ConnectionError, ValueError):
+                    pass
             return
         finally:
             if workspace_fd is not None:

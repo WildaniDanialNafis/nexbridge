@@ -89,6 +89,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             rpc = execute.await_args.kwargs["rpc"]
             self.assertEqual(rpc["operation"], "package_script")
             self.assertEqual(rpc["argv"], ["/usr/bin/npm", "run", "build"])
+            self.assertEqual(rpc["project_id"], snapshot_script.project_id)
             self.assertEqual(rpc["snapshot_id"], snapshot_script.snapshot_id)
             self.assertEqual(rpc["snapshot_digest"], snapshot_script.digest)
             self.assertEqual(rpc["source_generation"], snapshot_script.source_generation)

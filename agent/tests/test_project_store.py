@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from nexbridge_agent.project_store import ProjectStore, ProjectStoreError
+
+
+class ProjectStoreSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        self.store_root = self.root / "store"
+        self.source.mkdir(mode=0o700)
+        self.store_root.mkdir(mode=0o700)
+        self.project = self.source / "demo"
+        self.project.mkdir()
+        (self.project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
+        (self.project / "run.sh").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+        (self.project / "run.sh").chmod(0o755)
+        self.store = ProjectStore(source_root=self.source, store_root=self.store_root)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_snapshot_is_content_addressed_and_read_only(self):
+        snapshot = self.store.create_snapshot("demo")
+        self.assertEqual(len(snapshot.digest), 64)
+        self.assertEqual(snapshot.source_generation, snapshot.digest)
+        snapshot_root = self.store.snapshots_root / snapshot.snapshot_id
+        tree = snapshot_root / "tree"
+        self.assertEqual(tree.stat().st_mode & 0o777, 0o555)
+        self.assertEqual((tree / "package.json").stat().st_mode & 0o777, 0o444)
+        self.assertEqual((tree / "run.sh").stat().st_mode & 0o777, 0o555)
+        self.assertEqual(snapshot.file_count, 2)
+
+    def test_workspace_is_distinct_and_writable(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_workspace(snapshot.snapshot_id)
+        self.assertNotEqual(workspace, self.store.snapshots_root / snapshot.snapshot_id / "tree")
+        self.assertEqual((workspace / "package.json").stat().st_mode & 0o777, 0o644)
+        (workspace / "package.json").write_text('{"changed":true}', encoding="utf-8")
+        self.assertIn("scripts", (self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json").read_text())
+
+    def test_rejects_symlink_and_hardlink_inputs(self):
+        (self.project / "linked").symlink_to(self.project / "package.json")
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_snapshot("demo")
+        (self.project / "linked").unlink()
+        os.link(self.project / "package.json", self.project / "hard-linked")
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_snapshot("demo")
+
+    def test_rejects_special_files(self):
+        os.mkfifo(self.project / "pipe")
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_snapshot("demo")
+
+    def test_rejects_file_and_total_size_limits(self):
+        store = ProjectStore(
+            source_root=self.source,
+            store_root=self.root / "small-store",
+            max_file_bytes=8,
+            max_total_bytes=8,
+        )
+        with self.assertRaises(ProjectStoreError):
+            store.create_snapshot("demo")
+
+    def test_rejects_entry_count_limit(self):
+        store = ProjectStore(
+            source_root=self.source,
+            store_root=self.root / "limited-store",
+            max_files=1,
+        )
+        with self.assertRaises(ProjectStoreError):
+            store.create_snapshot("demo")
+
+    def test_rejects_source_mutation_during_snapshot(self):
+        original = self.store._copy_tree
+
+        def mutate_after_copy(source_fd, destination_fd, device):
+            original(source_fd, destination_fd, device)
+            (self.project / "package.json").write_text('{"changed during capture":true}', encoding="utf-8")
+
+        with patch.object(self.store, "_copy_tree", side_effect=mutate_after_copy):
+            with self.assertRaises(ProjectStoreError):
+                self.store.create_snapshot("demo")
+
+    def test_rejects_snapshot_tampering_before_workspace_creation(self):
+        snapshot = self.store.create_snapshot("demo")
+        target = self.store.snapshots_root / snapshot.snapshot_id / "tree" / "package.json"
+        target.chmod(0o644)
+        target.write_text('{"tampered":true}', encoding="utf-8")
+        with self.assertRaises(ProjectStoreError):
+            self.store.create_workspace(snapshot.snapshot_id)
+
+    def test_rejects_store_root_inside_source_root(self):
+        nested = self.source / "nested-store"
+        nested.mkdir()
+        with self.assertRaises(ValueError):
+            ProjectStore(source_root=self.source, store_root=nested)
+
+    def test_rejects_invalid_project_and_snapshot_identifiers(self):
+        for value in ("../demo", "/demo", "", "a/b"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.store.create_snapshot(value)
+        for value in ("../snapshot", "/snapshot", ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.store.create_workspace(value)
+
+
+if __name__ == "__main__":
+    unittest.main()

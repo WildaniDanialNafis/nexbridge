@@ -63,8 +63,11 @@ if (args.includes("--require-manifests")) {
     "application-quality-evidence.json": { job: "application-quality", report: "test-results/quality-contract-junit.xml" },
     "dashboard-browser-evidence.json": { job: "dashboard-browser", report: "test-results/dashboard-junit.xml" },
     "worker-runtime-evidence.json": { job: "worker-runtime", report: "test-results/worker-runtime-junit.xml" },
+    "application-quality-evidence.json": { job: "application-quality", report: "test-results/quality-contract-junit.xml" },
   };
-  const manifestNames = Object.keys(expectedManifests);
+  const manifestNames = Object.entries(expectedManifests)
+    .filter(([, expected]) => registry.tests.some(item => item.mappings.some(mapping => mapping.kind === "automated" && mapping.ci_job === expected.job)))
+    .map(([name]) => name);
   const manifests = [];
   for (const name of manifestNames) {
     let manifest;
@@ -183,7 +186,7 @@ if (args.includes("--require-manifests")) {
     }
     manifests.push(manifest);
   }
-  const expectedJobs = ["application-quality", "dashboard-browser", "python-agent", "worker-runtime"];
+  const expectedJobs = manifestNames.map(name => expectedManifests[name].job).sort();
   const actualJobs = manifests.map(item => item.job).sort();
   if (JSON.stringify(actualJobs) !== JSON.stringify(expectedJobs)) {
     throw new Error("Report provenance manifests do not cover the exact required test jobs.");

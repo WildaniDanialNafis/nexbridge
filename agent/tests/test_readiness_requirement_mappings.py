@@ -255,3 +255,30 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         """TEST-ID: PROC-012"""
         self._run_case("test_workspace_process_lifecycle_controller", "WorkspaceProcessLifecycleControllerTests", "test_stop_grant_cannot_be_reused_for_another_process")
 
+
+
+    def test_os_001_service_identities_are_distinct(self) -> None:
+        """TEST-ID: OS-001"""
+        self._run_case("test_service_runtime", "ServiceRuntimeConfigTest", "test_service_uids_must_be_distinct_and_non_root")
+        self._run_case("test_service_runtime", "ServiceRuntimeConfigTest", "test_project_store_identity_is_distinct_and_non_root")
+
+    def test_os_005_landlock_is_applied_before_untrusted_exec(self) -> None:
+        """TEST-ID: OS-005"""
+        self._run_case("test_landlock", "LandlockTest", "test_confined_exec_launcher_applies_policy_before_untrusted_command")
+
+    def test_os_006_landlock_limits_access_to_workspace(self) -> None:
+        """TEST-ID: OS-006"""
+        self._run_case("test_landlock", "LandlockTest", "test_workspace_policy_allows_workspace_and_denies_source_and_sibling")
+
+    def test_os_008_landlock_kernel_abi_is_detected(self) -> None:
+        """TEST-ID: OS-008"""
+        self._run_case("test_landlock", "LandlockTest", "test_kernel_exposes_landlock_abi")
+
+    def test_iso_014_workspace_descriptor_is_close_on_exec_and_rejected_when_ambiguous(self) -> None:
+        """TEST-ID: ISO-014"""
+        self._run_case("test_unix_ipc", "UnixIPCTest", "test_round_trips_one_close_on_exec_descriptor")
+        self._run_case(
+            "test_unix_ipc_adversarial",
+            "UnixIPCAdversarialDescriptorTests",
+            "test_rejects_multiple_descriptors_and_closes_every_received_copy",
+        )

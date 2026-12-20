@@ -309,7 +309,7 @@ class ExecutorProcessTable:
             project_path = str(Path(project).resolve(strict=True))
             records = [item for item in records if item.project == project_path]
         merged = {item["process_id"]: item for item in self._history_list(project)}
-        merged.update({item["process_id"]: self._public(item) for item in records})
+        merged.update({item.process_id: self._public(item) for item in records})
         return sorted(merged.values(), key=lambda item: item.get("started_at") or "", reverse=True)[:_MAX_HISTORY]
 
     def _get(self, process_id: str, project: Path) -> _ProcessRecord:

@@ -59,7 +59,8 @@ const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
 
-// Test IDs must occur in executable source, not merely in the matrix or runbook.
+// Only explicit IDs in test declarations count as executable coverage.
+// IDs in comments, fixtures, documentation, validators and ledger tests do not.
 async function sourceFiles(directory) {
   let entries;
   try { entries = await readdir(directory, { withFileTypes: true }); }
@@ -68,19 +69,37 @@ async function sourceFiles(directory) {
   for (const entry of entries) {
     const full = directory + "/" + entry.name;
     if (entry.isDirectory()) files.push(...await sourceFiles(full));
-    else if (entry.isFile() && /\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
+    else if (entry.isFile() && /\\.(?:py|mjs|js|ts|tsx)$/.test(entry.name)) files.push(full);
   }
   return files;
 }
-const executableFiles = (await Promise.all(["agent/tests", "tests", "scripts"].map(sourceFiles))).flat();
-const executableText = (await Promise.all(executableFiles.map(file => readFile(file, "utf8")))).join("\n");
-const executableIds = new Set(executableText.match(/\b[A-Z][A-Z0-9]*-\d{3}\b/g) ?? []);
+const executableFiles = (await Promise.all(["agent/tests", "tests"].map(sourceFiles))).flat();
+const executableIds = new Set();
+for (const file of executableFiles) {
+  const source = await readFile(file, "utf8");
+  // JavaScript, Node and Playwright: the stable ID must lead the test title.
+  for (const match of source.matchAll(/\\b(?:test|it)\\s*\\(\\s*["'`]([A-Z][A-Z0-9]*-\\d{3})\\b/g)) {
+    executableIds.add(match[1]);
+  }
+  // Python: use an explicit TEST-ID marker in the test function docstring.
+  const functions = [...source.matchAll(/^\\s*def\\s+(test_[A-Za-z0-9_]+)\\s*\\([^)]*\\):([\\s\\S]*?)(?=^\\s*def\\s+|^\\s*class\\s+|\\Z)/gm)];
+  for (const fn of functions) {
+    const marker = fn[2].match(/^\\s*["']{3}TEST-ID:\\s*([A-Z][A-Z0-9]*-\\d{3})["']{3}/);
+    if (marker) executableIds.add(marker[1]);
+  }
+}
 const unboundIds = ids.filter(testId => !executableIds.has(testId));
+const fullGraphHarness = "agent/tests/test_full_service_graph_e2e.py";
+const hostFixture = "scripts/run-host-acceptance-fixture.sh";
+let fullGraphHarnessExists = true;
+let hostFixtureExists = true;
+try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; }
+try { await access(hostFixture); } catch { hostFixtureExists = false; }
 const fullGraphText = fullGraphHarnessExists ? await readFile(fullGraphHarness, "utf8") : "";
 const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007", "E2E-008", "E2E-009", "E2E-010"]
-  .filter(testId => !new RegExp("\\\\b" + testId + "\\\\b").test(fullGraphText));
+  .filter(testId => !new RegExp("\\b" + testId + "\\b").test(fullGraphText));
 const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
-const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\\\b" + testId + "\\\\b").test(hostFixtureText));
+const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\b" + testId + "\\b").test(hostFixtureText));
 const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
 const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
 

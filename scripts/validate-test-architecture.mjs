@@ -32,6 +32,7 @@ const harnesses = [
   "agent/tests",
   "scripts/bridge-utils.test.mjs",
   "scripts/build-readiness-ledger.mjs",
+  "scripts/parse-junit-reports.py",
   "scripts/build-readiness-ledger.test.mjs",
 ];
 const missingHarnesses = [];
@@ -54,7 +55,11 @@ const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"');
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
   workflow.includes("test-results/dashboard-junit.xml") &&
-  workflow.includes("test-results/worker-runtime-junit.xml");
+  workflow.includes("test-results/worker-runtime-junit.xml") &&
+  workflow.includes("python-agent-evidence.json") &&
+  workflow.includes("dashboard-browser-evidence.json") &&
+  workflow.includes("worker-runtime-evidence.json") &&
+  workflow.includes("--require-manifests");
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");

@@ -163,10 +163,18 @@ jobs:
           sudo apt-get install --yes python3-cryptography
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
-      - name: Run repository QA suite independently of lint and audit
+      - name: Install pinned Playwright test types required by the TypeScript build
+        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+      - name: Verify Node and repository installation
+        run: npm run verify:install
+      - name: Build application and run TypeScript validation
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run qa:ci
+        run: npm run build
+      - name: Run bridge regression tests
+        run: npm run test:bridge
+      - name: Run Worker unit and configuration tests
+        run: npm run test:worker
 
   dashboard-browser:
     name: Dashboard browser, accessibility and Relay E2E

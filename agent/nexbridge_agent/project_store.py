@@ -414,19 +414,21 @@ class ProjectStore:
                 pass
         shutil.rmtree(path)
 
-    def _copy_tree(self, source_fd: int, destination_fd: int, device: int) -> None:
+    def _copy_tree(self, source_fd: int, destination_fd: int, device: int, *, destination_gid: int | None = None) -> None:
         for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
             metadata = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
-            if metadata.st_dev != device:
+            if metadata.st_dev != device or self._mount_id_at(source_fd, name) != self._mount_id_for_fd(source_fd):
                 raise ProjectStoreError("Snapshot rejects mount crossings.")
             if stat.S_ISDIR(metadata.st_mode):
                 os.mkdir(name, 0o770, dir_fd=destination_fd)
                 src_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=source_fd)
                 dst_child = os.open(name, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=destination_fd)
                 try:
-                    self._copy_tree(src_child, dst_child, device)
+                    if destination_gid is not None:
+                        os.fchown(dst_child, -1, destination_gid)
+                    self._copy_tree(src_child, dst_child, device, destination_gid=destination_gid)
                     os.fsync(dst_child)
-                    os.fchmod(dst_child, 0o555)
+                    os.fchmod(dst_child, 0o2770 if destination_gid is not None else 0o555)
                 finally:
                     os.close(src_child)
                     os.close(dst_child)
@@ -440,7 +442,11 @@ class ProjectStore:
                         written = os.write(target, view)
                         view = view[written:]
                     os.fsync(target)
-                    os.fchmod(target, 0o555 if opened.st_mode & 0o111 else 0o444)
+                    if destination_gid is not None:
+                        os.fchown(target, -1, destination_gid)
+                        os.fchmod(target, 0o770 if opened.st_mode & 0o111 else 0o660)
+                    else:
+                        os.fchmod(target, 0o555 if opened.st_mode & 0o111 else 0o444)
                 finally:
                     os.close(target)
             else:

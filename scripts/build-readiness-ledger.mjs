@@ -1,4 +1,4 @@
-import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, mkdir, writeFile, access } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -30,6 +30,52 @@ if (parser.status !== 0) {
 const parsedReports = JSON.parse(parser.stdout);
 const reportFiles = parsedReports.reportFiles;
 const reportCases = parsedReports.reportCases;
+
+if (args.includes("--require-manifests")) {
+  const manifestNames = ["python-agent-evidence.json", "dashboard-browser-evidence.json", "worker-runtime-evidence.json"];
+  const manifests = [];
+  for (const name of manifestNames) {
+    let manifest;
+    try {
+      manifest = JSON.parse(await readFile(path.join(reportsRoot, name), "utf8"));
+    } catch (error) {
+      throw new Error("Required report provenance manifest is missing or invalid: " + name + " (" + error.message + ")");
+    }
+    if (manifest.schema_version !== 1 || manifest.candidate_sha !== candidateSha) {
+      throw new Error("Report provenance manifest has an unsupported schema or stale candidate SHA: " + name);
+    }
+    if (!Array.isArray(manifest.reports) || !manifest.reports.length) {
+      throw new Error("Report provenance manifest must list at least one report: " + name);
+    }
+    manifests.push(manifest);
+  }
+  const expectedJobs = ["python-agent", "dashboard-browser", "worker-runtime"];
+  const actualJobs = manifests.map(item => item.job).sort();
+  if (JSON.stringify(actualJobs) !== JSON.stringify(expectedJobs)) {
+    throw new Error("Report provenance manifests do not cover the exact required test jobs.");
+  }
+  const declaredReports = new Set();
+  for (const manifest of manifests) {
+    for (const report of manifest.reports) {
+      if (typeof report !== "string" || path.isAbsolute(report) || report.split(/[\\/]/).includes("..")) {
+        throw new Error("Report provenance contains an unsafe report path.");
+      }
+      const fullPath = path.resolve(reportsRoot, report);
+      const rootPath = path.resolve(reportsRoot) + path.sep;
+      if (!fullPath.startsWith(rootPath)) throw new Error("Report provenance path escapes the report directory.");
+      try { await access(fullPath); }
+      catch { throw new Error("A report declared by provenance is missing: " + report); }
+      declaredReports.add(fullPath);
+    }
+  }
+  const parsedPaths = new Set(reportFiles.map(file => path.resolve(file)));
+  for (const report of declaredReports) {
+    if (!parsedPaths.has(report)) throw new Error("A provenance report was not parsed as JUnit XML: " + report);
+  }
+  for (const report of parsedPaths) {
+    if (!declaredReports.has(report)) throw new Error("JUnit report has no matching SHA-bound provenance manifest: " + report);
+  }
+}
 const reportedIds = new Set(reportCases.flatMap(item => item.taggedIds));
 const unknownReportIds = [...reportedIds].filter(testId => !matrixIds.has(testId));
 if (unknownReportIds.length) {

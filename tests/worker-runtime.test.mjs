@@ -61,7 +61,7 @@ test("RELAY-001 Worker rejects unsupported roles before creating a Durable Objec
   assert.equal(response.status, 401);
 });
 
-test("Worker keeps Dashboard requests isolated to the matching device room", async () => {
+test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device room", async () => {
   const agentA = connect("agent", agentToken, "device-a");
   const connectedA = nextMessage(agentA, value => value.type === "connected");
   await connectedA;

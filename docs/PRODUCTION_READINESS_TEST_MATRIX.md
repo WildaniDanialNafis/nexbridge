@@ -26,12 +26,12 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | RUN-001 | Critical | Production entrypoint starts Broker, Project Store and Executor with expected socket identities | `test_service_runtime.py`, integration fixture |
 | RUN-002 | Critical | Broker workspace start obtains snapshot and creates workspace through Project Store | `test_broker_workspace_runtime.py` partial |
 | RUN-003 | Critical | Project Store opens workspace FD for the exact workspace identity | `test_project_store_service.py`, `test_unix_ipc.py` |
-| RUN-004 | Critical | FD transfer reaches active Executor runtime via SCM_RIGHTS | `test_workspace_executor_service.py` partial |
-| RUN-005 | Critical | Active Executor dispatches workspace RPC handler, not legacy handler | New runtime integration test |
+| RUN-004 | Critical | FD transfer reaches active Executor runtime via SCM_RIGHTS | `test_project_store_service.py` proves Project Store socket FD delivery; `test_unix_ipc.py` proves one-FD transport. End-to-end active Executor consumption remains NOT RUN. |
+| RUN-005 | Critical | Active Executor dispatches workspace RPC handler, not legacy handler | `test_active_runtime_architecture_contract.py` currently FAILS against `run_executor()`; new real-socket handler tests prove only the handler/server transport, not active entrypoint wiring. RUN-005 remains FAIL. |
 | RUN-006 | Critical | start/read/list/stop operate only on the same workspace identity | `test_executor_process_rpc.py`, `test_broker_process_rpc.py` partial |
 | RUN-007 | Critical | No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC | Existing Broker workspace tests; expand |
 | RUN-008 | Critical | Legacy path-based process routes are unreachable or fail closed | `test_production_entrypoint_guard.py` partial |
-| RUN-009 | High | Unknown, extra, missing, mistyped and oversized RPC fields fail closed | RPC protocol tests |
+| RUN-009 | High | Unknown, extra, missing, mistyped and oversized RPC fields fail closed | `test_workspace_executor_service.py` (direct schema cases + real Unix-socket legacy-field rejection; CI pending); full schema/fuzz matrix still required |
 | RUN-010 | High | RPC request IDs are correlated and replay-protected across all actions | Existing approval/RPC tests; expand |
 
 ## C. Workspace filesystem isolation

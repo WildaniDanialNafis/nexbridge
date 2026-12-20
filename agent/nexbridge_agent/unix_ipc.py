@@ -159,15 +159,22 @@ def receive_json_with_optional_fd(
     )
     received: list[int] = []
     try:
+        unexpected_ancillary = False
+        malformed_rights = False
+        for level, kind, payload in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                values = array.array("i")
+                if len(payload) % values.itemsize:
+                    malformed_rights = True
+                usable = len(payload) - (len(payload) % values.itemsize)
+                values.frombytes(payload[:usable])
+                received.extend(values)
+            else:
+                unexpected_ancillary = True
         if message_flags & (getattr(socket, "MSG_CTRUNC", 0) | getattr(socket, "MSG_TRUNC", 0)):
             raise ValueError("Ancillary data Unix socket terpotong.")
-        for level, kind, payload in ancillary:
-            if level != socket.SOL_SOCKET or kind != socket.SCM_RIGHTS:
-                raise ValueError("Ancillary data Unix socket tidak diizinkan.")
-            values = array.array("i")
-            usable = len(payload) - (len(payload) % values.itemsize)
-            values.frombytes(payload[:usable])
-            received.extend(values)
+        if unexpected_ancillary or malformed_rights:
+            raise ValueError("Ancillary data Unix socket tidak diizinkan.")
         if len(received) > 1:
             raise ValueError("Handoff tidak boleh membawa lebih dari satu file descriptor.")
         if len(header_part) > _FRAME_LENGTH.size:

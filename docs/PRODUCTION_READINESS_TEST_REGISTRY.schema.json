@@ -18,15 +18,15 @@
       "type": "string",
       "minLength": 1
     },
-    "matrix_sha256": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
-    },
     "tests": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/test"
       }
+    },
+    "matrix_blob_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   },
   "$defs": {

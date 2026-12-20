@@ -206,10 +206,87 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Install system Python test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-pytest python3-cryptography
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
       - name: Install pinned browser test runner types
         run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+      - name: Discover quality contract selectors
+        id: quality-discovery
+        run: |
+          set -o pipefail
+          node --test --test-reporter=spec tests/quality-contract.test.mjs 2>&1 | sed "s|^|tests/quality-contract.test.mjs |" | tee quality-contract-discovery.txt
+      - name: Run quality contract assertions with JUnit
+        id: quality-contracts
+        run: |
+          mkdir -p test-results
+          node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs
+      - name: Preserve NOT RUN report if quality runner cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/quality-contract-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > test-results/quality-contract-junit.xml
+          fi
+      - name: Build quality selector collection manifest
+        if: always() && steps.quality-discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \\
+            --job application-quality \\
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \\
+            --discovery-report quality-contract-discovery.txt \\
+            --output application-quality-collection.json \\
+            --execution-command "node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
+      - name: Write quality evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/quality-contract-junit.xml"];
+          const collection = "application-quality-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "application-quality") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("application-quality-evidence.json", JSON.stringify(manifest, null, 2) + "\\n");
+          NODE
+      - name: Upload quality reports and provenance
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: application-quality-results
+          path: |
+            test-results/quality-contract-junit.xml
+            quality-contract-discovery.txt
+            application-quality-collection.json
+            application-quality-evidence.json
+          if-no-files-found: error
       - name: Require zero ESLint warnings
         id: lint
         run: npx eslint . --max-warnings=0

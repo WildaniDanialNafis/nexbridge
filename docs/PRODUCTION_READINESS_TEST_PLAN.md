@@ -1,7 +1,7 @@
 # NexBridge Production Readiness Test Plan
 
 **Status:** Test-first readiness program — baseline not yet certified  
-**Scope anchor:** Broker–Project Store–Executor isolation and production readiness  
+**Scope anchor:** Complete NexBridge application — Dashboard, Worker/Relay, bridge, Agent, Broker, Project Store, Executor, cross-component workflows and supported Ubuntu host acceptance  
 **Starting revision:** `49c0cb00eaa9fce28773eebd3dffd19900ea797975b31311f962e810f65af860` (PR #64 head)  
 **Test branch:** `test/production-readiness-suite`
 

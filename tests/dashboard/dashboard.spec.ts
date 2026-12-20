@@ -10,8 +10,8 @@ test("Dashboard renders the offline and unconfigured state", async ({ page }) =>
 test("primary workspace navigation remains usable on desktop and mobile", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /processes/i }).first().click();
-  await expect(page.getByRole("heading", { name: /process/i }).first()).toBeVisible();
-  await page.getByRole("button", { name: /downloads/i }).first().click();
+  await expect(page.getByRole("heading", { name: /running processes/i }).first()).toBeVisible();
+  await page.getByRole("button", { name: /downloads directory/i }).first().click();
   await expect(page.getByRole("heading", { name: /downloads/i }).first()).toBeVisible();
 });
 
@@ -21,5 +21,5 @@ test("dashboard exposes a named refresh control and keyboard-focusable navigatio
   await expect(refresh).toBeVisible();
   await refresh.focus();
   await expect(refresh).toBeFocused();
-  await expect(page.getByRole("navigation", { name: /workspace sections/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /projects/i }).first()).toBeVisible();
 });

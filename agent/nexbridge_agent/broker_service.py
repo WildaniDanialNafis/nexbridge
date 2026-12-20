@@ -261,9 +261,8 @@ class OwnerBrokerServer:
                 rpc=rpc,
                 grant=grant,
             )
-            if isinstance(result, dict) and result.get("ok") is True and result.get("status") == "stopped":
-                with self._workspace_lock:
-                    self._workspace_by_process_id.pop(process_id, None)
+            # Keep the mapping after stop so read/list can still retrieve final
+            # output and terminal status for this process during this Broker session.
             return result
 
         if action == "read":

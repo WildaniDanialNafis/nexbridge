@@ -50,6 +50,8 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                 snapshot_id="snapshot_identifier_rpc",
                 digest="a" * 64,
                 source_generation="b" * 64,
+                file_count=1,
+                total_bytes=128,
                 script_name="dev",
                 script_body="node server.js",
                 package_json_sha256=hashlib.sha256(package_manifest.encode("utf-8")).hexdigest(),

@@ -970,3 +970,27 @@ class ProjectStore:
                 workspace_id=workspace_id,
                 executor_uid=executor_uid,
             )
+
+    def abort_bound_workspace(self, *, workspace_id: str) -> bool:
+        """Broker may abort only a workspace that Executor has never opened."""
+        workspace_id = self._validate_snapshot_id(workspace_id)
+        with self._workspace_lock:
+            record_path = self.workspace_records_root / f"{workspace_id}.json"
+            try:
+                info = record_path.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400:
+                    raise ProjectStoreError("Workspace ownership record is not immutable.")
+                record = json.loads(record_path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return False
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+            if record.get("workspace_id") != workspace_id or record.get("state") != "created":
+                raise PermissionError("Broker may abort only a workspace that Executor has not opened.")
+            executor_uid = record.get("executor_uid")
+            if type(executor_uid) is not int or executor_uid <= 0:
+                raise ProjectStoreError("Workspace Executor identity is invalid.")
+            return self._release_bound_workspace_unlocked(
+                workspace_id=workspace_id,
+                executor_uid=executor_uid,
+            )

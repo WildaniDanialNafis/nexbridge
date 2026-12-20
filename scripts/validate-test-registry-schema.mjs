@@ -58,6 +58,14 @@ if (!schema || schema.type !== "object" || !schema.$defs?.test?.properties?.mapp
       if (item.mappings !== undefined && Array.isArray(item.mappings)) {
         item.mappings.forEach((mapping, mappingIndex) => {
           checkObject(mapping, mappingDefinition, label + ".mappings[" + mappingIndex + "]");
+          if (mapping.kind === "automated" &&
+              ["test_path", "test_selector", "assertion_id", "command", "report_path", "report_identity"].some(key => !mapping[key])) {
+            errors.push(label + ".mappings[" + mappingIndex + "] automated mapping is missing selector/assertion/report fields.");
+          }
+          if (mapping.kind === "host_procedure" &&
+              (mapping.requires_target_host !== true || !mapping.procedure || mapping.evidence_format !== "host-attestation")) {
+            errors.push(label + ".mappings[" + mappingIndex + "] host procedure is missing target-host attestation requirements.");
+          }
         });
       }
     });

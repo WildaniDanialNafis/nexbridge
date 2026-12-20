@@ -137,7 +137,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: dashboard-browser-results
-          path: test-results/
+          path: test-results/dashboard-junit.xml
           if-no-files-found: error
 
   worker-runtime:

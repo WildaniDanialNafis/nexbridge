@@ -1,0 +1,83 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+
+const port = 8791;
+const base = `http://127.0.0.1:${port}`;
+const agentToken = "test-agent-token";
+const dashboardToken = "test-dashboard-token";
+let processHandle;
+let output = "";
+
+async function waitForServer() {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (processHandle.exitCode !== null) throw new Error(`Wrangler exited early:\n${output}`);
+    try {
+      const response = await fetch(base);
+      if (response.ok) return;
+    } catch { /* server is still starting */ }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`Wrangler did not become ready:\n${output}`);
+}
+
+function connect(role, token, device = "runtime-test-device") {
+  return new WebSocket(`ws://127.0.0.1:${port}/ws/${device}?role=${role}&token=${token}`);
+}
+
+function nextMessage(socket, predicate = () => true, timeout = 8_000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for Worker WebSocket message")), timeout);
+    const onMessage = event => {
+      let value;
+      try { value = JSON.parse(String(event.data)); } catch { return; }
+      if (!predicate(value)) return;
+      clearTimeout(timer);
+      socket.removeEventListener("message", onMessage);
+      resolve(value);
+    };
+    socket.addEventListener("message", onMessage);
+  });
+}
+
+before(async () => {
+  processHandle = spawn("npx", [
+    "wrangler", "dev", "--config", "worker/wrangler.toml", "--local",
+    "--ip", "127.0.0.1", "--port", String(port),
+    "--var", `AGENT_TOKEN:${agentToken}`,
+    "--var", `DASHBOARD_TOKEN:${dashboardToken}`,
+  ], { stdio: ["ignore", "pipe", "pipe"] });
+  processHandle.stdout.on("data", chunk => { output += chunk.toString(); });
+  processHandle.stderr.on("data", chunk => { output += chunk.toString(); });
+  await waitForServer();
+});
+
+after(() => {
+  if (processHandle && processHandle.exitCode === null) processHandle.kill("SIGTERM");
+});
+
+test("Worker rejects invalid credentials before WebSocket upgrade", async () => {
+  const response = await fetch(`${base}/ws/runtime-test-device?role=dashboard&token=wrong`, {
+    headers: { Upgrade: "websocket" },
+  });
+  assert.equal(response.status, 401);
+});
+
+test("Worker runtime authenticates both roles and routes messages through Durable Object", async () => {
+  const agent = connect("agent", agentToken);
+  const agentConnected = nextMessage(agent, value => value.type === "connected");
+  await agentConnected;
+
+  const dashboard = connect("dashboard", dashboardToken);
+  const dashboardOnline = nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+  await dashboardOnline;
+
+  const forwarded = nextMessage(agent, value => value.type === "list_projects" && value.request_id === "runtime-projects-1");
+  dashboard.send(JSON.stringify({ type: "list_projects", request_id: "runtime-projects-1" }));
+  const message = await forwarded;
+  assert.equal(message.request_id, "runtime-projects-1");
+
+  agent.close();
+  dashboard.close();
+});

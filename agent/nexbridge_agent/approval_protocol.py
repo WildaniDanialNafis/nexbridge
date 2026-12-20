@@ -167,6 +167,7 @@ class ApprovalRequest:
     project_path: str
     operation: str
     command_sha256: str
+    project_id: str | None = None
     snapshot_id: str | None = None
     snapshot_digest: str | None = None
     source_generation: str | None = None
@@ -219,6 +220,7 @@ class ApprovalRequest:
                 operation=operation,
                 _package_manifest_sha256=package_manifest_sha256,
             ),
+            project_id=project.name if operation == "package_script" else None,
             snapshot_id=snapshot_id,
             snapshot_digest=snapshot_digest,
             source_generation=source_generation,
@@ -231,6 +233,7 @@ class ApprovalRequest:
                 "project_path": self.project_path,
                 "operation": self.operation,
                 "command_sha256": self.command_sha256,
+                "project_id": self.project_id,
                 "snapshot_id": self.snapshot_id,
                 "snapshot_digest": self.snapshot_digest,
                 "source_generation": self.source_generation,
@@ -413,6 +416,7 @@ class HMACGrantAuthority:
                 "project_path": request.project_path,
                 "operation": request.operation,
                 "command_sha256": request.command_sha256,
+                "project_id": request.project_id,
                 "snapshot_id": request.snapshot_id,
                 "snapshot_digest": request.snapshot_digest,
                 "source_generation": request.source_generation,
@@ -522,6 +526,7 @@ class HMACGrantAuthority:
             "project_path": request.project_path,
             "operation": request.operation,
             "command_sha256": request.command_sha256,
+            "project_id": request.project_id,
             "snapshot_id": request.snapshot_id,
             "snapshot_digest": request.snapshot_digest,
             "source_generation": request.source_generation,

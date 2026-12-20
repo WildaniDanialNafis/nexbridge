@@ -125,6 +125,7 @@ test("duplicate results and unsafe evidence paths are rejected", async t => {
   assert.notEqual(duplicate.status, 0);
   assert.match(duplicate.stderr, /Duplicate Test ID results/);
 
+  paths.bundle.results = [paths.bundle.results[0]];
   paths.bundle.results[0].mappings[0].report.path = "../outside.xml";
   await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
   const traversal = run(paths.bundlePath);

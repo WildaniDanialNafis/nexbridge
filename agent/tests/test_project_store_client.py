@@ -74,7 +74,7 @@ class ProjectStoreClientTest(unittest.TestCase):
             self.assertEqual(inspected.script_body, "next build")
             self.assertEqual(len(inspected.snapshot_id), 24)
             self.assertEqual(len(inspected.digest), 64)
-            self.assertEqual(len(inspected.source_generation), 32)
+            self.assertEqual(len(inspected.source_generation), 64)
             self.assertEqual(len(inspected.package_json_sha256), 64)
         finally:
             self.server.stop()

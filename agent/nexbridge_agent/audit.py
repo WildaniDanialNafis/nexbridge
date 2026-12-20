@@ -47,6 +47,20 @@ class AuditLog:
             metadata = os.fstat(descriptor)
             if not stat.S_ISREG(metadata.st_mode):
                 raise OSError("Audit log target must be a regular file.")
+            if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
+                raise PermissionError("Audit log must be owned by the service account and private.")
+            # Validate the complete existing journal before appending. A corrupt
+            # prefix must never be made to look healthy by adding a valid record.
+            with os.fdopen(os.dup(descriptor), "rb") as existing:
+                for line_number, line in enumerate(existing, start=1):
+                    if not line.endswith(b"\\n"):
+                        raise ValueError(f"Audit journal has an incomplete record at line {line_number}.")
+                    try:
+                        record = json.loads(line)
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise ValueError(f"Audit journal is corrupt at line {line_number}.") from exc
+                    if not isinstance(record, dict) or not isinstance(record.get("event"), str):
+                        raise ValueError(f"Audit journal record {line_number} has an invalid schema.")
             os.fchmod(descriptor, 0o600)
             view = memoryview(encoded)
             while view:

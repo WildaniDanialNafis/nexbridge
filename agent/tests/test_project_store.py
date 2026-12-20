@@ -356,5 +356,35 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             )
             self.assertEqual(unmounted.returncode, 0, unmounted.stderr)
 
+    def test_workspace_cannot_be_released_while_a_process_is_active(self):
+        """TEST-ID: ISO-015"""
+        snapshot = self.store.create_snapshot("demo")
+        record = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        workspace_path = self.store.workspaces_root / record.workspace_id
+        process = subprocess.Popen(
+            [os.sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=workspace_path,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            released = self.store.release_bound_workspace(
+                workspace_id=record.workspace_id,
+                executor_uid=os.geteuid(),
+            )
+            self.assertFalse(
+                released,
+                "Project Store released a workspace while a child process still had it as cwd.",
+            )
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
 if __name__ == "__main__":
     unittest.main()

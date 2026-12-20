@@ -281,9 +281,8 @@ jobs:
       - name: Discover Dashboard browser test selectors
         id: discovery
         run: |
-          mkdir -p test-results
           set -o pipefail
-          npx playwright test --list --reporter=list | tee test-results/dashboard-discovery.txt
+          npx playwright test --list --reporter=list | tee dashboard-discovery.txt
       - name: Run Dashboard browser tests
         env:
           CI: "true"
@@ -302,7 +301,7 @@ jobs:
           node scripts/build-test-collection-manifest.mjs \
             --job dashboard-browser \
             --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
-            --discovery-report test-results/dashboard-discovery.txt \
+            --discovery-report dashboard-discovery.txt \
             --output dashboard-browser-collection.json \
             --execution-command "npm run test:dashboard:browser"
 
@@ -349,6 +348,7 @@ jobs:
           name: dashboard-browser-results
           path: |
             test-results/
+            dashboard-discovery.txt
             dashboard-browser-collection.json
             dashboard-browser-evidence.json
           if-no-files-found: error
@@ -376,14 +376,14 @@ jobs:
         run: |
           mkdir -p test-results
           set -o pipefail
-          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | tee test-results/worker-runtime-discovery.txt
+          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | tee worker-runtime-discovery.txt
       - name: Build Worker selector collection manifest
-        if: always() && hashFiles('test-results/worker-runtime-discovery.txt') != ''
+        if: always() && hashFiles('worker-runtime-discovery.txt') != ''
         run: |
           node scripts/build-test-collection-manifest.mjs \
             --job worker-runtime \
             --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
-            --discovery-report test-results/worker-runtime-discovery.txt \
+            --discovery-report worker-runtime-discovery.txt \
             --output worker-runtime-collection.json \
             --execution-command "npm run test:worker:runtime"
       - name: Preserve a NOT RUN report when Worker tests cannot emit JUnit
@@ -436,7 +436,7 @@ jobs:
           name: worker-runtime-results
           path: |
             test-results/worker-runtime-junit.xml
-            test-results/worker-runtime-discovery.txt
+            worker-runtime-discovery.txt
             worker-runtime-collection.json
             worker-runtime-evidence.json
           if-no-files-found: error

@@ -113,15 +113,15 @@ class WorkspaceProcessTable:
                 if not chunk:
                     break
                 pending.extend(chunk)
-                while b"\\n" in pending:
-                    raw, _, remainder = pending.partition(b"\\n")
+                while b"\n" in pending:
+                    raw, _, remainder = pending.partition(b"\n")
                     pending = bytearray(remainder)
-                    self._append(record, raw.decode("utf-8", errors="replace").rstrip("\\r"))
+                    self._append(record, raw.decode("utf-8", errors="replace").rstrip("\r"))
                 if len(pending) > 16 * 1024:
                     self._append(record, pending[:_MAX_LINE_CHARS].decode("utf-8", errors="replace") + " … [line truncated]")
                     pending.clear()
             if pending:
-                self._append(record, pending.decode("utf-8", errors="replace").rstrip("\\r"))
+                self._append(record, pending.decode("utf-8", errors="replace").rstrip("\r"))
         finally:
             stream.close()
 

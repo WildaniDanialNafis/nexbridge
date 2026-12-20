@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from .approval_protocol import HMACGrantAuthority, SignedApprovalGrant, WorkspaceApprovalRequest
+from .approval_protocol import Ed25519GrantVerifier, SignedApprovalGrant, WorkspaceApprovalRequest
 from .project_store_client import BoundWorkspace, ProjectStoreClient
 from .workspace_process_identity import WorkspaceProcessIdentity
 from .workspace_process_table import WorkspaceProcessTable
@@ -30,14 +30,14 @@ class WorkspacePackageScriptController:
         *,
         project_store_client: ProjectStoreClient,
         executor_uid: int,
-        authority: HMACGrantAuthority,
+        authority: Ed25519GrantVerifier,
         process_table: WorkspaceProcessTable | None = None,
     ) -> None:
         if not isinstance(project_store_client, ProjectStoreClient):
             raise ValueError("Authenticated Project Store client is required.")
         if type(executor_uid) is not int or executor_uid <= 0 or executor_uid != os.geteuid():
             raise PermissionError("Configured Executor UID must match the current non-root process identity.")
-        if not isinstance(authority, HMACGrantAuthority):
+        if not isinstance(authority, Ed25519GrantVerifier):
             raise ValueError("Executor grant verifier is required.")
         self.project_store_client = project_store_client
         self.executor_uid = executor_uid

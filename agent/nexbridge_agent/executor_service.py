@@ -24,7 +24,10 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> ApprovalRequest:
     required = {"request_id", "project_path", "operation", "argv", "cwd"}
-    if set(payload) != required:
+    operation = payload.get("operation")
+    snapshot_fields = {"snapshot_id", "snapshot_digest", "source_generation"}
+    expected = required | (snapshot_fields if operation == "package_script" else set())
+    if set(payload) != expected:
         raise ValueError("Skema permintaan executor tidak valid.")
     if not isinstance(payload["argv"], list):
         raise ValueError("Argumen executor tidak valid.")
@@ -35,6 +38,9 @@ def _request_from_payload(payload: dict[str, Any], granted_root: Path) -> Approv
         operation=payload["operation"],
         argv=payload["argv"],
         working_directory=Path(payload["cwd"]),
+        snapshot_id=payload.get("snapshot_id"),
+        snapshot_digest=payload.get("snapshot_digest"),
+        source_generation=payload.get("source_generation"),
     )
 
 
@@ -85,7 +91,10 @@ class ExecutorRequestHandler:
         if action == "start":
             if set(envelope) != {"rpc", "grant"}:
                 raise ValueError("Process start wajib membawa tepat satu grant.")
-            required = {"action", "request_id", "project_path", "operation", "argv", "cwd"}
+            required = {
+                "action", "request_id", "project_path", "operation", "argv", "cwd",
+                "snapshot_id", "snapshot_digest", "source_generation",
+            }
             if set(rpc) != required or rpc["operation"] != "package_script":
                 raise ValueError("Skema process start tidak valid.")
             token = envelope["grant"]

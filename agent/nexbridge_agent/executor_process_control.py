@@ -126,6 +126,14 @@ class ExecutorProcessController:
             operation="package_script",
             argv=argv,
         )
+        if (
+            request is None
+            or request.project_id != project.name
+            or not request.snapshot_id
+            or not request.snapshot_digest
+            or not request.source_generation
+        ):
+            raise PermissionError("Package script grant is not bound to the requested Project Store snapshot.")
         self._validate_package_script(project, argv)
         if command_digest(argv, project, operation="package_script") != request.command_sha256:
             raise PermissionError("package.json changed before executor process launch.")

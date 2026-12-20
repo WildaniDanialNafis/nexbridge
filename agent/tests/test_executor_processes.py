@@ -150,7 +150,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
             self.assertEqual(interrupted["exit_code"], 255)
             lines = [line["line"] for line in interrupted["lines"]]
             self.assertIn("recovery-output", lines)
-            self.assertIn("Executor restarted while process was active; recovery required.", lines[-1])
+            self.assertIn("Executor restarted; the previous managed process was interrupted.", lines[-1])
         finally:
             recovered.shutdown()
 

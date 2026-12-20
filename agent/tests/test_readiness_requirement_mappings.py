@@ -205,3 +205,53 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         """TEST-ID: PROC-006"""
         self._run_case("test_executor_processes", "ExecutorProcessTableTest", "test_completed_process_history_and_output_survive_table_restart")
 
+
+    def test_base_003_dashboard_cannot_bypass_local_approval(self) -> None:
+        """TEST-ID: BASE-003"""
+        self._run_case("test_agent_audit", "AgentAuditIntegrationTest", "test_dashboard_approval_flag_cannot_bypass_local_agent_approval")
+
+
+    def test_base_005_package_script_requires_bound_manifest_approval(self) -> None:
+        """TEST-ID: BASE-005"""
+        self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_package_script_approval_uses_authenticated_snapshot_content")
+
+
+    def test_base_006_git_operations_require_exact_argv_approval(self) -> None:
+        """TEST-ID: BASE-006"""
+        self._run_case("test_approval_protocol", "ApprovalRequestTest", "test_git_operation_labels_require_exact_git_argument_shapes")
+
+
+    def test_auth_009_local_approval_rejects_stale_challenge(self) -> None:
+        """TEST-ID: AUTH-009"""
+        self._run_case("test_approval", "LocalApprovalGateTest", "test_rejects_a_stale_or_incorrect_challenge")
+
+
+    def test_auth_010_audit_write_failure_closes_descriptor(self) -> None:
+        """TEST-ID: AUTH-010"""
+        self._run_case("test_audit", "AuditLogTest", "test_closes_descriptor_when_write_fails")
+
+
+    def test_auth_011_audit_records_are_private_jsonl(self) -> None:
+        """TEST-ID: AUTH-011"""
+        self._run_case("test_audit", "AuditLogTest", "test_appends_jsonl_records_with_private_permissions")
+
+
+    def test_proc_008_one_shot_client_cannot_use_managed_process_lifecycle(self) -> None:
+        """TEST-ID: PROC-008"""
+        self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_one_shot_client_rejects_process_lifecycle_operations")
+
+
+    def test_proc_009_invalid_process_runtime_limits_fail_closed(self) -> None:
+        """TEST-ID: PROC-009"""
+        self._run_case("test_workspace_process_table", "WorkspaceProcessTableTests", "test_rejects_invalid_runtime_limits")
+
+
+    def test_proc_010_concurrent_audit_records_remain_complete(self) -> None:
+        """TEST-ID: PROC-010"""
+        self._run_case("test_audit", "AuditLogTest", "test_concurrent_records_remain_complete_json_lines")
+
+
+    def test_proc_012_stop_grant_cannot_be_reused(self) -> None:
+        """TEST-ID: PROC-012"""
+        self._run_case("test_workspace_process_lifecycle_controller", "WorkspaceProcessLifecycleControllerTests", "test_stop_grant_cannot_be_reused_for_another_process")
+

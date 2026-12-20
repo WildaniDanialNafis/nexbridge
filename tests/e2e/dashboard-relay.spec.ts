@@ -31,7 +31,7 @@ test("E2E-001 Dashboard observes the authenticated Agent through the real local 
   }
 });
 
-test("E2E-002 Dashboard folder refresh traverses the real Worker and Agent protocol boundary", async ({ page }) => {
+test("Dashboard folder refresh traverses the real Worker and Agent protocol boundary", async ({ page }) => {
   const agent = await connectAgent();
   const received: string[] = [];
   agent.addEventListener("message", event => {

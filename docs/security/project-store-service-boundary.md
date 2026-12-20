@@ -63,17 +63,27 @@ kernel SO_PEERCRED, checks the operation-to-UID matrix, enforces an explicit
 project allowlist, requires a service-owned 0710 ACL-free socket parent and a
 0660 socket owned by the configured Broker group, and returns request-correlated
 typed success or bounded error-code responses.
-`snapshot.inspect_script` accepts only an allowlisted project and a complete
-snapshot identity tuple. It revalidates the stored manifest against the snapshot
-tree, then returns only one named package script (bounded to 8,000 characters)
-and the package.json SHA-256. It never accepts a filesystem path or returns the
-whole manifest. This lets the Broker prepare an approval prompt from immutable
-snapshot content; it does not yet bind the Executor grant or execution to a
-snapshot/workspace.
+
+The Owner Broker now uses a dedicated Project Store client. The client verifies
+the connected peer UID, request/response correlation, exact response schemas,
+and the snapshot identity echoed by `snapshot.inspect_script`. For each
+`package_script` approval, Broker requests a fresh snapshot and retrieves only
+the requested script from that immutable snapshot. The approval prompt displays
+the script body, snapshot ID, content digest, source-generation fingerprint,
+package.json SHA-256, and approval fingerprint. The signed grant's existing
+command fingerprint is calculated using the snapshot's package.json SHA-256,
+not by reading the mutable source manifest for its contents.
+
+This is deliberately not yet a snapshot-bound execution grant: the signed
+grant still carries the legacy project path and command fingerprint, and does
+not carry snapshot_id, digest, or source_generation as separate claims.
+Executor still executes against the legacy source project path. Therefore this
+change makes the approval prompt's script provenance trustworthy but does not
+close the approval-to-execution TOCTOU gap or isolate Executor from source.
 
 Other parsed/authorized operations remain disabled and fail closed. The
-server is a library component in this slice; it is not installed, started, or
-wired into the production service entrypoint.
+Project Store entrypoint and Broker client are repository code only; the
+future systemd templates are not installed, enabled, or started.
 
 No operation accepts project_path, cwd, source_root, or an arbitrary
 destination path.
@@ -190,9 +200,9 @@ documented under `deploy/systemd/`. They are explicitly not installable or
 enableable in this phase. The Project Store account, source grants, directories,
 unit files, and service process have not been provisioned on the host.
 
-The entrypoint does not widen the implemented operation set: only
-`snapshot.create` is enabled. Workspace creation/release, Executor workspace
-scoping, managed-process integration, publication, durable transaction
-recovery, and readiness signaling remain unimplemented. The Executor still
+The entrypoint currently enables `snapshot.create` and `snapshot.inspect_script`.
+Workspace creation/release, Executor workspace scoping, managed-process
+integration, publication, durable transaction recovery, and readiness
+signaling remain unimplemented. The Executor still
 has legacy direct-source access in its retired historical implementation and
 must remain disabled. Production remains **NO-GO**.

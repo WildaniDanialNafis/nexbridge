@@ -15,7 +15,7 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const evidence = path.join(root, "evidence");
   await mkdir(evidence);
-  const report = "<testsuite><testcase classname=\"ApprovalProtocolTest\" name=\"AUTH-001 approval\"/></testsuite>";
+  const report = "<testsuite><testcase classname=\"ApprovalProtocolTest\" name=\"AUTH-001 approval\"><properties><property name=\"test_id\" value=\"AUTH-001\"/></properties></testcase></testsuite>";
   const provenance = JSON.stringify({
     repository: "WildaniDanialNafis/nexbridge", candidate_sha: sha,
     scope_id: "approval-contract", workflow_run_id: 1234, run_attempt: 1,

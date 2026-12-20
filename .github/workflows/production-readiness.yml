@@ -118,8 +118,6 @@ jobs:
 
       - name: Run complete Agent pytest suite
         id: pytest
-        env:
-          NEXBRIDGE_E2E_DIAGNOSTICS: "1"
         run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
 
       - name: Compile Agent source and tests

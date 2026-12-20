@@ -79,7 +79,8 @@ class OwnerBrokerServer:
         self._workspace_by_process_id: dict[str, BoundWorkspace] = {}
         self._workspace_lock = threading.RLock()
 
-    def _validate_project(self, project_name: str) -> Path:
+    def _validate_project_id(self, project_name: str) -> str:
+        """Validate an opaque project ID without resolving or touching its source path."""
         if (
             not isinstance(project_name, str)
             or not _PROJECT_NAME.fullmatch(project_name)
@@ -91,7 +92,12 @@ class OwnerBrokerServer:
             raise ValueError("Nama proyek broker tidak valid.")
         if project_name not in self.broker.granted_projects:
             raise PermissionError("Proyek belum diberikan izin eksplisit kepada NexBridge.")
-        return canonical_project_path(self.granted_root / project_name, self.granted_root)
+        return project_name
+
+    def _validate_project(self, project_name: str) -> Path:
+        """Legacy one-shot validation; workspace RPCs must never call this."""
+        project_id = self._validate_project_id(project_name)
+        return canonical_project_path(self.granted_root / project_id, self.granted_root)
 
     @staticmethod
     def _validate_request_id(request_id: str) -> None:
@@ -175,7 +181,7 @@ class OwnerBrokerServer:
                 raise ValueError("Argumen package script tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            self._validate_project(payload["project"])
+            self._validate_project_id(payload["project"])
             self._claim_request_id(payload["request_id"])
             snapshot_script = self._snapshot_script(payload["project"], payload["argv"])
             workspace = self.project_store_client.create_workspace(
@@ -231,7 +237,7 @@ class OwnerBrokerServer:
                 raise ValueError("Process ID broker tidak valid.")
             if payload["operator_email"] is not None and not isinstance(payload["operator_email"], str):
                 raise ValueError("Metadata operator tidak valid.")
-            self._validate_project(payload["project"])
+            self._validate_project_id(payload["project"])
             self._claim_request_id(payload["request_id"])
             with self._workspace_lock:
                 workspace = self._workspace_by_process_id.get(process_id)
@@ -276,7 +282,7 @@ class OwnerBrokerServer:
             if type(cursor) is not int or not 0 <= cursor <= _MAX_CURSOR:
                 raise ValueError("Cursor process read tidak valid.")
             self._validate_request_id(payload["request_id"])
-            self._validate_project(payload["project"])
+            self._validate_project_id(payload["project"])
             with self._workspace_lock:
                 workspace = self._workspace_by_process_id.get(process_id)
             if workspace is None or workspace.project_id != payload["project"]:
@@ -303,7 +309,7 @@ class OwnerBrokerServer:
         if set(payload) != required:
             raise ValueError("Skema broker process list tidak valid.")
         self._validate_request_id(payload["request_id"])
-        self._validate_project(payload["project"])
+        self._validate_project_id(payload["project"])
         with self._workspace_lock:
             workspaces = {
                 workspace.workspace_id: workspace

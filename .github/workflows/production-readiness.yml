@@ -53,12 +53,18 @@ jobs:
         if: always() && steps.python-dependencies.outcome == 'success'
         run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
 
-      - name: Upload Python test report
+      - name: Write Python evidence provenance
+        if: always()
+        run: |
+          printf '{"schema_version":1,"candidate_sha":"%s","job":"python-agent","reports":["agent-pytest-results.xml"]}\n' "$GITHUB_SHA" > python-agent-evidence.json
+      - name: Upload Python test report and provenance
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: python-agent-test-results
-          path: agent-pytest-results.xml
+          name: python-agent-results
+          path: |
+            agent-pytest-results.xml
+            python-agent-evidence.json
           if-no-files-found: error
 
   application-qa:
@@ -132,12 +138,18 @@ jobs:
           CI: "true"
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run test:dashboard:browser
-      - name: Upload Dashboard browser report
+      - name: Write Dashboard evidence provenance
+        if: always()
+        run: |
+          printf '{"schema_version":1,"candidate_sha":"%s","job":"dashboard-browser","reports":["test-results/dashboard-junit.xml"]}\n' "$GITHUB_SHA" > dashboard-browser-evidence.json
+      - name: Upload Dashboard browser report and provenance
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: dashboard-browser-results
-          path: test-results/dashboard-junit.xml
+          path: |
+            test-results/dashboard-junit.xml
+            dashboard-browser-evidence.json
           if-no-files-found: error
 
   worker-runtime:
@@ -159,12 +171,18 @@ jobs:
       - name: Run Worker against local Wrangler runtime
         timeout-minutes: 10
         run: timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime
-      - name: Upload Worker runtime logs
+      - name: Write Worker evidence provenance
+        if: always()
+        run: |
+          printf '{"schema_version":1,"candidate_sha":"%s","job":"worker-runtime","reports":["test-results/worker-runtime-junit.xml"]}\n' "$GITHUB_SHA" > worker-runtime-evidence.json
+      - name: Upload Worker runtime report and provenance
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: worker-runtime-results
-          path: test-results/worker-runtime-junit.xml
+          path: |
+            test-results/worker-runtime-junit.xml
+            worker-runtime-evidence.json
           if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger
@@ -199,9 +217,9 @@ jobs:
         run: |
           if [ -n "$HOST_EVIDENCE_JSON" ]; then
             printf '%s' "$HOST_EVIDENCE_JSON" > host-acceptance-evidence.json
-            node scripts/build-readiness-ledger.mjs --reports readiness-reports --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
           else
-            node scripts/build-readiness-ledger.mjs --reports readiness-reports --output production-readiness-ledger.json
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --output production-readiness-ledger.json
           fi
       - name: Upload commit-bound evidence ledger
         if: always()

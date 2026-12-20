@@ -36,7 +36,7 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 - Project root: /srv/nexbridge/projects, outside all home directories.
 - Agent: systemd bind-mounts a separate root-owned metadata mirror over /srv/nexbridge/projects inside the Agent namespace. The real project tree is not exposed through that path. The mirror contains only project names, package.json, lockfile presence markers, and an optional node_modules presence marker; source, .env, .git, and dependency contents are absent.
 - Executor: no ACL on owner-managed source projects; access only to its isolated execution workspace and dedicated cache.
-- Owner Broker: runs under the owner login and reads the project manifest to show the exact script body.
+- Owner Broker: runs under the owner login and obtains the script body through the authenticated Project Store snapshot API; the Broker no longer reads source package.json content to construct the approval prompt.
 - Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
 - Executor replay database: /var/lib/nexbridge-executor/grant-replay.sqlite3, Executor-owned mode 0600 inside a mode-0700 state directory. The Executor keeps consumed grant nonces across service restarts.
 - Executor process history database: /var/lib/nexbridge-executor/process-history.sqlite3, Executor-owned mode 0600 in the same private state directory. It stores managed process metadata and the bounded output tail, separately from approval replay state. Interrupted active records are recovered as failed after restart. One-shot terminal/Bash/Git requests are not retained in this table.

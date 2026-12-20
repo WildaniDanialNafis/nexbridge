@@ -76,9 +76,72 @@ async function fixture(t) {
   return { root, evidence, bundle, bundlePath, report };
 }
 
+
+async function hostFixture(t) {
+  const paths = await fixture(t);
+  const registry = JSON.parse(await (await import("node:fs/promises")).readFile(path.join(paths.evidence, "registry.json"), "utf8"));
+  const mapping = registry.tests[0].mappings[0];
+  for (const key of ["test_path", "test_selector", "assertion_id", "command", "report_path", "report_identity"]) delete mapping[key];
+  Object.assign(mapping, {
+    kind: "host_procedure", requires_target_host: true,
+    procedure: "verify-isolated-executor-boundary",
+    ci_job: "linux-host-contract", evidence_format: "host-attestation",
+  });
+  const serializedRegistry = JSON.stringify(registry);
+  await writeFile(path.join(paths.evidence, "registry.json"), serializedRegistry);
+  paths.bundle.registry.sha256 = digest(serializedRegistry);
+  paths.bundle.job_results = [];
+  paths.bundle.collections = [];
+  const proof = "Target-host fixture output: isolation boundary verified.\\n";
+  await writeFile(path.join(paths.evidence, "host-proof.txt"), proof);
+  const attestation = JSON.stringify({
+    schema_version: 1, repository: "WildaniDanialNafis/nexbridge", candidate_sha: sha,
+    scope_id: "approval-contract", workflow_run_id: 1234, run_attempt: 1,
+    environment_id: "ubuntu-24.04-node24-python3",
+    test_id: "AUTH-001", mapping_id: "AUTH-001-python-approval",
+    procedure: "verify-isolated-executor-boundary", status: "PASS",
+    target_host: { hostname: "ubuntu-host-fixture", os: "Ubuntu 24.04", architecture: "x86_64" },
+    started_at: "2026-12-20T00:00:00.000Z", completed_at: "2026-12-20T00:01:00.000Z",
+    evidence: [{ path: "host-proof.txt", sha256: digest(proof) }],
+  });
+  await writeFile(path.join(paths.evidence, "host-attestation.json"), attestation);
+  paths.bundle.results[0].mappings = [{
+    mapping_id: "AUTH-001-python-approval",
+    procedure: "verify-isolated-executor-boundary",
+    layer: "L2", job: "linux-host-contract",
+    attestation: { path: "host-attestation.json", sha256: digest(attestation) },
+  }];
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  return { ...paths, attestation };
+}
+
 function run(bundlePath) {
   return spawnSync(process.execPath, ["scripts/evaluate-test-run.mjs", bundlePath], { encoding: "utf8" });
 }
+
+
+test("TEST-RUN GO accepts only exact-SHA target-host procedure attestations with verified evidence", async t => {
+  const paths = await hostFixture(t);
+  const result = run(paths.bundlePath);
+  assert.equal(result.status, 0, result.stderr);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.decision, "GO");
+  assert.equal(decision.results[0].status, "PASS");
+  assert.equal(decision.evidence[0].host_evidence.length, 1);
+});
+
+test("stale target-host attestation cannot produce GO", async t => {
+  const paths = await hostFixture(t);
+  const attestation = JSON.parse(paths.attestation);
+  attestation.candidate_sha = "b".repeat(64);
+  const serialized = JSON.stringify(attestation);
+  await writeFile(path.join(paths.evidence, "host-attestation.json"), serialized);
+  paths.bundle.results[0].mappings[0].attestation.sha256 = digest(serialized);
+  await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));
+  const result = run(paths.bundlePath);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /host attestation identity/);
+});
 
 test("TEST-RUN GO requires every canonical mapping, assertion, testcase and SHA-bound evidence", async t => {
   const paths = await fixture(t);

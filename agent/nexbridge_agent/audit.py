@@ -40,7 +40,7 @@ class AuditLog:
             **fields,
         }
         encoded = (json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT
         flags |= getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self.path, flags, 0o600)
         try:
@@ -53,7 +53,7 @@ class AuditLog:
             # prefix must never be made to look healthy by adding a valid record.
             with os.fdopen(os.dup(descriptor), "rb") as existing:
                 for line_number, line in enumerate(existing, start=1):
-                    if not line.endswith(b"\\n"):
+                    if not line.endswith(b"\n"):
                         raise ValueError(f"Audit journal has an incomplete record at line {line_number}.")
                     try:
                         record = json.loads(line)

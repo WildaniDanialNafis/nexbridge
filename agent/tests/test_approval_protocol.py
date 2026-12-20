@@ -5,6 +5,8 @@ from pathlib import Path
 from nexbridge_agent.approval_protocol import (
     ApprovalRequest,
     HMACGrantAuthority,
+    Ed25519GrantSigner,
+    Ed25519GrantVerifier,
     OneTimeGrantRegistry,
     canonical_project_path,
     command_digest,
@@ -190,6 +192,70 @@ class OneTimeGrantRegistryTest(unittest.TestCase):
         for ttl in (0, -1, 30.01):
             with self.subTest(ttl=ttl), self.assertRaises(ValueError):
                 self.registry.issue(self.request, ttl_seconds=ttl)
+
+
+class Ed25519GrantAuthorityTest(unittest.TestCase):
+    def setUp(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.project = self.root / "project"
+        self.project.mkdir()
+        (self.project / "package.json").write_text("{}")
+        self.now = 500.0
+        private = Ed25519PrivateKey.generate()
+        self.private_bytes = private.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        self.public_bytes = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.signer = Ed25519GrantSigner(self.private_bytes, "executor-ed25519", clock=lambda: self.now)
+        self.verifier = Ed25519GrantVerifier(self.public_bytes, "executor-ed25519", clock=lambda: self.now)
+        self.request = ApprovalRequest.create(
+            request_id="ed25519-1", project_path=self.project, granted_root=self.root,
+            operation="bash_script", argv=["/bin/bash", "-c", "id"],
+            working_directory=self.project,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_public_verifier_accepts_broker_signature_once(self):
+        grant = self.signer.issue(self.request)
+        self.assertTrue(self.verifier.consume(grant, self.request))
+        self.assertFalse(self.verifier.consume(grant, self.request))
+
+    def test_public_verifier_cannot_issue_and_private_signer_cannot_consume(self):
+        with self.assertRaisesRegex(RuntimeError, "cannot issue"):
+            self.verifier.issue(self.request)
+        grant = self.signer.issue(self.request)
+        with self.assertRaisesRegex(RuntimeError, "cannot consume"):
+            self.signer.consume(grant, self.request)
+
+    def test_wrong_public_key_and_tampering_are_rejected(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+        wrong_key = Ed25519PrivateKey.generate().public_key()
+        wrong_public = wrong_key.public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        grant = self.signer.issue(self.request)
+        other = Ed25519GrantVerifier(wrong_public, "executor-ed25519", clock=lambda: self.now)
+        self.assertFalse(other.consume(grant, self.request))
+        changed = type(grant)(grant.token[:-1] + ("A" if grant.token[-1] != "A" else "B"))
+        self.assertFalse(self.verifier.consume(changed, self.request))
+
+    def test_invalid_key_lengths_are_rejected(self):
+        with self.assertRaises(ValueError):
+            Ed25519GrantSigner(b"short", "executor-ed25519")
+        with self.assertRaises(ValueError):
+            Ed25519GrantVerifier(b"short", "executor-ed25519")
 
 
 class ApprovalProtocolTest(unittest.TestCase):

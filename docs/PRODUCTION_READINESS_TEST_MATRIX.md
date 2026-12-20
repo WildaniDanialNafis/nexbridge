@@ -242,7 +242,7 @@ The compile step is configured with `if: always()` after dependency installation
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
 | E2E-001 | Critical | Dashboard establishes an authenticated session through Relay and observes the correct Agent status | `tests/e2e/dashboard-relay.spec.ts` (local Worker + real Dashboard; simulated Agent protocol peer) |
-| E2E-002 | Critical | Dashboard refresh loads folders, projects and processes from the intended Agent | `tests/e2e/dashboard-relay.spec.ts` (real local Worker + simulated Agent peer); real Python Agent service-graph E2E remains required |
+| E2E-002 | Critical | Dashboard refresh loads folders, projects and processes from the intended Agent | Disposable local system E2E |
 | E2E-003 | Critical | Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard | Dedicated full service-graph harness required; Broker/Project Store/Executor real-socket tests remain separate until this harness exists |
 | E2E-004 | Critical | Approval denial or timeout prevents Executor launch and is observable by Dashboard | Full local integration E2E |
 | E2E-005 | Critical | Stop targets only the authorized process/workspace and final output/exit status return correctly | Full local integration E2E |

@@ -37,7 +37,7 @@ The runner executes, in order:
 6. Next.js production build and TypeScript validation.
 7. Bridge regression tests.
 8. Worker unit and Wrangler configuration tests.
-9. Python Agent / Broker / Project Store / Executor regression tests.
+9. Python Agent pytest discovery, full pytest suite, warning-strict compilation and unittest compatibility tests.
 10. Worker integration tests against the local Wrangler runtime.
 11. Dashboard browser, accessibility and Dashboard-to-Relay E2E tests, when Playwright is installed.
 

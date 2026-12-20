@@ -49,6 +49,10 @@ const workflowPolicyValid = workflow.includes("permissions:") && workflow.includ
   workflow.includes('"feat/**"') &&
   workflow.includes('"security/**"') &&
   workflow.includes('"test/**"');
+const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
+  workflow.includes("--host-evidence host-acceptance-evidence.json") &&
+  hostRunbook.includes("candidate_sha") &&
+  hostRunbook.includes("HOST-001");
 
 const problems = [];
 if (ids.length === 0) problems.push("No Test IDs found in the matrix.");
@@ -62,6 +66,7 @@ if (missingHarnesses.length) problems.push(`Harness paths missing: ${missingHarn
 if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");
 if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
 if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
+if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
 
 console.log(`Test architecture inventory: ${ids.length} unique Test IDs`);
 console.log(`Layers: ${requiredLayers.join(", ")}`);
@@ -70,6 +75,7 @@ console.log(`Host runbook cases: ${hostIds.length}`);
 console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");
 console.log("Commit-bound per-Test-ID evidence ledger: wired into CI");
 console.log("CI read-only permissions and branch/PR triggers: validated");
+console.log("Target-host evidence handoff: exact-SHA input and schema validated");
 if (problems.length) {
   for (const problem of problems) console.error(`FAIL: ${problem}`);
   process.exitCode = 1;

@@ -122,7 +122,7 @@ Production remains NO-GO until implementation, unit/adversarial tests, real Ubun
 
 agent/nexbridge_agent/project_store.py now provides a bounded snapshot/workspace primitive:
 - Project IDs and snapshot IDs are validated; source and store roots must be separate, and the store root/internal directories must be private and owned by the running service identity.
-- Traversal uses directory file descriptors and no-follow opens for entries. Symlinks, hardlinks, special files, mount/device crossings, non-NFC names, invalid UTF-8 paths, excessive depth/path length, excessive file count and byte limits are rejected.
+- Traversal uses directory file descriptors and no-follow opens for entries. Symlinks, hardlinks, special files, cross-device entries, non-NFC names, invalid UTF-8 paths, excessive depth/path length, excessive file count and byte limits are rejected. Same-device bind mounts are not yet detected.
 - Snapshot capture hashes a canonical versioned manifest, copies to private staging, re-scans both source and copied content, rejects mismatches, fsyncs, and renames the completed snapshot into the snapshot store.
 - Snapshot tree files/directories are made read-only. Workspace creation verifies the stored content digest and materializes a separate writable copy.
 - Unit tests cover ordinary snapshot/workspace behavior, symlink/hardlink/special-file rejection, limits, source mutation during capture, snapshot tampering and identifier/path validation.
@@ -130,9 +130,9 @@ agent/nexbridge_agent/project_store.py now provides a bounded snapshot/workspace
 This is deliberately only a filesystem primitive. It does not yet establish a production Project Store:
 - It is not running as a dedicated OS identity or separate service; no authenticated typed IPC exists.
 - Broker approval grants do not bind project ID, snapshot ID, digest or source-generation token; Executor still consumes original project paths.
-- No per-workspace disk quota or durable transaction journal exists.
+- No per-workspace disk quota or durable transaction journal exists. Workspace ownership/group handoff to a distinct Executor UID is also not implemented; the current workspace copy is only a same-identity test primitive.
 - No atomic source-generation publication, conflict retention, publication status or crash recovery exists.
 - The repeated pre/post manifest checks detect observed changes but are not a kernel point-in-time snapshot or a substitute for source-generation locking. A hostile ABA mutation cannot be ruled out by this mechanism alone.
-- openat2 resolution policy, mount namespace enforcement and real multi-UID tests remain outstanding.
+- openat2 resolution policy, mount-ID/bind-mount detection, mount namespace enforcement, distinct Executor workspace ownership and real multi-UID tests remain outstanding.
 
 Therefore this progress is PARTIAL only. The new module must not be wired into production execution or used to enable the Executor service until the remaining boundaries and acceptance tests are complete.

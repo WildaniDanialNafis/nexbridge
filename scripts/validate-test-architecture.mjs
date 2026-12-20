@@ -44,6 +44,11 @@ const ledgerWired = workflow.includes("actions/download-artifact@v6") &&
   workflow.includes("actions/upload-artifact@v6") &&
   workflow.includes("scripts/build-readiness-ledger.mjs") &&
   workflow.includes("ledger.decision !== \"GO\"");
+const workflowPolicyValid = workflow.includes("permissions:\\n  contents: read") &&
+  workflow.includes("pull_request:") &&
+  workflow.includes('"feat/**"') &&
+  workflow.includes('"security/**"') &&
+  workflow.includes('"test/**"');
 
 const problems = [];
 if (ids.length === 0) problems.push("No Test IDs found in the matrix.");
@@ -56,6 +61,7 @@ if (missingHostCases.length) problems.push(`Host runbook cases missing: ${missin
 if (missingHarnesses.length) problems.push(`Harness paths missing: ${missingHarnesses.join(", ")}`);
 if (!e2eGapDocumented) problems.push("Full production service-graph E2E gap is not explicitly documented.");
 if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
+if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
 
 console.log(`Test architecture inventory: ${ids.length} unique Test IDs`);
 console.log(`Layers: ${requiredLayers.join(", ")}`);
@@ -63,6 +69,7 @@ console.log(`CI gate dependencies: ${gateNeeds.join(", ")}`);
 console.log(`Host runbook cases: ${hostIds.length}`);
 console.log("Full production service-graph E2E: explicitly tracked as an open architecture gap");
 console.log("Commit-bound per-Test-ID evidence ledger: wired into CI");
+console.log("CI read-only permissions and branch/PR triggers: validated");
 if (problems.length) {
   for (const problem of problems) console.error(`FAIL: ${problem}`);
   process.exitCode = 1;

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
 from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution
-from nexbridge_agent.project_store_client import SnapshotScript
+from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
 
@@ -29,10 +29,23 @@ class FakeProjectStoreClient:
     def __init__(self, snapshot_script):
         self.snapshot_script = snapshot_script
         self.calls = []
+        self.workspace = BoundWorkspace(
+            workspace_id="workspace_identifier_123",
+            project_id=snapshot_script.project_id,
+            snapshot_id=snapshot_script.snapshot_id,
+            digest=snapshot_script.digest,
+            source_generation=snapshot_script.source_generation,
+            executor_uid=os.getuid(),
+        )
 
     def inspect_script(self, *, project_id, script_name):
         self.calls.append((project_id, script_name))
         return self.snapshot_script
+
+    def create_workspace(self, snapshot, *, executor_uid):
+        if snapshot is not self.snapshot_script or executor_uid != os.getuid():
+            raise PermissionError("unexpected workspace binding")
+        return self.workspace
 
 
 class BrokerExecutorFlowTest(unittest.TestCase):
@@ -71,7 +84,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             )
             with patch(
                 "nexbridge_agent.broker_service.execute_process_rpc",
-                new=AsyncMock(return_value={"ok": True, "process_id": "p" * 16}),
+                new=AsyncMock(return_value={"ok": True, "process_id": "process_1234567890123456", "status": "running"}),
             ) as execute:
                 result = asyncio.run(broker._process_rpc({
                     "action": "start",
@@ -95,6 +108,8 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             self.assertEqual(rpc["snapshot_id"], snapshot_script.snapshot_id)
             self.assertEqual(rpc["snapshot_digest"], snapshot_script.digest)
             self.assertEqual(rpc["source_generation"], snapshot_script.source_generation)
+            self.assertEqual(rpc["workspace_id"], store_client.workspace.workspace_id)
+            self.assertFalse({"project_path", "cwd"} & set(rpc))
 
     def test_package_script_fails_closed_without_project_store_client(self):
         with tempfile.TemporaryDirectory() as temp:

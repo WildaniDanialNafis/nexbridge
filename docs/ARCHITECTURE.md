@@ -53,3 +53,12 @@ Dashboard sends an explicit `get_status` request after the WebSocket opens and p
 ## v0.3.4 physical LAN address detection
 
 The launcher no longer trusts only `ip route get 1.1.1.1`, because a VPN, Docker bridge, or other virtual interface can own the default route while the phone reaches the laptop through Wi-Fi. `scripts/detect-lan-address.mjs` enumerates global IPv4 addresses, reads interface state/carrier and sysfs physical/wireless markers, deprioritizes common virtual interfaces, and prefers connected physical Wi-Fi for mobile access, followed by the physical default-route NIC and other physical Ethernet interfaces. It exports all usable physical addresses to Next.js `allowedDevOrigins`, prints each dashboard URL, and supports `NEXBRIDGE_LAN_IP_OVERRIDE` for a specific active interface address. The dashboard continues to derive its WebSocket host from the URL used by the browser, so a phone opening `http://192.168.x.x:3001` connects to `ws://192.168.x.x:8787`.
+
+
+## Isolated production service boundary (repository templates only)
+
+The production Agent routes user execution through an owner-session Broker and a dedicated Executor. The Agent connects only to the Broker abstract Unix socket; the Broker verifies the Agent UID, prompts through the owner's controlling TTY, and forwards signed grants to the Executor filesystem socket. The Executor verifies the Broker UID, consumes one-time grants, and owns the process table and persistent grant replay database.
+
+The production Agent receives a root-owned metadata-only mirror bind-mounted over the real project root in its systemd mount namespace. It sees only project names, package.json, lockfile presence markers, and an optional node_modules presence marker; the real project source tree is not mounted into the Agent view. The Executor service template runs under a separate non-login identity and launches user commands inside transient systemd user scopes with project/cache-only write paths and protected service state hidden.
+
+Templates are in `deploy/systemd`. They have not been installed or host-validated. Immutable project snapshots, project grant/revoke provisioning, source-tree TOCTOU closure, and adversarial multi-UID Ubuntu proof remain release blockers. Production remains NO-GO.

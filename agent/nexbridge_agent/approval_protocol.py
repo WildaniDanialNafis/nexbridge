@@ -1,0 +1,487 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import stat
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .service_runtime import reject_extended_acl
+
+_ALLOWED_OPERATIONS = frozenset({
+    "package_script",
+    "command_console",
+    "bash_script",
+    "git_fetch",
+    "git_pull",
+    "git_push",
+    "git_stage",
+    "git_commit",
+    "git_checkout",
+    "stop_process",
+    "restart_process",
+})
+
+ONE_SHOT_OPERATIONS = frozenset({
+    "command_console",
+    "bash_script",
+    "git_fetch",
+    "git_pull",
+    "git_push",
+    "git_stage",
+    "git_commit",
+    "git_checkout",
+})
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_MAX_ARGV_ITEMS = 256
+_MAX_ARG_LENGTH = 16_000
+_MAX_TTL_SECONDS = 30.0
+
+
+def _validate_git_operation_argv(operation: str, argv: list[str]) -> None:
+    if operation not in {"git_fetch", "git_pull", "git_push", "git_stage", "git_commit", "git_checkout"}:
+        return
+    if not isinstance(argv, list) or not argv or Path(argv[0]).name != "git":
+        raise ValueError("Operasi Git harus menggunakan executable Git.")
+    args = argv[1:]
+    branch_pattern = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+
+    def valid_branch(value: str) -> bool:
+        return (
+            isinstance(value, str)
+            and bool(branch_pattern.fullmatch(value))
+            and not value.startswith(("-", "/"))
+            and not value.endswith(("/", ".lock"))
+            and "//" not in value
+            and ".." not in value.split("/")
+            and "@{" not in value
+        )
+
+    valid = False
+    if operation == "git_fetch":
+        valid = args == ["fetch", "--prune", "origin"]
+    elif operation == "git_pull":
+        valid = len(args) == 4 and args[:3] == ["pull", "--ff-only", "origin"] and valid_branch(args[3])
+    elif operation == "git_push":
+        valid = len(args) == 3 and args[:2] == ["push", "origin"] and valid_branch(args[2])
+    elif operation == "git_stage":
+        valid = args == ["add", "--all"]
+    elif operation == "git_commit":
+        valid = (
+            len(args) == 3 and args[:2] == ["commit", "-m"]
+            and isinstance(args[2], str) and 1 <= len(args[2].strip()) <= 160
+            and "\\n" not in args[2] and "\\r" not in args[2]
+        )
+    elif operation == "git_checkout":
+        valid = len(args) == 2 and args[0] == "switch" and valid_branch(args[1])
+    if not valid:
+        raise ValueError("Argumen Git tidak cocok dengan operasi yang disetujui.")
+
+
+def canonical_project_path(project_path: Path, granted_root: Path) -> Path:
+    """Resolve one immediate, non-symlink project below an explicit grant root."""
+    root_input = Path(granted_root)
+    project_input = Path(project_path)
+    if root_input.is_symlink() or project_input.is_symlink():
+        raise ValueError("Root grant dan proyek tidak boleh berupa symlink.")
+    root = root_input.resolve(strict=True)
+    project = project_input.resolve(strict=True)
+    if not root.is_dir() or not project.is_dir() or project.parent != root:
+        raise ValueError("Proyek harus berupa direktori langsung di bawah root grant.")
+    package_file = project / "package.json"
+    if package_file.is_symlink() or not package_file.is_file():
+        raise ValueError("Proyek grant harus memiliki package.json reguler tanpa symlink.")
+    return project
+
+
+def command_digest(
+    argv: list[str],
+    working_directory: Path,
+    *,
+    operation: str | None = None,
+    _package_manifest_bytes: bytes | None = None,
+) -> str:
+    """Hash argv, cwd, and the exact package manifest bytes for package scripts."""
+    if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV_ITEMS:
+        raise ValueError("Argumen eksekusi kosong atau melebihi batas.")
+    if any(
+        not isinstance(part, str)
+        or not part
+        or len(part) > _MAX_ARG_LENGTH
+        or "\x00" in part
+        for part in argv
+    ):
+        raise ValueError("Argumen eksekusi tidak valid.")
+    if sum(len(part.encode("utf-8")) for part in argv) > 48 * 1024:
+        raise ValueError("Total ukuran argumen eksekusi melebihi batas.")
+    cwd = Path(working_directory).resolve(strict=True)
+    if not cwd.is_dir():
+        raise ValueError("Working directory bukan direktori.")
+    context_sha256 = None
+    if operation == "package_script":
+        manifest = cwd / "package.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise ValueError("package.json harus berupa file reguler tanpa symlink.")
+        if manifest.stat().st_size > 1_048_576:
+            raise ValueError("package.json melebihi batas ukuran persetujuan.")
+        manifest_bytes = (
+            manifest.read_bytes()
+            if _package_manifest_bytes is None
+            else _package_manifest_bytes
+        )
+        if not isinstance(manifest_bytes, bytes) or len(manifest_bytes) > 1_048_576:
+            raise ValueError("package.json melebihi batas ukuran persetujuan.")
+        context_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    elif _package_manifest_bytes is not None:
+        raise ValueError("Manifest bytes hanya valid untuk package_script.")
+    payload = json.dumps(
+        {"argv": argv, "cwd": str(cwd), "context_sha256": context_sha256},
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+@dataclass(frozen=True, slots=True)
+class ApprovalRequest:
+    """Validated, immutable description of the exact operation requiring approval."""
+
+    request_id: str
+    project_path: str
+    operation: str
+    command_sha256: str
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        request_id: str,
+        project_path: Path,
+        granted_root: Path,
+        operation: str,
+        argv: list[str],
+        working_directory: Path,
+    ) -> "ApprovalRequest":
+        if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
+            raise ValueError("Request ID tidak valid.")
+        if not isinstance(operation, str) or operation not in _ALLOWED_OPERATIONS:
+            raise ValueError("Operasi tidak termasuk allowlist persetujuan.")
+        _validate_git_operation_argv(operation, argv)
+        project = canonical_project_path(project_path, granted_root)
+        cwd = Path(working_directory).resolve(strict=True)
+        if cwd != project:
+            raise ValueError("Working directory harus tepat di root proyek yang diminta.")
+        return cls(
+            request_id=request_id,
+            project_path=str(project),
+            operation=operation,
+            command_sha256=command_digest(argv, cwd, operation=operation),
+        )
+
+    def fingerprint(self) -> str:
+        payload = json.dumps(
+            {
+                "request_id": self.request_id,
+                "project_path": self.project_path,
+                "operation": self.operation,
+                "command_sha256": self.command_sha256,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class _Grant:
+    fingerprint: str
+    expires_at: float
+
+
+class OneTimeGrantRegistry:
+    """Executor-local, in-memory grant registry; deliberately not a transport/API.
+
+    Keep this registry inside the future executor trust boundary. Never expose
+    issued grant handles to the relay-facing Agent or dashboard.
+    """
+
+    def __init__(self, *, clock=time.monotonic) -> None:
+        self._clock = clock
+        self._grants: dict[str, _Grant] = {}
+        self._lock = threading.Lock()
+
+    def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> str:
+        if not 0 < ttl_seconds <= _MAX_TTL_SECONDS:
+            raise ValueError("Masa berlaku grant harus lebih dari 0 dan maksimal 30 detik.")
+        handle = secrets.token_urlsafe(32)
+        grant = _Grant(request.fingerprint(), self._clock() + ttl_seconds)
+        with self._lock:
+            self._grants[handle] = grant
+        return handle
+
+    def consume(self, handle: str, request: ApprovalRequest) -> bool:
+        if not isinstance(handle, str) or not handle:
+            return False
+        with self._lock:
+            grant = self._grants.pop(handle, None)
+        if grant is None or self._clock() >= grant.expires_at:
+            return False
+        return secrets.compare_digest(grant.fingerprint, request.fingerprint())
+
+
+@dataclass(frozen=True, slots=True)
+class SignedApprovalGrant:
+    """Opaque broker-to-executor envelope; never return this value to the relay Agent."""
+    token: str
+
+
+class HMACGrantAuthority:
+    """Short-lived request-bound grants shared only by broker and executor.
+
+    The secret must never be readable by the relay-facing Agent or dashboard.
+    Each executor process must use a fresh, unpredictable instance identifier.
+    """
+
+    _MAX_TOKEN_BYTES = 8192
+    _MAX_PAYLOAD_BYTES = 6144
+    _MAX_REPLAY_ENTRIES = 10_000
+
+    def __init__(
+        self,
+        secret: bytes,
+        executor_instance_id: str,
+        *,
+        clock=time.time,
+        consumed_store_path: Path | None = None,
+    ) -> None:
+        if not isinstance(secret, bytes) or len(secret) < 32:
+            raise ValueError("Kunci grant harus minimal 32 byte.")
+        if (
+            not isinstance(executor_instance_id, str)
+            or not executor_instance_id
+            or len(executor_instance_id) > 128
+        ):
+            raise ValueError("Identitas instance executor tidak valid.")
+        self._secret = secret
+        self._instance_id = executor_instance_id
+        self._clock = clock
+        self._consumed: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._consumed_store_path = self._prepare_consumed_store(consumed_store_path) if consumed_store_path is not None else None
+
+    @staticmethod
+    def _prepare_consumed_store(path: Path) -> Path:
+        target = Path(path)
+        if not target.is_absolute() or target.is_symlink():
+            raise ValueError("Replay database path must be absolute and must not be a symlink.")
+        parent = target.parent
+        reject_extended_acl(parent, "Executor replay directory")
+        parent_info = parent.lstat()
+        if (
+            not stat.S_ISDIR(parent_info.st_mode)
+            or parent_info.st_uid != os.geteuid()
+            or stat.S_IMODE(parent_info.st_mode) != 0o700
+        ):
+            raise PermissionError("Replay database directory must be private and owned by the Executor UID.")
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(target, flags | os.O_EXCL, 0o600)
+        except FileExistsError:
+            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            info = os.fstat(descriptor)
+            reject_extended_acl(target, "Executor replay database")
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+            ):
+                raise PermissionError("Replay database must be a private regular file owned by the Executor UID.")
+        finally:
+            os.close(descriptor)
+        try:
+            with sqlite3.connect(str(target), timeout=5, isolation_level=None) as database:
+                database.execute("PRAGMA journal_mode=DELETE")
+                database.execute("PRAGMA synchronous=FULL")
+                database.execute(
+                    "CREATE TABLE IF NOT EXISTS consumed_grants ("
+                    "nonce TEXT PRIMARY KEY, expires_at REAL NOT NULL"
+                    ") WITHOUT ROWID"
+                )
+        except sqlite3.Error as exc:
+            raise RuntimeError("Could not initialize persistent grant replay storage.") from exc
+        return target
+
+    def _consume_nonce(self, nonce: str, expires_at: float, now: float) -> bool:
+        if self._consumed_store_path is None:
+            self._consumed = {
+                key: expiry for key, expiry in self._consumed.items() if expiry > now
+            }
+            if nonce in self._consumed or len(self._consumed) >= self._MAX_REPLAY_ENTRIES:
+                return False
+            self._consumed[nonce] = expires_at
+            return True
+        try:
+            with sqlite3.connect(
+                str(self._consumed_store_path), timeout=5, isolation_level=None
+            ) as database:
+                database.execute("BEGIN IMMEDIATE")
+                database.execute("DELETE FROM consumed_grants WHERE expires_at <= ?", (now,))
+                (count,) = database.execute("SELECT COUNT(*) FROM consumed_grants").fetchone()
+                if count >= self._MAX_REPLAY_ENTRIES:
+                    database.execute("ROLLBACK")
+                    return False
+                database.execute(
+                    "INSERT INTO consumed_grants (nonce, expires_at) VALUES (?, ?)",
+                    (nonce, expires_at),
+                )
+                database.execute("COMMIT")
+            return True
+        except sqlite3.IntegrityError:
+            return False
+        except sqlite3.Error:
+            return False
+
+    def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
+        if not isinstance(request, ApprovalRequest):
+            raise TypeError("Approval request tidak valid.")
+        if (
+            type(ttl_seconds) not in (int, float)
+            or not math.isfinite(ttl_seconds)
+            or not 0 < ttl_seconds <= _MAX_TTL_SECONDS
+        ):
+            raise ValueError("Masa berlaku grant harus lebih dari 0 dan maksimal 30 detik.")
+        now = self._clock()
+        if not math.isfinite(now):
+            raise RuntimeError("Clock broker tidak valid.")
+        claims = {
+            "v": 1,
+            "instance": self._instance_id,
+            "nonce": secrets.token_urlsafe(24),
+            "request": {
+                "request_id": request.request_id,
+                "project_path": request.project_path,
+                "operation": request.operation,
+                "command_sha256": request.command_sha256,
+            },
+            "issued_at": now,
+            "expires_at": now + ttl_seconds,
+        }
+        payload = json.dumps(
+            claims, separators=(",", ":"), sort_keys=True, allow_nan=False
+        ).encode("utf-8")
+        signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        token = (
+            base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
+            + "."
+            + base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+        )
+        if len(token) > self._MAX_TOKEN_BYTES:
+            raise ValueError("Grant melebihi batas ukuran.")
+        return SignedApprovalGrant(token)
+
+    @staticmethod
+    def _decode_segment(value: str) -> bytes:
+        if not value or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+            raise ValueError("Segmen grant tidak valid.")
+        padded = value + "=" * (-len(value) % 4)
+        decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+        # Reject non-canonical encodings: permissive base64 decoders can map
+        # multiple final-character values to the same bytes when unused pad
+        # bits differ. Accepting aliases weakens token tamper detection.
+        canonical = base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii")
+        if not hmac.compare_digest(value, canonical):
+            raise ValueError("Segmen grant bukan encoding base64url kanonis.")
+        return decoded
+
+    @staticmethod
+    def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Grant memiliki key JSON duplikat.")
+            result[key] = value
+        return result
+
+    def consume(self, grant: SignedApprovalGrant, request: ApprovalRequest) -> bool:
+        if (
+            not isinstance(grant, SignedApprovalGrant)
+            or not isinstance(grant.token, str)
+            or len(grant.token) > self._MAX_TOKEN_BYTES
+            or not isinstance(request, ApprovalRequest)
+        ):
+            return False
+        try:
+            encoded_payload, separator, encoded_signature = grant.token.partition(".")
+            if not separator or "." in encoded_signature:
+                return False
+            payload = self._decode_segment(encoded_payload)
+            signature = self._decode_segment(encoded_signature)
+            if len(payload) > self._MAX_PAYLOAD_BYTES or len(signature) != hashlib.sha256().digest_size:
+                return False
+            claims = json.loads(
+                payload.decode("utf-8"),
+                object_pairs_hook=self._reject_duplicate_keys,
+                parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)),
+            )
+        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
+            return False
+
+        expected_signature = hmac.new(self._secret, payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return False
+        required_claims = {"v", "instance", "nonce", "request", "issued_at", "expires_at"}
+        if (
+            not isinstance(claims, dict)
+            or set(claims) != required_claims
+            or type(claims.get("v")) is not int
+            or claims["v"] != 1
+            or claims.get("instance") != self._instance_id
+        ):
+            return False
+
+        issued_at, expires_at, nonce = (
+            claims.get("issued_at"),
+            claims.get("expires_at"),
+            claims.get("nonce"),
+        )
+        if (
+            type(issued_at) not in (int, float)
+            or type(expires_at) not in (int, float)
+            or not math.isfinite(issued_at)
+            or not math.isfinite(expires_at)
+            or not isinstance(nonce, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", nonce)
+        ):
+            return False
+        now = self._clock()
+        if (
+            not math.isfinite(now)
+            or issued_at > now
+            or expires_at <= now
+            or expires_at <= issued_at
+            or expires_at - issued_at > _MAX_TTL_SECONDS
+        ):
+            return False
+
+        expected_request = {
+            "request_id": request.request_id,
+            "project_path": request.project_path,
+            "operation": request.operation,
+            "command_sha256": request.command_sha256,
+        }
+        if claims.get("request") != expected_request:
+            return False
+
+        with self._lock:
+            return self._consume_nonce(nonce, expires_at, now)

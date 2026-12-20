@@ -251,9 +251,9 @@ class ProjectStoreClient:
             metadata = os.fstat(descriptor)
             if (
                 not stat.S_ISDIR(metadata.st_mode)
-                or metadata.st_uid != workspace.executor_uid
+                or metadata.st_uid != self.expected_uid
             ):
-                raise PermissionError("Project Store workspace descriptor is not an Executor-owned directory.")
+                raise PermissionError("Project Store workspace descriptor is not owned by the authenticated Project Store service.")
             flags = fcntl.fcntl(descriptor, fcntl.F_GETFD)
             if not flags & fcntl.FD_CLOEXEC:
                 fcntl.fcntl(descriptor, fcntl.F_SETFD, flags | fcntl.FD_CLOEXEC)

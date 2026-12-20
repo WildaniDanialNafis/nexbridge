@@ -39,7 +39,8 @@
         "requirement",
         "required_for_production_go",
         "lifecycle",
-        "mappings"
+        "mappings",
+        "required_for_test_go"
       ],
       "properties": {
         "test_id": {
@@ -143,6 +144,9 @@
               }
             }
           }
+        },
+        "required_for_test_go": {
+          "type": "boolean"
         }
       }
     }

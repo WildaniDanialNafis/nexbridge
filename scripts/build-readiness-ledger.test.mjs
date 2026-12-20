@@ -54,6 +54,9 @@ async function fixture(t, xml = "", mapped = {}) {
 }
 
 function run(paths, extra = [], jobResults = {
+  "application-qa": { result: "success", outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
+  "python-agent": { result: "success", outputs: { pytest_result: "success", compile_result: "success" } },
+}) {
   return spawnSync(process.execPath, [
     "scripts/build-readiness-ledger.mjs",
     "--matrix", paths.matrixPath,
@@ -62,10 +65,7 @@ function run(paths, extra = [], jobResults = {
     "--output", paths.output,
     "--sha", sha,
     ...extra,
-  ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify({
-    "application-qa": { outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
-    "python-agent": { outputs: { pytest_result: "success", compile_result: "success" } },
-  }) }) {
+  ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify(jobResults),
     GITHUB_REPOSITORY: "WildaniDanialNafis/nexbridge",
     GITHUB_WORKFLOW: "NexBridge Production Readiness",
     GITHUB_WORKFLOW_SHA: sha,

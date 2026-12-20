@@ -41,6 +41,9 @@ for (const entry of registry.tests) {
     if (matches.length > 1) {
       throw new Error("Canonical selector appears more than once in discovery output: " + mapping.mapping_id);
     }
+    if (matches.length === 0) {
+      throw new Error("Canonical selector was not found in discovery output: " + mapping.mapping_id + " (" + mapping.test_path + "::" + mapping.test_selector + ")");
+    }
     if (matches.length === 1) {
       collected.push({
         test_id: entry.test_id,

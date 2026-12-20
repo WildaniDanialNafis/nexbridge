@@ -10,7 +10,8 @@ This bootstrap prepares the OS identities used by the isolated runtime templates
 | `nexbridge-agent` | Relay-facing Agent; sees only the root-owned metadata mirror | Private primary group only |
 | `nexbridge-executor` | Executor service and its dedicated systemd user manager | `nexbridge-workspace`; must not belong to `nexbridge-approval`, `nexbridge-project-read`, or `nexbridge-project-write` |
 | `nexbridge-approval` | Protects the grant key and Executor service socket | Owner login; used as the Executor system service's primary group |
-| `nexbridge-project-read` / `nexbridge-project-write` | Source-project access groups; Executor must not join either | Project Store source-read identity uses read only |\n| `nexbridge-workspace` | Dedicated access to copied workspaces only | Project Store and Executor |
+| `nexbridge-project-read` / `nexbridge-project-write` | Source-project access groups; Executor must not join either | Project Store source-read identity uses read only | 
+| `nexbridge-workspace` | Dedicated access to copied workspaces only | Project Store and Executor |
 
 The owner login is the Broker identity; the script does not create a separate Broker user. The Agent must not receive real project ACL-group membership or approval-key access. The Executor account must not belong to the approval group or either source-project group. The Executor system service receives the approval group only as its primary service group for the existing grant protocol, and `nexbridge-workspace` as a supplementary group for copied workspace I/O. The Project Store service receives `nexbridge-project-read` and `nexbridge-workspace` as supplementary groups; only its trusted process can traverse the private workspace parent and open an approved workspace FD.
 
@@ -27,26 +28,9 @@ Replace `nafis` with the actual interactive Ubuntu login that will own the Broke
 
 ## Apply
 
-After reviewing the script and confirming the owner account:
+The existing `--apply` mode is intentionally disabled because its previous account model granted Executor direct source-project access. Do not run it with sudo. The script currently supports read-only `--check` only. A replacement provisioning change must be separately reviewed and approved before any host account/group membership is modified.
 
-```bash
-sudo bash scripts/provision-linux-identities.sh --apply --owner nafis
-bash scripts/provision-linux-identities.sh --check --owner nafis
-```
-
-The `--apply` mode may:
-
-- Create the system groups `nexbridge-approval`, `nexbridge-project-read`, `nexbridge-project-write`, and `nexbridge-workspace`.
-- Create non-login system users `nexbridge-agent` and `nexbridge-executor`, each with `/nonexistent` home and `/usr/sbin/nologin`.
-- Add the owner login to `nexbridge-approval`.
-- Add Executor only to `nexbridge-workspace`; reject membership in `nexbridge-approval`, `nexbridge-project-read`, and `nexbridge-project-write`.
-- Enable systemd user-manager linger for `nexbridge-executor`, which is required by the Executor service template.
-- Create or normalize only `/etc/nexbridge`, `/srv/nexbridge`, `/srv/nexbridge/projects`, and `/var/lib/nexbridge-project-metadata` with the ownership/modes expected by the runtime design.
-- Print the numeric UIDs/GIDs needed by the environment files.
-
-The script rejects unexpected account shells, home directories, primary groups, extra service-account groups, and symlinked target paths. It does not recursively change ownership or permissions.
-
-**Important:** adding the owner to `nexbridge-approval` requires a fresh login session before the owner Broker can use that group. Enabling Executor linger starts/keeps the Executor user's systemd manager available; it does not install or start NexBridge's own service unit.
+The required workspace group is `nexbridge-workspace`. Before production activation, the Project Store service identity must be a member of `nexbridge-project-read` and `nexbridge-workspace`; the Executor identity must be a member of `nexbridge-workspace` only (apart from its private primary group). The Executor must not belong to either source-project group or the approval group.
 
 ## Explicitly not performed
 

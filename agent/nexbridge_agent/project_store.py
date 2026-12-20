@@ -429,7 +429,7 @@ class ProjectStore:
                         os.fchown(dst_child, -1, destination_gid)
                     self._copy_tree(src_child, dst_child, device, destination_gid=destination_gid)
                     os.fsync(dst_child)
-                    os.fchmod(dst_child, 0o2770 if destination_gid is not None else 0o555)
+                    os.fchmod(dst_child, 0o770 if destination_gid is not None else 0o555)
                 finally:
                     os.close(src_child)
                     os.close(dst_child)
@@ -1399,7 +1399,7 @@ class ProjectStore:
                     dir_fd=source_root_fd,
                 )
                 os.fchown(stage_fd, -1, self.project_write_gid)
-                os.fchmod(stage_fd, 0o2770)
+                os.fchmod(stage_fd, 0o770)
                 self._copy_tree(workspace_fd, stage_fd, workspace_info.st_dev, destination_gid=self.project_write_gid)
                 stage_entries, _stage_bytes = self._scan(stage_fd, os.fstat(stage_fd).st_dev)
                 stage_digest = hashlib.sha256(self._manifest(stage_entries)).hexdigest()

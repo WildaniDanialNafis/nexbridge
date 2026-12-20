@@ -50,7 +50,7 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
       (event.currentTarget as WebSocket).send(JSON.stringify({
         type: "folder_list",
         request_id: message.request_id,
-        folders: [{ name: "e2e-fixture" }],
+        folders: [],
       }));
     }
     if (message.type === "list_projects") {
@@ -72,8 +72,10 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
     await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
     await page.getByRole("button", { name: /downloads/i }).first().click();
     await expect(page.getByRole("heading", { name: /downloads directory/i })).toBeVisible();
-    await expect(page.getByText("e2e-fixture", { exact: true })).toBeVisible();
+    await expect(page.getByText("No folders found")).toBeVisible();
     expect(received).toContain("list_folders");
+    expect(received).toContain("list_projects");
+    expect(received).toContain("list_processes");
   } finally {
     agent.close();
   }

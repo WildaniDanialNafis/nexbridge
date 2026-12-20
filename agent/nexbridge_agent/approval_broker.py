@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import re
@@ -11,8 +10,8 @@ from .approval_protocol import (
     ApprovalRequest,
     HMACGrantAuthority,
     SignedApprovalGrant,
-    command_digest,
 )
+from .project_store_client import SnapshotScript
 
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
@@ -41,9 +40,9 @@ def _safe_argv_display(argv: list[str]) -> str:
 
 
 def _package_script_prompt(
-    project: Path,
     argv: list[str],
     request: ApprovalRequest,
+    snapshot_script: SnapshotScript,
 ) -> str:
     if (
         len(argv) != 3
@@ -55,46 +54,34 @@ def _package_script_prompt(
         or not _SCRIPT_NAME.fullmatch(argv[2])
     ):
         raise ValueError("Approval package script hanya menerima package-manager run <script>.")
-
-    manifest = project / "package.json"
-    if manifest.is_symlink() or not manifest.is_file():
-        raise PermissionError("package.json harus berupa file reguler tanpa symlink.")
-    if manifest.stat().st_size > _MAX_MANIFEST_BYTES:
-        raise ValueError("package.json melebihi batas ukuran persetujuan.")
-
-    manifest_bytes = manifest.read_bytes()
+    if (
+        not isinstance(snapshot_script, SnapshotScript)
+        or snapshot_script.script_name != argv[2]
+        or not isinstance(snapshot_script.script_body, str)
+        or len(snapshot_script.script_body) > _MAX_SCRIPT_BODY_CHARS
+        or not re.fullmatch(r"[a-f0-9]{64}", snapshot_script.package_json_sha256)
+    ):
+        raise PermissionError("Snapshot script context tidak valid atau tidak cocok dengan permintaan.")
     exact_digest = command_digest(
         argv,
-        project,
+        Path(request.project_path),
         operation="package_script",
-        _package_manifest_bytes=manifest_bytes,
+        _package_manifest_sha256=snapshot_script.package_json_sha256,
     )
     if not hmac.compare_digest(exact_digest, request.command_sha256):
-        raise PermissionError("package.json berubah saat menyiapkan persetujuan owner.")
-
-    try:
-        package = json.loads(manifest_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("package.json bukan UTF-8 JSON yang valid.") from exc
-    scripts = package.get("scripts") if isinstance(package, dict) else None
-    script_body = scripts.get(argv[2]) if isinstance(scripts, dict) else None
-    if not isinstance(script_body, str):
-        raise PermissionError("Script yang diminta tidak ada pada package.json yang disetujui.")
-    if len(script_body) > _MAX_SCRIPT_BODY_CHARS:
-        raise ValueError("Isi package script melebihi batas tampilan persetujuan.")
-
-    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
-    display_script = json.dumps(script_body, ensure_ascii=True)
+        raise PermissionError("Fingerprint approval tidak cocok dengan package.json snapshot.")
+    display_script = json.dumps(snapshot_script.script_body, ensure_ascii=True)
     rendered = (
-        f"argv: {_safe_argv_display(argv)}\n"
-        f"package.json script ({argv[2]}): {display_script}\n"
-        f"package.json SHA-256: {manifest_sha256}\n"
+        f"argv: {_safe_argv_display(argv)}\\n"
+        f"package.json script ({argv[2]}) dari snapshot {snapshot_script.snapshot_id}: {display_script}\\n"
+        f"snapshot SHA-256: {snapshot_script.digest}\\n"
+        f"source generation: {snapshot_script.source_generation}\\n"
+        f"package.json SHA-256: {snapshot_script.package_json_sha256}\\n"
         f"approval fingerprint: {request.command_sha256}"
     )
     if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:
         raise ValueError("Detail package script terlalu besar untuk prompt owner.")
     return rendered
-
 
 class OwnerApprovalBroker:
     """Owner-session approval core; signed grants stay broker-to-executor."""
@@ -139,6 +126,7 @@ class OwnerApprovalBroker:
         operation: str,
         argv: list[str],
         operator_email: str | None = None,
+        snapshot_script: SnapshotScript | None = None,
     ) -> SignedApprovalGrant:
         if (
             not isinstance(project_name, str)
@@ -153,6 +141,14 @@ class OwnerApprovalBroker:
             raise PermissionError("Proyek belum diberikan izin eksplisit kepada NexBridge.")
 
         project = self.granted_root / project_name
+        if operation == "package_script":
+            if snapshot_script is None or snapshot_script.project_id != project_name:
+                raise PermissionError("Package script approval requires a matching immutable Project Store snapshot.")
+            package_manifest_sha256 = snapshot_script.package_json_sha256
+        else:
+            if snapshot_script is not None:
+                raise ValueError("Snapshot script context is only valid for package_script.")
+            package_manifest_sha256 = None
         request = ApprovalRequest.create(
             request_id=request_id,
             project_path=project,
@@ -160,10 +156,11 @@ class OwnerApprovalBroker:
             operation=operation,
             argv=argv,
             working_directory=project,
+            package_manifest_sha256=package_manifest_sha256,
         )
         display_command = (
-            _package_script_prompt(project, argv, request)
-            if operation == "package_script"
+            _package_script_prompt(argv, request, snapshot_script)
+            if operation == "package_script" and snapshot_script is not None
             else f"argv: {_safe_argv_display(argv)}"
         )
         approved = await self.prompt.approve(

@@ -19,11 +19,13 @@ for (const file of requiredFiles) {
   catch { failures.push("Required TEST-RUN architecture component is missing: " + file); }
 }
 
-const [contract, workflow, evaluator, evaluatorTests] = await Promise.all([
+const [contract, workflow, evaluator, evaluatorTests, ledger, ledgerTests] = await Promise.all([
   readFile("docs/PRODUCTION_READINESS_GO_CONTRACT.md", "utf8"),
   readFile(".github/workflows/production-readiness.yml", "utf8"),
   readFile("scripts/evaluate-test-run.mjs", "utf8"),
   readFile("scripts/evaluate-test-run.test.mjs", "utf8"),
+  readFile("scripts/build-readiness-ledger.mjs", "utf8"),
+  readFile("scripts/build-readiness-ledger.test.mjs", "utf8"),
 ]);
 
 for (const term of ["TEST-RUN GO", "PRODUCTION GO", "candidate_sha", "BLOCKED", "NOT RUN", "INVALID", "evidence"]) {
@@ -45,6 +47,10 @@ for (const term of [
 for (const term of ["evaluateTestRun", "candidate_sha", "job_results", "collectionManifests", "verifiedFile", "NO-GO", "report_identity"]) {
   if (!evaluator.includes(term)) failures.push("TEST-RUN evaluator is missing a fail-closed control: " + term);
 }
+for (const term of ["ciJobSummary", "ci_job_summary", "CI job failures remain visible separately from unmapped Test ID evidence"]) {
+  if (!ledger.includes(term) && !ledgerTests.includes(term)) failures.push("Evidence ledger is missing CI execution-health separation: " + term);
+}
+
 for (const term of [
   "TEST-RUN GO requires every canonical mapping",
   "stale candidate provenance is rejected",

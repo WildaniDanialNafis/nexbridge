@@ -37,7 +37,7 @@ for (const entry of registry.tests) {
     const key = entry.test_id + "::" + mapping.mapping_id;
     if (seen.has(key)) throw new Error("Duplicate canonical mapping identity: " + key);
     seen.add(key);
-    const matches = discoveryText.split(/\\r?\\n/)
+    const matches = discoveryText.split(/\r?\n/)
       .filter(line => line.includes(mapping.test_path) && line.includes(mapping.test_selector));
     if (matches.length > 1) {
       throw new Error("Canonical selector appears more than once in discovery output: " + mapping.mapping_id);

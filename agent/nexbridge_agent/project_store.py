@@ -1043,3 +1043,423 @@ class ProjectStore:
                 workspace_id=workspace_id,
                 executor_uid=executor_uid,
             )
+
+    def _write_publication_journal(self, transaction_id: str, record: dict[str, object]) -> None:
+        final = self.transactions_root / f"{transaction_id}.json"
+        temporary = self.transactions_root / f".{transaction_id}.{secrets.token_hex(8)}.tmp"
+        descriptor = os.open(
+            temporary,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        try:
+            payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            view = memoryview(payload)
+            while view:
+                written = os.write(descriptor, view)
+                view = view[written:]
+            os.fsync(descriptor)
+            os.fchmod(descriptor, 0o600)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, final)
+        directory_fd = os.open(
+            self.transactions_root,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
+    def _read_publication_journal(self, transaction_id: str) -> dict[str, object] | None:
+        path = self.transactions_root / f"{transaction_id}.json"
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+            raise ProjectStoreError("Publication journal ownership or permissions are not trusted.")
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ProjectStoreError("Publication journal is corrupt or unavailable.") from exc
+        if not isinstance(record, dict) or record.get("transaction_id") != transaction_id:
+            raise ProjectStoreError("Publication journal identity is invalid.")
+        return record
+
+    def _exchange_project_directories(self, source_root_fd: int, project_id: str, stage_name: str) -> None:
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is None:
+            raise ProjectStoreError("Atomic directory exchange requires Linux renameat2 support.")
+        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        renameat2.restype = ctypes.c_int
+        result = renameat2(
+            source_root_fd,
+            os.fsencode(project_id),
+            source_root_fd,
+            os.fsencode(stage_name),
+            2,
+        )
+        if result != 0:
+            error = ctypes.get_errno()
+            raise ProjectStoreError("Atomic Project Store publication exchange failed: " + os.strerror(error))
+
+    def _ensure_retained_root(self, source_root_fd: int) -> int:
+        name = ".nexbridge-retained"
+        try:
+            os.mkdir(name, 0o2770, dir_fd=source_root_fd)
+        except FileExistsError:
+            pass
+        descriptor = os.open(
+            name,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+            dir_fd=source_root_fd,
+        )
+        info = os.fstat(descriptor)
+        if not stat.S_ISDIR(info.st_mode) or info.st_gid != self.project_write_gid:
+            os.close(descriptor)
+            raise PermissionError("Retained generation directory has an unexpected group or type.")
+        os.fchown(descriptor, -1, self.project_write_gid)
+        os.fchmod(descriptor, 0o2770)
+        return descriptor
+
+    def _remove_pending_publication(self, workspace_id: str) -> None:
+        marker = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            return
+        directory_fd = os.open(
+            self.workspace_records_root,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
+    def recover_publications(self) -> list[dict[str, object]]:
+        recovered: list[dict[str, object]] = []
+        with self._publication_lock:
+            source_root_fd = os.open(
+                self.source_root,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+            )
+            try:
+                for journal_path in sorted(self.transactions_root.glob("*.json")):
+                    transaction_id = self._validate_snapshot_id(journal_path.stem)
+                    record = self._read_publication_journal(transaction_id)
+                    if record is None:
+                        continue
+                    state = record.get("state")
+                    if state in {"committed", "conflict", "failed", "needs_review"}:
+                        continue
+                    project_id = self._validate_project_id(str(record.get("project_id", "")))
+                    stage_name = str(record.get("stage_name", ""))
+                    if not re.fullmatch(r"\.nexbridge-stage-[A-Za-z0-9_-]{16,128}", stage_name):
+                        raise ProjectStoreError("Publication journal staging identity is invalid.")
+                    stage_path = self.source_root / stage_name
+                    retained_name = str(record.get("retained_name", ""))
+                    retained_path = self.source_root / ".nexbridge-retained" / retained_name if retained_name else None
+                    if state == "copying":
+                        if stage_path.exists() and not stage_path.is_symlink():
+                            self._remove_staging(stage_path)
+                        record["state"] = "failed"
+                        record["recovery"] = "discarded-incomplete-stage"
+                        self._write_publication_journal(transaction_id, record)
+                        self._remove_pending_publication(str(record["workspace_id"]))
+                        recovered.append(record)
+                        continue
+                    if state not in {"prepared", "swapped"}:
+                        record["state"] = "needs_review"
+                        record["recovery"] = "unknown-transaction-state"
+                        self._write_publication_journal(transaction_id, record)
+                        recovered.append(record)
+                        continue
+                    try:
+                        current = os.stat(project_id, dir_fd=source_root_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        current = None
+                    stage_info = None
+                    if stage_path.exists() and not stage_path.is_symlink():
+                        stage_info = stage_path.lstat()
+                    source_inode = record.get("source_inode")
+                    stage_inode = record.get("stage_inode")
+                    exchanged = (
+                        current is not None
+                        and stage_info is not None
+                        and [current.st_dev, current.st_ino] == source_inode
+                        and [stage_info.st_dev, stage_info.st_ino] == record.get("original_inode")
+                    )
+                    not_exchanged = (
+                        current is not None
+                        and stage_info is not None
+                        and [current.st_dev, current.st_ino] == record.get("original_inode")
+                        and [stage_info.st_dev, stage_info.st_ino] == stage_inode
+                    )
+                    if state == "prepared" and not_exchanged:
+                        self._remove_staging(stage_path)
+                        record["state"] = "failed"
+                        record["recovery"] = "exchange-not-performed"
+                        self._write_publication_journal(transaction_id, record)
+                        self._remove_pending_publication(str(record["workspace_id"]))
+                        recovered.append(record)
+                        continue
+                    if state == "prepared" and not exchanged:
+                        record["state"] = "needs_review"
+                        record["recovery"] = "directory-identities-ambiguous"
+                        self._write_publication_journal(transaction_id, record)
+                        recovered.append(record)
+                        continue
+                    if exchanged:
+                        record["state"] = "swapped"
+                        self._write_publication_journal(transaction_id, record)
+                    if record.get("state") == "swapped":
+                        retained_fd = self._ensure_retained_root(source_root_fd)
+                        try:
+                            if stage_path.exists() and not stage_path.is_symlink():
+                                if not retained_name:
+                                    retained_name = f"old-{transaction_id}"
+                                    record["retained_name"] = retained_name
+                                os.rename(
+                                    stage_name,
+                                    retained_name,
+                                    src_dir_fd=source_root_fd,
+                                    dst_dir_fd=retained_fd,
+                                )
+                            elif retained_path is None or not retained_path.exists():
+                                record["state"] = "needs_review"
+                                record["recovery"] = "previous-generation-missing"
+                                self._write_publication_journal(transaction_id, record)
+                                recovered.append(record)
+                                continue
+                            os.fsync(retained_fd)
+                        finally:
+                            os.close(retained_fd)
+                        os.fsync(source_root_fd)
+                        record["state"] = "committed"
+                        record["recovery"] = "completed-after-restart"
+                        self._write_publication_journal(transaction_id, record)
+                        self._remove_pending_publication(str(record["workspace_id"]))
+                        recovered.append(record)
+            finally:
+                os.close(source_root_fd)
+        return recovered
+
+    def publication_status(self, *, transaction_id: str) -> dict[str, object]:
+        transaction_id = self._validate_snapshot_id(transaction_id)
+        record = self._read_publication_journal(transaction_id)
+        if record is None:
+            return {"transaction_id": transaction_id, "publication_status": "not_found"}
+        return {
+            "transaction_id": transaction_id,
+            "publication_status": record.get("state"),
+            "execution_status": record.get("execution_status"),
+            "workspace_id": record.get("workspace_id"),
+            "project_id": record.get("project_id"),
+            "workspace_digest": record.get("workspace_digest"),
+        }
+
+    def publish_workspace(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        process_id: str,
+        execution_status: str,
+        transaction_id: str,
+        workspace_digest: str,
+    ) -> dict[str, object]:
+        workspace_id = self._validate_snapshot_id(workspace_id)
+        snapshot_id = self._validate_snapshot_id(snapshot_id)
+        transaction_id = self._validate_snapshot_id(transaction_id)
+        project_id = self._validate_project_id(project_id)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", process_id):
+            raise ValueError("Publication process identity is invalid.")
+        if execution_status not in {"completed", "failed", "stopped"}:
+            raise PermissionError("Workspace publication requires a terminal Executor process state.")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[0-9a-f]{64}", workspace_digest):
+            raise ValueError("Publication digest is invalid.")
+        with self._publication_lock:
+            existing = self._read_publication_journal(transaction_id)
+            identity = {
+                "transaction_id": transaction_id,
+                "workspace_id": workspace_id,
+                "project_id": project_id,
+                "snapshot_id": snapshot_id,
+                "digest": digest,
+                "source_generation": source_generation,
+                "process_id": process_id,
+                "execution_status": execution_status,
+                "workspace_digest": workspace_digest,
+            }
+            if existing is not None:
+                if any(existing.get(key) != value for key, value in identity.items()):
+                    raise PermissionError("Publication transaction ID was reused with different content.")
+                self.recover_publications()
+                current = self._read_publication_journal(transaction_id)
+                if current is None:
+                    raise ProjectStoreError("Publication journal disappeared during recovery.")
+                if current.get("state") == "committed":
+                    return self.publication_status(transaction_id=transaction_id)
+                if current.get("state") == "conflict":
+                    return self.publication_status(transaction_id=transaction_id)
+                raise ProjectStoreError("Publication transaction is not in a terminal recoverable state.")
+
+            record_path = self.workspace_records_root / f"{workspace_id}.json"
+            try:
+                record_info = record_path.lstat()
+                if not stat.S_ISREG(record_info.st_mode) or record_info.st_nlink != 1 or stat.S_IMODE(record_info.st_mode) != 0o400:
+                    raise ProjectStoreError("Workspace ownership record is not immutable.")
+                workspace_record = json.loads(record_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+            expected_record = {
+                "workspace_id": workspace_id,
+                "project_id": project_id,
+                "snapshot_id": snapshot_id,
+                "digest": digest,
+                "source_generation": source_generation,
+                "executor_uid": os.geteuid(),
+                "state": "opened",
+            }
+            if any(workspace_record.get(key) != value for key, value in expected_record.items()):
+                raise PermissionError("Publication request does not match the opened workspace ownership record.")
+
+            workspace_fd = self.open_bound_workspace_fd(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                snapshot_id=snapshot_id,
+                digest=digest,
+                source_generation=source_generation,
+                executor_uid=os.geteuid(),
+            )
+            source_root_fd = -1
+            source_fd = -1
+            stage_fd = -1
+            stage_name = f".nexbridge-stage-{transaction_id}"
+            marker = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+            try:
+                workspace_info = os.fstat(workspace_fd)
+                workspace_entries, _workspace_bytes = self._scan(workspace_fd, workspace_info.st_dev)
+                actual_workspace_digest = hashlib.sha256(self._manifest(workspace_entries)).hexdigest()
+                if actual_workspace_digest != workspace_digest:
+                    raise PermissionError("Workspace content digest does not match the publication request.")
+
+                source_root_fd = os.open(
+                    self.source_root,
+                    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                )
+                source_root_info = os.fstat(source_root_fd)
+                if (
+                    source_root_info.st_gid != self.project_write_gid
+                    or not (stat.S_IMODE(source_root_info.st_mode) & 0o020)
+                    or not (stat.S_IMODE(source_root_info.st_mode) & 0o010)
+                ):
+                    raise PermissionError("Project Store source root is not writable by the dedicated project-write group.")
+                source_fd, source_device = self._open_source(project_id)
+                source_info = os.fstat(source_fd)
+                source_entries, _source_bytes = self._scan(source_fd, source_device)
+                current_generation = self._source_generation(source_info, source_entries)
+                if current_generation != source_generation:
+                    conflict = dict(identity)
+                    conflict.update({"state": "conflict", "reason": "source-generation-changed"})
+                    self._write_publication_journal(transaction_id, conflict)
+                    return self.publication_status(transaction_id=transaction_id)
+
+                os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                copying = dict(identity)
+                copying.update({
+                    "state": "copying",
+                    "stage_name": stage_name,
+                    "original_inode": [source_info.st_dev, source_info.st_ino],
+                    "created_at_ns": time.time_ns(),
+                })
+                self._write_publication_journal(transaction_id, copying)
+
+                os.mkdir(stage_name, 0o700, dir_fd=source_root_fd)
+                stage_fd = os.open(
+                    stage_name,
+                    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                    dir_fd=source_root_fd,
+                )
+                os.fchown(stage_fd, -1, self.project_write_gid)
+                os.fchmod(stage_fd, 0o2770)
+                self._copy_tree(workspace_fd, stage_fd, workspace_info.st_dev, destination_gid=self.project_write_gid)
+                stage_entries, _stage_bytes = self._scan(stage_fd, os.fstat(stage_fd).st_dev)
+                stage_digest = hashlib.sha256(self._manifest(stage_entries)).hexdigest()
+                if stage_digest != workspace_digest:
+                    raise ProjectStoreError("Staged publication content digest changed during copy.")
+                stage_info = os.fstat(stage_fd)
+                prepared = dict(copying)
+                prepared.update({
+                    "state": "prepared",
+                    "stage_inode": [stage_info.st_dev, stage_info.st_ino],
+                    "source_inode": [stage_info.st_dev, stage_info.st_ino],
+                    "retained_name": f"old-{transaction_id}",
+                })
+                self._write_publication_journal(transaction_id, prepared)
+
+                latest_entries, _latest_bytes = self._scan(source_fd, source_device)
+                latest_generation = self._source_generation(os.fstat(source_fd), latest_entries)
+                if latest_generation != source_generation:
+                    self._remove_staging(self.source_root / stage_name)
+                    self._remove_pending_publication(workspace_id)
+                    conflict = dict(identity)
+                    conflict.update({"state": "conflict", "reason": "source-generation-changed-before-exchange"})
+                    self._write_publication_journal(transaction_id, conflict)
+                    return self.publication_status(transaction_id=transaction_id)
+
+                self._exchange_project_directories(source_root_fd, project_id, stage_name)
+                os.fsync(source_root_fd)
+                swapped = dict(prepared)
+                swapped["state"] = "swapped"
+                self._write_publication_journal(transaction_id, swapped)
+
+                retained_fd = self._ensure_retained_root(source_root_fd)
+                try:
+                    os.rename(stage_name, f"old-{transaction_id}", src_dir_fd=source_root_fd, dst_dir_fd=retained_fd)
+                    os.fsync(retained_fd)
+                finally:
+                    os.close(retained_fd)
+                os.fsync(source_root_fd)
+                committed = dict(swapped)
+                committed["state"] = "committed"
+                self._write_publication_journal(transaction_id, committed)
+                self._remove_pending_publication(workspace_id)
+                workspace_cleanup_pending = not self.release_bound_workspace(
+                    workspace_id=workspace_id,
+                    executor_uid=os.geteuid(),
+                )
+                result = self.publication_status(transaction_id=transaction_id)
+                result["execution_status"] = execution_status
+                result["publication_status"] = "published"
+                result["workspace_cleanup_pending"] = workspace_cleanup_pending
+                return result
+            except Exception:
+                current = self._read_publication_journal(transaction_id)
+                if current is None or current.get("state") in {"copying", "prepared"}:
+                    if stage_fd >= 0:
+                        os.close(stage_fd)
+                        stage_fd = -1
+                    stage_path = self.source_root / stage_name
+                    if stage_path.exists() and not stage_path.is_symlink():
+                        self._remove_staging(stage_path)
+                    self._remove_pending_publication(workspace_id)
+                    failed = dict(identity)
+                    failed.update({"state": "failed", "reason": "publication-operation-failed"})
+                    self._write_publication_journal(transaction_id, failed)
+                raise
+            finally:
+                if stage_fd >= 0:
+                    os.close(stage_fd)
+                if source_fd >= 0:
+                    os.close(source_fd)
+                if source_root_fd >= 0:
+                    os.close(source_root_fd)
+                os.close(workspace_fd)

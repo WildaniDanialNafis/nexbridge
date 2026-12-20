@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { once } from "node:events";
+import { createRequestId, resolveWebSocketUrl } from "../lib/bridge-utils.mjs";
 
 const port = 8791;
 const base = `http://127.0.0.1:${port}`;
@@ -127,7 +128,7 @@ test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device 
 });
 
 
-test("Worker reports offline and online transitions across Agent reconnect", async () => {
+test("RELAY-008 Worker reports offline and online transitions across Agent reconnect", async () => {
   const agent = connect("agent", agentToken, "reconnect-device");
   await nextMessage(agent, value => value.type === "connected");
   const dashboard = connect("dashboard", dashboardToken, "reconnect-device");
@@ -186,4 +187,151 @@ test("Worker runtime authenticates both roles and routes messages through Durabl
 
   agent.close();
   dashboard.close();
+});
+
+
+async function expectNoMatchingMessage(socket, predicate, duration = 250) {
+  return new Promise(resolve => {
+    const listener = event => {
+      let value;
+      try { value = JSON.parse(String(event.data)); } catch { return; }
+      if (predicate(value)) {
+        clearTimeout(timer);
+        socket.removeEventListener("message", listener);
+        resolve(false);
+      }
+    };
+    const timer = setTimeout(() => {
+      socket.removeEventListener("message", listener);
+      resolve(true);
+    }, duration);
+    socket.addEventListener("message", listener);
+  });
+}
+
+test("RELAY-004 Agent responses route only to the matching Dashboard device", async () => {
+  const agentA = connect("agent", agentToken, "agent-response-a");
+  await nextMessage(agentA, value => value.type === "connected");
+  const agentB = connect("agent", agentToken, "agent-response-b");
+  await nextMessage(agentB, value => value.type === "connected");
+  const dashboardA = connect("dashboard", dashboardToken, "agent-response-a");
+  await nextMessage(dashboardA, value => value.type === "agent_status" && value.message === "online");
+  const dashboardB = connect("dashboard", dashboardToken, "agent-response-b");
+  await nextMessage(dashboardB, value => value.type === "agent_status" && value.message === "online");
+
+  const routed = nextMessage(
+    dashboardA,
+    value => value.type === "folder_list" && value.request_id === "agent-response-a-only",
+  );
+  agentA.send(JSON.stringify({
+    type: "folder_list",
+    request_id: "agent-response-a-only",
+    folders: [],
+  }));
+  await routed;
+  assert.equal(
+    await expectNoMatchingMessage(
+      dashboardB,
+      value => value.request_id === "agent-response-a-only",
+    ),
+    true,
+  );
+  agentA.close();
+  agentB.close();
+  dashboardA.close();
+  dashboardB.close();
+});
+
+test("RELAY-005 Agent cannot send Dashboard-only commands through the Relay", async () => {
+  const agent = connect("agent", agentToken, "role-boundary-device");
+  await nextMessage(agent, value => value.type === "connected");
+  const dashboard = connect("dashboard", dashboardToken, "role-boundary-device");
+  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+
+  const rejected = nextMessage(agent, value => value.type === "error" && value.request_id === "agent-forbidden-command");
+  agent.send(JSON.stringify({ type: "list_projects", request_id: "agent-forbidden-command" }));
+  const error = await rejected;
+  assert.match(error.message, /not permitted/i);
+  assert.equal(
+    await expectNoMatchingMessage(dashboard, value => value.request_id === "agent-forbidden-command"),
+    true,
+  );
+  agent.close();
+  dashboard.close();
+});
+
+test("RELAY-006 malformed JSON and unknown message types fail safely", async () => {
+  const agent = connect("agent", agentToken, "malformed-message-device");
+  await nextMessage(agent, value => value.type === "connected");
+  const dashboard = connect("dashboard", dashboardToken, "malformed-message-device");
+  await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
+
+  const malformed = nextMessage(dashboard, value => value.type === "error" && /invalid message format/i.test(value.message));
+  dashboard.send("{malformed-json");
+  await malformed;
+  const unknown = nextMessage(dashboard, value => value.type === "error" && /not permitted/i.test(value.message));
+  dashboard.send(JSON.stringify({ type: "unknown_operation", request_id: "unknown-operation" }));
+  await unknown;
+
+  const stillRouted = nextMessage(
+    agent,
+    value => value.type === "list_projects" && value.request_id === "valid-after-invalid",
+  );
+  dashboard.send(JSON.stringify({ type: "list_projects", request_id: "valid-after-invalid" }));
+  await stillRouted;
+  agent.close();
+  dashboard.close();
+});
+
+test("RELAY-007 Worker rejects oversized WebSocket messages before forwarding", async () => {
+  const agent = connect("agent", agentToken, "oversized-message-device");
+  await nextMessage(agent, value => value.type === "connected");
+  const rejection = nextMessage(
+    agent,
+    value => value.type === "error" && /too large/i.test(value.message),
+  );
+  agent.send("x".repeat(48_001));
+  const error = await rejection;
+  assert.match(error.message, /48 KB/);
+  agent.close();
+});
+
+test("RELAY-009 disconnecting one device does not interrupt unrelated sessions", async () => {
+  const agentA = connect("agent", agentToken, "disconnect-isolation-a");
+  await nextMessage(agentA, value => value.type === "connected");
+  const dashboardA = connect("dashboard", dashboardToken, "disconnect-isolation-a");
+  await nextMessage(dashboardA, value => value.type === "agent_status" && value.message === "online");
+  const agentB = connect("agent", agentToken, "disconnect-isolation-b");
+  await nextMessage(agentB, value => value.type === "connected");
+  const dashboardB = connect("dashboard", dashboardToken, "disconnect-isolation-b");
+  await nextMessage(dashboardB, value => value.type === "agent_status" && value.message === "online");
+
+  dashboardA.close();
+  const response = nextMessage(
+    dashboardB,
+    value => value.type === "folder_list" && value.request_id === "unrelated-device-still-live",
+  );
+  agentB.send(JSON.stringify({
+    type: "folder_list",
+    request_id: "unrelated-device-still-live",
+    folders: [],
+  }));
+  await response;
+  assert.equal(agentA.readyState, WebSocket.OPEN);
+  assert.equal(dashboardB.readyState, WebSocket.OPEN);
+  agentA.close();
+  agentB.close();
+  dashboardB.close();
+});
+
+test("RELAY-010 bridge URL and request ID helpers handle boundary inputs", () => {
+  assert.equal(
+    resolveWebSocketUrl("ws://localhost:8787", { protocol: "https:", hostname: "192.0.2.10" }),
+    "wss://192.0.2.10:8787",
+  );
+  assert.equal(
+    resolveWebSocketUrl("wss://relay.example.test", { protocol: "https:", hostname: "app.example.test" }),
+    "wss://relay.example.test",
+  );
+  assert.equal(createRequestId({ randomUUID: () => "relay-boundary-id" }), "relay-boundary-id");
 });

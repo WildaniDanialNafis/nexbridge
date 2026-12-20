@@ -37,7 +37,8 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 - Agent: systemd bind-mounts a separate root-owned metadata mirror over /srv/nexbridge/projects inside the Agent namespace. The real project tree is not exposed through that path. The mirror contains only project names, package.json, lockfile presence markers, and an optional node_modules presence marker; source, .env, .git, and dependency contents are absent.
 - Executor: no ACL on owner-managed source projects; access only to its isolated execution workspace and dedicated cache.
 - Owner Broker: runs under the owner login and obtains the script body through the authenticated Project Store snapshot API; the Broker no longer reads source package.json content to construct the approval prompt.
-- Grant key: /etc/nexbridge/grant.key, root-owned, group nexbridge-approval, mode 0640. Parent directory must be root-owned and not group/world writable.
+- Broker Ed25519 private key: `/etc/nexbridge/grant-ed25519-private.key`, root-owned, group `nexbridge-approval`, mode `0640`; parent directory mode `0750`. Executor must not be able to read it.
+- Executor Ed25519 public key: `/usr/share/nexbridge/grant-ed25519-public.key`, root-owned, root-group, mode `0644`; parent directory mode `0755`. It contains exactly 32 raw public-key bytes.
 - Executor replay database: /var/lib/nexbridge-executor/grant-replay.sqlite3, Executor-owned mode 0600 inside a mode-0700 state directory. The Executor keeps consumed grant nonces across service restarts.
 - Executor process history database: /var/lib/nexbridge-executor/process-history.sqlite3, Executor-owned mode 0600 in the same private state directory. It stores managed process metadata and the bounded output tail, separately from approval replay state. Interrupted active records are recovered as failed after restart. One-shot terminal/Bash/Git requests are not retained in this table.
 - Executor socket: `/run/nexbridge-executor/executor.sock`, mode `0660`, group `nexbridge-executor-rpc`, in a `0750` RuntimeDirectory owned by Executor and grouped to `nexbridge-executor-rpc`.
@@ -60,7 +61,7 @@ Project names in NEXBRIDGE_PROJECTS must be unique, comma-separated, and match [
 
 ## Approval key and instance identifier
 
-The current shared HMAC key arrangement is not an acceptable final trust boundary: Executor must not be able to mint grants. Replace it with Broker-only Ed25519 private signing material and an Executor-only public verification key before enabling the runtime. The Executor stores consumed nonces in its private replay database. The signing key must never be readable by Executor, Agent, or command processes. Command sandboxes explicitly hide /etc/nexbridge, /var/lib/nexbridge-executor, and /run/nexbridge-executor.
+Broker signs grants with Ed25519 using the private key at `/etc/nexbridge/grant-ed25519-private.key`; Executor verifies them using only the public key at `/usr/share/nexbridge/grant-ed25519-public.key`. The private key is root-owned and readable only by the approval group. The public key is root-published and read-only. Executor stores consumed nonces in its private replay database. No private signing key may be readable by Executor, Agent, or command processes. Key generation and rotation are not automated by this PR; the host provisioning plan must supply a separately reviewed method before activation. Command sandboxes explicitly hide /etc/nexbridge, /var/lib/nexbridge-executor, and /run/nexbridge-executor.
 
 The Agent receives only the Broker socket name and Broker UID. It never receives the Executor socket path, key path, instance identifier, or signed grants.
 

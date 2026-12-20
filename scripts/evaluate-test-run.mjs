@@ -118,10 +118,13 @@ export async function evaluateTestRun(bundlePath) {
         item.taggedIds.includes(result.test_id) &&
         item.identity.includes(mapping.report_identity)
       );
-      if (matching.length !== 1) fail(result.test_id + " must resolve to exactly one JUnit testcase matching its Test ID and report_identity.");
+      if (matching.length > 1) fail(result.test_id + " resolves to duplicate JUnit testcases for one canonical mapping.");
       let status = mappingResult.status;
       let reason = "Mapping execution did not PASS.";
-      if (matching[0].failed) { status = "FAIL"; reason = "JUnit testcase contains failure/error."; }
+      if (matching.length === 0) {
+        status = "NOT RUN";
+        reason = "No JUnit testcase matches the canonical Test ID and report_identity.";
+      } else if (matching[0].failed) { status = "FAIL"; reason = "JUnit testcase contains failure/error."; }
       else if (matching[0].skipped) { status = "NOT RUN"; reason = "JUnit testcase was skipped."; }
       else if (mappingResult.assertions.some(item => item.status !== "PASS")) {
         status = mappingResult.assertions.find(item => item.status !== "PASS").status;

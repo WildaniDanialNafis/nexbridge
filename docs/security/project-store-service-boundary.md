@@ -57,12 +57,19 @@ Initial operation set:
 | publication.publish | Executor | workspace_id, approved snapshot identity |
 | publication.status | Broker / Executor (scoped) | transaction_id |
 
-The service slice implements `snapshot.create` and `snapshot.inspect_script` over a bounded
-length-prefixed Unix socket. It authenticates each accepted connection with
-kernel SO_PEERCRED, checks the operation-to-UID matrix, enforces an explicit
-project allowlist, requires a service-owned 0710 ACL-free socket parent and a
-0660 socket owned by the configured Broker group, and returns request-correlated
-typed success or bounded error-code responses.
+The service slice implements `snapshot.create`, `snapshot.inspect_script`,
+`workspace.create`, and `workspace.release` over a bounded length-prefixed
+Unix socket. It authenticates each accepted connection with kernel SO_PEERCRED,
+checks the operation-to-UID matrix, enforces an explicit project allowlist,
+requires a service-owned 0710 ACL-free socket parent and a 0660 socket owned by
+the configured Broker group, and returns request-correlated typed success or
+bounded error-code responses. Workspace creation is Broker-only and requires
+the exact project/snapshot/digest/source-generation tuple plus the configured
+Executor UID; the Broker cannot select another UID. The Project Store persists
+a private, read-only ownership record and returns only the opaque workspace ID.
+Release is Executor-only and verifies that the authenticated Executor UID owns
+the record before removing the workspace. Missing records are treated as an
+already-released result.
 
 The Owner Broker now uses a dedicated Project Store client. The client verifies
 the connected peer UID, request/response correlation, exact response schemas,
@@ -208,9 +215,14 @@ documented under `deploy/systemd/`. They are explicitly not installable or
 enableable in this phase. The Project Store account, source grants, directories,
 unit files, and service process have not been provisioned on the host.
 
-The entrypoint currently enables `snapshot.create` and `snapshot.inspect_script`.
-Workspace creation/release, Executor workspace scoping, managed-process
-integration, publication, durable transaction recovery, and readiness
-signaling remain unimplemented. The Executor still
-has legacy direct-source access in its retired historical implementation and
-must remain disabled. Production remains **NO-GO**.
+The entrypoint currently enables `snapshot.create`, `snapshot.inspect_script`,
+`workspace.create`, and `workspace.release`. Workspace lifecycle records
+bind the project, immutable snapshot identity, and configured Executor UID.
+This does **not** grant the Executor filesystem access: the workspace remains
+under the Project Store's private 0700 storage root, and the service returns no
+path. Per-process workspace-only access, source-path removal from Executor,
+managed-process integration, publication, durable crash recovery, and
+readiness signaling remain unimplemented. Workspace orphan recovery after a
+crash between materialization and ownership-record persistence is also not
+implemented. The Executor still has legacy direct-source access and must remain
+disabled. Production remains **NO-GO**.

@@ -115,6 +115,10 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "operation": "package_script",
                     "argv": [*self.argv[:2], "build"],
                     "cwd": str(self.project),
+                    "project_id": "demo",
+                    "snapshot_id": approval.snapshot_id,
+                    "snapshot_digest": approval.snapshot_digest,
+                    "source_generation": approval.source_generation,
                 },
                 "grant": grant.token,
             })
@@ -131,6 +135,10 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                 "operation": "package_script",
                 "argv": self.argv,
                 "cwd": str(self.project),
+                "project_id": "demo",
+                "snapshot_id": approval.snapshot_id,
+                "snapshot_digest": approval.snapshot_digest,
+                "source_generation": approval.source_generation,
             },
             "grant": grant.token,
         }
@@ -182,6 +190,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             server.close()
 
     def test_start_rejects_missing_grant_and_unapproved_argv(self):
+        missing_approval = self._approval("package_script", self.argv, "rpc-no-grant")
         with self.assertRaises((ValueError, PermissionError)):
             self._invoke({
                 "rpc": {
@@ -192,9 +201,9 @@ class ExecutorProcessRpcTest(unittest.TestCase):
                     "argv": self.argv,
                     "cwd": str(self.project),
                     "project_id": "demo",
-                    "snapshot_id": approval.snapshot_id,
-                    "snapshot_digest": approval.snapshot_digest,
-                    "source_generation": approval.source_generation,
+                    "snapshot_id": missing_approval.snapshot_id,
+                    "snapshot_digest": missing_approval.snapshot_digest,
+                    "source_generation": missing_approval.source_generation,
                 }
             })
         approval = self._approval("package_script", self.argv, "rpc-wrong-command")

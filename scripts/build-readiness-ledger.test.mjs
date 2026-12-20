@@ -101,6 +101,23 @@ test("a JUnit Test ID label without a canonical mapping cannot produce PASS", as
   assert.equal(ledger.unmapped_testcases[0].status, "EXECUTED_UNMAPPED");
 });
 
+test("one JUnit testcase cannot satisfy two canonical mappings", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 browser round trip" },
+  });
+  const registry = JSON.parse(await readFile(paths.registryPath, "utf8"));
+  registry.tests.find(item => item.test_id === "E2E-001").mappings.push({
+    ...registry.tests.find(item => item.test_id === "E2E-001").mappings[0],
+    mapping_id: "E2E-001-second-mapping",
+    test_selector: "tests/fixture.test.mjs::E2E-001-second",
+    assertion_id: "E2E-001-second-assertion",
+  });
+  await writeFile(paths.registryPath, JSON.stringify(registry));
+  const result = run(paths);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /cannot satisfy multiple canonical registry mappings/);
+});
+
 test("a matching Test ID with a non-canonical JUnit identity cannot produce PASS", async t => {
   const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 forged identity"/></testsuite>', {
     "E2E-001": { identity: "browser E2E-001 expected identity" },

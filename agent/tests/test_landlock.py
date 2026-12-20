@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +56,41 @@ class LandlockTest(unittest.TestCase):
             _, status = os.waitpid(pid, 0)
             self.assertEqual(os.waitstatus_to_exitcode(status), 0)
             self.assertEqual((workspace / "created").read_text(encoding="utf-8"), "ok")
+
+    def test_landlock_policy_survives_exec_with_system_runtime_read_only(self):
+        if not hasattr(os, "fork"):
+            self.skipTest("Requires fork")
+        with tempfile.TemporaryDirectory(prefix="nexbridge-landlock-exec-") as root:
+            base = Path(root)
+            workspace = base / "workspace"
+            source = base / "source"
+            workspace.mkdir()
+            source.mkdir()
+            (workspace / "marker").write_text("workspace", encoding="utf-8")
+            (source / "secret").write_text("source-secret", encoding="utf-8")
+            workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    os.fchdir(workspace_fd)
+                    apply_workspace_landlock(workspace_fd)
+                    code = (
+                        "from pathlib import Path; "
+                        "assert Path('marker').read_text() == 'workspace'; "
+                        "Path('exec-created').write_text('ok')"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, "-c", code],
+                        close_fds=True,
+                        check=False,
+                    )
+                    os._exit(result.returncode)
+                except BaseException:
+                    os._exit(20)
+            os.close(workspace_fd)
+            _, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+            self.assertEqual((workspace / "exec-created").read_text(encoding="utf-8"), "ok")
 
     def test_rejects_non_directory_descriptor(self):
         with tempfile.TemporaryFile() as file:

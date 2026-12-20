@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 import stat
+from pathlib import Path
 from typing import Final
 
 _LANDLOCK_CREATE_RULESET: Final = 444
@@ -29,6 +30,8 @@ _MAKE_SYM = 1 << 12
 _REFER = 1 << 13
 _TRUNCATE = 1 << 14
 _IOCTL_DEV = 1 << 15
+
+_DEFAULT_RUNTIME_PATHS: Final = ("/usr", "/usr/local", "/bin", "/lib", "/lib64")
 
 _SAFE_WORKSPACE_RIGHTS: Final = (
     _EXECUTE
@@ -80,8 +83,12 @@ def landlock_abi() -> int:
         raise LandlockUnavailable("Kernel Landlock ABI query failed.") from exc
 
 
-def apply_workspace_landlock(workspace_fd: int) -> int:
-    """Confine the current process to one workspace directory; never silently degrade."""
+def apply_workspace_landlock(
+    workspace_fd: int,
+    *,
+    runtime_paths: tuple[str, ...] = _DEFAULT_RUNTIME_PATHS,
+) -> int:
+    """Confine project filesystem access to the workspace plus read-only system runtimes."""
     if type(workspace_fd) is not int or workspace_fd < 0:
         raise ValueError("Workspace descriptor is invalid.")
     info = os.fstat(workspace_fd)
@@ -121,6 +128,40 @@ def apply_workspace_landlock(workspace_fd: int) -> int:
             ctypes.byref(rule),
             0,
         )
+        runtime_rights = _EXECUTE | _READ_FILE | _READ_DIR
+        seen_runtime_inodes = {(info.st_dev, info.st_ino)}
+        runtime_descriptors: list[int] = []
+        try:
+            for raw_path in runtime_paths:
+                if not isinstance(raw_path, str) or not raw_path.startswith("/"):
+                    raise ValueError("Runtime allowlist paths must be absolute.")
+                resolved = Path(raw_path).resolve(strict=True)
+                runtime_fd = os.open(
+                    resolved,
+                    getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0),
+                )
+                runtime_info = os.fstat(runtime_fd)
+                if not stat.S_ISDIR(runtime_info.st_mode):
+                    os.close(runtime_fd)
+                    raise ValueError("Runtime allowlist entries must be directories.")
+                identity = (runtime_info.st_dev, runtime_info.st_ino)
+                if identity in seen_runtime_inodes:
+                    os.close(runtime_fd)
+                    continue
+                seen_runtime_inodes.add(identity)
+                runtime_descriptors.append(runtime_fd)
+                runtime_rule = _PathBeneathAttr(runtime_rights, runtime_fd, 0)
+                _syscall(
+                    libc,
+                    _LANDLOCK_ADD_RULE,
+                    ruleset_fd,
+                    _LANDLOCK_RULE_PATH_BENEATH,
+                    ctypes.byref(runtime_rule),
+                    0,
+                )
+        finally:
+            for runtime_fd in runtime_descriptors:
+                os.close(runtime_fd)
         if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error))

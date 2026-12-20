@@ -43,6 +43,8 @@ jobs:
         run: node --test scripts/validate-test-registry.test.mjs
       - name: Test TEST-RUN GO evaluator and negative controls
         run: node --test scripts/evaluate-test-run.test.mjs
+      - name: Test selector collection manifest contract
+        run: node --test scripts/build-test-collection-manifest.test.mjs
       - name: Test evidence ledger and JUnit parser contracts
         run: node --test scripts/build-readiness-ledger.test.mjs
 
@@ -372,7 +374,7 @@ jobs:
           set -o pipefail
           timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | tee test-results/worker-runtime-discovery.txt
       - name: Build Worker selector collection manifest
-        if: always() && steps.worker-runtime.outcome == 'success'
+        if: always() && hashFiles('test-results/worker-runtime-discovery.txt') != ''
         run: |
           node scripts/build-test-collection-manifest.mjs \
             --job worker-runtime \

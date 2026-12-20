@@ -11,6 +11,7 @@ const reportsRoot = option("--reports", "test-results");
 const outputPath = option("--output", "test-results/production-readiness-ledger.json");
 const hostEvidencePath = option("--host-evidence", process.env.READINESS_HOST_EVIDENCE ?? "");
 const candidateSha = process.env.GITHUB_SHA ?? option("--sha", "");
+const jobResults = JSON.parse(process.env.READINESS_JOB_RESULTS ?? "{}");
 if (!/^[a-f0-9]{40,64}$/i.test(candidateSha)) {
   throw new Error("A full candidate commit SHA is required via GITHUB_SHA or --sha.");
 }
@@ -70,6 +71,26 @@ if (hostEvidencePath) {
   }
 }
 
+const jobEvidenceMap = {
+  "BASE-008": ["application-qa", "qa_result"],
+  "BASE-009": ["python-agent", "compile_result"],
+  "BASE-010": ["application-qa", "lint_result"],
+  "QUAL-001": ["application-qa", "qa_result"],
+  "QUAL-002": ["python-agent", "pytest_result"],
+  "QUAL-003": ["python-agent", "compile_result"],
+  "QUAL-004": ["application-qa", "lint_result"],
+  "QUAL-005": ["application-qa", "qa_result"],
+  "QUAL-006": ["application-qa", "audit_result"],
+  "QUAL-008": ["application-qa", "qa_result"],
+  "QUAL-009": ["application-qa", "qa_result"],
+};
+function jobStatus(jobName, outputName) {
+  const outcome = jobResults[jobName]?.outputs?.[outputName];
+  if (outcome === "success") return "PASS";
+  if (outcome === "failure") return "FAIL";
+  return "NOT RUN";
+}
+
 const entries = rows.map((row) => {
   const [, testId, priority, requirement, coverage] = row;
   const host = hostRecords[testId];
@@ -93,6 +114,15 @@ const entries = rows.map((row) => {
       status = "PASS";
       reason = "All matching tagged JUnit testcases passed.";
     }
+  } else if (jobEvidenceMap[testId]) {
+    const [jobName, outputName] = jobEvidenceMap[testId];
+    status = jobStatus(jobName, outputName);
+    evidence = status === "NOT RUN" ? [] : [`GitHub Actions job ${jobName} step ${outputName}`];
+    reason = `Status derived from the named CI step outcome: ${status}.`;
+  } else if (testId === "QUAL-010") {
+    status = "PASS";
+    evidence = ["production-readiness-ledger.json"];
+    reason = "The ledger was generated with a validated full candidate commit SHA.";
   }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });

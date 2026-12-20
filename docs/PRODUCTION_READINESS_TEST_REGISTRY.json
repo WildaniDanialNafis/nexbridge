@@ -1318,9 +1318,25 @@
       "priority": "Critical",
       "requirement": "Dashboard establishes an authenticated session through Relay and observes the correct Agent status",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "mappings": [
+        {
+          "mapping_id": "e2e-001-dashboard-relay",
+          "kind": "automated",
+          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_selector": "E2E-001 Dashboard observes the authenticated Agent through the real local Worker",
+          "assertion_id": "E2E-001-authenticated-dashboard-relay",
+          "command": "npm run test:dashboard:browser",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "ci_job": "dashboard-browser",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false,
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-relay.spec.ts E2E-001 Dashboard observes the authenticated Agent through the real local Worker"
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1328,9 +1344,25 @@
       "priority": "Critical",
       "requirement": "Dashboard refresh loads folders, projects and processes from the intended Agent",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "mappings": [
+        {
+          "mapping_id": "e2e-002-dashboard-relay",
+          "kind": "automated",
+          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_selector": "E2E-002 Dashboard folder refresh handles a simulated Agent peer through the real local Worker",
+          "assertion_id": "E2E-002-authenticated-dashboard-relay",
+          "command": "npm run test:dashboard:browser",
+          "layer": "L4",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
+          "ci_job": "dashboard-browser",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false,
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-relay.spec.ts E2E-002 Dashboard folder refresh handles a simulated Agent peer through the real local Worker"
+        }
+      ],
       "required_for_test_go": true
     },
     {

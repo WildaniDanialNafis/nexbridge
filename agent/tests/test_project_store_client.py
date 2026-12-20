@@ -81,6 +81,30 @@ class ProjectStoreClientTest(unittest.TestCase):
             thread.join(timeout=2)
         self.assertFalse(thread.is_alive())
 
+    def test_client_creates_generic_snapshot_bound_workspace_and_opens_fd(self):
+        thread = self._start()
+        descriptor = None
+        try:
+            client = ProjectStoreClient(
+                socket_path=self.socket_path,
+                expected_uid=os.getuid(),
+            )
+            snapshot = client.create_snapshot(project_id="demo")
+            self.assertEqual(snapshot.project_id, "demo")
+            self.assertGreaterEqual(snapshot.file_count, 1)
+            workspace = client.create_workspace(snapshot, executor_uid=os.getuid() + 1)
+            self.assertEqual(workspace.snapshot_id, snapshot.snapshot_id)
+            descriptor = client.open_workspace(workspace)
+            info = os.fstat(descriptor)
+            self.assertTrue(os.path.isdir(f"/proc/self/fd/{descriptor}"))
+            self.assertEqual(info.st_gid, os.getgid())
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            self.server.stop()
+            thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+
     def test_client_rejects_wrong_project_store_peer_uid(self):
         thread = self._start()
         try:

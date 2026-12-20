@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,9 +19,10 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                 )
             finally:
                 os.close(descriptor)
-        self.assertEqual(command[1:5], [
-            "-m", "nexbridge_agent.workspace_exec", command[4], "--"
-        ])
+        self.assertEqual(command[1], "-m")
+        self.assertEqual(command[2], "nexbridge_agent.workspace_exec")
+        self.assertTrue(command[3].isdigit())
+        self.assertEqual(command[4], "--")
         self.assertEqual(command[5:], ["/usr/bin/env", "FOO=bar"])
 
     def test_rejects_closed_or_non_directory_descriptor(self) -> None:

@@ -69,16 +69,10 @@ class ProjectStore:
         self.store_root = self._existing_directory(store_root, "store root")
         if self.source_root == self.store_root:
             raise ValueError("Source and Project Store roots must be separate.")
-        try:
-            self.source_root.relative_to(self.store_root)
-            raise ValueError("Project Store must not be inside the source root.")
-        except ValueError:
-            pass
-        try:
-            self.store_root.relative_to(self.source_root)
-            raise ValueError("Project Store must not be inside the source root.")
-        except ValueError:
-            pass
+        if self.source_root == self.store_root:
+            raise ValueError("Source and Project Store roots must be separate.")
+        if self.store_root.is_relative_to(self.source_root) or self.source_root.is_relative_to(self.store_root):
+            raise ValueError("Source and Project Store roots must not contain one another.")
         limits = (max_files, max_file_bytes, max_total_bytes, max_depth, max_path_bytes)
         if any(type(value) is not int or value <= 0 for value in limits):
             raise ValueError("Project Store limits must be positive integers.")

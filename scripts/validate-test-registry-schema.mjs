@@ -39,12 +39,16 @@ if (!schema || schema.type !== "object" || !schema.$defs?.test?.properties?.mapp
   if (!schema.required.includes("matrix_blob_sha") || schema.required.includes("matrix_sha256")) {
     errors.push("Schema required list must require matrix_blob_sha and must not require matrix_sha256.");
   }
+  if (!schema.required.includes("scopes") || schema.properties?.scopes?.items?.$ref !== "#/$defs/scope" || !schema.$defs.scope) {
+    errors.push("Schema must define canonical scopes using $defs.scope.");
+  }
   if (!schema.properties?.matrix_blob_sha || schema.properties.matrix_sha256) {
     errors.push("Schema matrix identity property must be matrix_blob_sha only.");
   }
   checkObject(registry, schema, "registry");
   const testDefinition = schema.$defs.test;
   const mappingDefinition = testDefinition.properties.mappings.items;
+  const scopeDefinition = schema.$defs.scope;
   if (!Array.isArray(registry.tests)) {
     errors.push("registry.tests must be an array.");
   } else {
@@ -55,6 +59,24 @@ if (!schema || schema.type !== "object" || !schema.$defs?.test?.properties?.mapp
         item.mappings.forEach((mapping, mappingIndex) => {
           checkObject(mapping, mappingDefinition, label + ".mappings[" + mappingIndex + "]");
         });
+      }
+    });
+  }
+  if (!Array.isArray(registry.scopes) || registry.scopes.length === 0) {
+    errors.push("registry.scopes must be a non-empty array.");
+  } else {
+    const testIds = new Set((registry.tests ?? []).map(item => item.test_id));
+    const scopeIds = new Set();
+    registry.scopes.forEach((scope, index) => {
+      const label = "scopes[" + index + "]";
+      checkObject(scope, scopeDefinition, label);
+      if (scopeIds.has(scope.scope_id)) errors.push(label + " duplicates scope_id " + scope.scope_id + ".");
+      scopeIds.add(scope.scope_id);
+      if (!Array.isArray(scope.required_test_ids) || scope.required_test_ids.length === 0) {
+        errors.push(label + ".required_test_ids must be a non-empty array.");
+      } else {
+        if (new Set(scope.required_test_ids).size !== scope.required_test_ids.length) errors.push(label + " contains duplicate Test IDs.");
+        for (const id of scope.required_test_ids) if (!testIds.has(id)) errors.push(label + " references unknown Test ID " + id + ".");
       }
     });
   }

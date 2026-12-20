@@ -85,20 +85,40 @@ class ProjectStoreUnixServer:
             broker_uid=self.broker_uid,
             executor_uid=self.executor_uid,
         )
-        if request.operation != "snapshot.create":
-            raise NotImplementedError("Project Store operation is not enabled by this service version.")
-        project_id = request.payload["project_id"]
-        if project_id not in self.allowed_projects:
-            raise PermissionError("Project is not in the Project Store allowlist.")
-        snapshot = self.store.create_snapshot(project_id)
-        return {
-            "project_id": snapshot.project_id,
-            "snapshot_id": snapshot.snapshot_id,
-            "digest": snapshot.digest,
-            "source_generation": snapshot.source_generation,
-            "file_count": snapshot.file_count,
-            "total_bytes": snapshot.total_bytes,
-        }
+        if request.operation == "snapshot.create":
+            project_id = request.payload["project_id"]
+            if project_id not in self.allowed_projects:
+                raise PermissionError("Project is not in the Project Store allowlist.")
+            snapshot = self.store.create_snapshot(project_id)
+            return {
+                "project_id": snapshot.project_id,
+                "snapshot_id": snapshot.snapshot_id,
+                "digest": snapshot.digest,
+                "source_generation": snapshot.source_generation,
+                "file_count": snapshot.file_count,
+                "total_bytes": snapshot.total_bytes,
+            }
+        if request.operation == "snapshot.inspect_script":
+            project_id = request.payload["project_id"]
+            if project_id not in self.allowed_projects:
+                raise PermissionError("Project is not in the Project Store allowlist.")
+            script_body, package_sha256 = self.store.inspect_package_script(
+                project_id=project_id,
+                snapshot_id=request.payload["snapshot_id"],
+                digest=request.payload["digest"],
+                source_generation=request.payload["source_generation"],
+                script_name=request.payload["script_name"],
+            )
+            return {
+                "project_id": project_id,
+                "snapshot_id": request.payload["snapshot_id"],
+                "digest": request.payload["digest"],
+                "source_generation": request.payload["source_generation"],
+                "script_name": request.payload["script_name"],
+                "script_body": script_body,
+                "package_json_sha256": package_sha256,
+            }
+        raise NotImplementedError("Project Store operation is not enabled by this service version.")
 
     @staticmethod
     def _error_response(request_id: str | None, code: str) -> dict[str, Any]:

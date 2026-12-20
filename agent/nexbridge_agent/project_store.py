@@ -535,17 +535,32 @@ class ProjectStore:
         try:
             device = os.fstat(tree_fd).st_dev
             entries, total = self._scan(tree_fd, device)
+            manifest_bytes = self._manifest(entries)
+            actual_digest = hashlib.sha256(manifest_bytes).hexdigest()
+            if (
+                actual_digest != digest
+                or metadata.get("file_count") != len(entries)
+                or metadata.get("total_bytes") != total
+            ):
+                raise ProjectStoreError("Snapshot tree does not match its immutable manifest.")
+            package_entries = [entry for entry in entries if entry.path == "package.json"]
+            if len(package_entries) != 1 or package_entries[0].kind != "file":
+                raise ProjectStoreError("Snapshot package.json is missing or is not a regular file.")
+            package_bytes, _ = self._read_file(tree_fd, "package.json", device)
+            package_entry = package_entries[0]
             if hashlib.sha256(package_bytes).hexdigest() != package_entry.digest:
-            raise ProjectStoreError("Snapshot package.json does not match its manifest.")
-        try:
-            package = json.loads(package_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ProjectStoreError("Snapshot package.json is not valid UTF-8 JSON.") from exc
-        scripts = package.get("scripts") if isinstance(package, dict) else None
-        script_body = scripts.get(script_name) if isinstance(scripts, dict) else None
-        if not isinstance(script_body, str) or len(script_body) > 8_000:
-            raise ProjectStoreError("Requested package script is missing or exceeds the display limit.")
-        return script_body, hashlib.sha256(package_bytes).hexdigest()
+                raise ProjectStoreError("Snapshot package.json does not match its manifest.")
+            try:
+                package = json.loads(package_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Snapshot package.json is not valid UTF-8 JSON.") from exc
+            scripts = package.get("scripts") if isinstance(package, dict) else None
+            script_body = scripts.get(script_name) if isinstance(scripts, dict) else None
+            if not isinstance(script_body, str) or len(script_body) > 8_000:
+                raise ProjectStoreError("Requested package script is missing or exceeds the display limit.")
+            return script_body, hashlib.sha256(package_bytes).hexdigest()
+        finally:
+            os.close(tree_fd)
 
     def create_workspace(self, snapshot_id: str) -> Path:
         snapshot_id = self._validate_snapshot_id(snapshot_id)

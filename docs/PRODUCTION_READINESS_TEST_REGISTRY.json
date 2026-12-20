@@ -2128,9 +2128,42 @@
       "priority": "Critical",
       "requirement": "Only authenticated, authorized roles can establish the supported WebSocket connection",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-001-unsupported-role",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-001 Worker rejects unsupported roles before creating a Durable Object session",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-001 Worker rejects unsupported roles before creating a Durable Object session",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-001.relay-001-unsupported-role",
+          "requires_real_services": true,
+          "requires_target_host": false
+        },
+        {
+          "mapping_id": "relay-001-invalid-credentials",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-001 Worker rejects invalid credentials before WebSocket upgrade",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-001 Worker rejects invalid credentials before WebSocket upgrade",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-001.relay-001-invalid-credentials",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2148,9 +2181,26 @@
       "priority": "Critical",
       "requirement": "Dashboard messages route only to the intended Agent/device",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-003-dashboard-device-isolation",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-003 Worker keeps Dashboard requests isolated to the matching device room",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-003 Worker keeps Dashboard requests isolated to the matching device room",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-003.relay-003-dashboard-device-isolation",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2158,9 +2208,26 @@
       "priority": "Critical",
       "requirement": "Agent messages route only to the authorized Dashboard/device",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-004-agent-device-isolation",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-004 Agent responses route only to the matching Dashboard device",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-004 Agent responses route only to the matching Dashboard device",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-004.relay-004-agent-device-isolation",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2168,9 +2235,26 @@
       "priority": "Critical",
       "requirement": "Unauthorized cross-device and cross-role message attempts are rejected",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-005-agent-role-boundary",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-005 Agent cannot send Dashboard-only commands through the Relay",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-005 Agent cannot send Dashboard-only commands through the Relay",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-005.relay-005-agent-role-boundary",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2178,9 +2262,26 @@
       "priority": "High",
       "requirement": "Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-006-malformed-message-rejection",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-006 malformed JSON and unknown message types fail safely",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-006 malformed JSON and unknown message types fail safely",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-006.relay-006-malformed-message-rejection",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2188,9 +2289,26 @@
       "priority": "High",
       "requirement": "Oversized messages and excessive connection/message rates are bounded",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-007-oversized-message-rejection",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-007 Worker rejects oversized WebSocket messages before forwarding",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-007 Worker rejects oversized WebSocket messages before forwarding",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-007.relay-007-oversized-message-rejection",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2198,9 +2316,26 @@
       "priority": "High",
       "requirement": "Disconnect, reconnect and duplicate connection behavior leave no stale routing entry",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-008-agent-reconnect-lifecycle",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-008 Worker reports offline and online transitions across Agent reconnect",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-008 Worker reports offline and online transitions across Agent reconnect",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-008.relay-008-agent-reconnect-lifecycle",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2208,9 +2343,26 @@
       "priority": "High",
       "requirement": "One disconnected client cannot interrupt unrelated devices or sessions",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-009-unrelated-device-resilience",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-009 disconnecting one device does not interrupt unrelated sessions",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-009 disconnecting one device does not interrupt unrelated sessions",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-009.relay-009-unrelated-device-resilience",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -2218,9 +2370,26 @@
       "priority": "High",
       "requirement": "Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs",
       "required_for_production_go": true,
-      "lifecycle": "not_implemented",
-      "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node Worker-runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-010-bridge-boundaries",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-010 bridge URL and request ID helpers handle boundary inputs",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-010 bridge URL and request ID helpers handle boundary inputs",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-010.relay-010-bridge-boundaries",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
       "required_for_test_go": true
     },
     {

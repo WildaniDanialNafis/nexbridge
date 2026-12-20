@@ -274,7 +274,7 @@ test("UI-008 Dashboard keeps process output within its bounded visible ring buff
   await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
   sendOutput?.();
   await expect(page.getByText("120 lines available")).toBeVisible();
-  const outputLines = (await page.locator(".terminal-output pre").textContent())?.split("\\n") ?? [];
+  const outputLines = (await page.locator(".terminal-output pre").textContent())?.split("\n") ?? [];
   expect(outputLines).toHaveLength(120);
   expect(outputLines[0]).toBe("line-10");
   expect(outputLines.at(-1)).toBe("line-129");

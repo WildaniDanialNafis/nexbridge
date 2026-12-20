@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -501,7 +502,7 @@ class ProjectStore:
             raise ValueError("Snapshot binding is malformed.") from exc
         if (
             not isinstance(script_name, str)
-            or not __import__("re").fullmatch(r"[A-Za-z0-9:_-]{1,80}", script_name)
+            or not re.fullmatch(r"[A-Za-z0-9:_-]{1,80}", script_name)
         ):
             raise ValueError("Package script name is invalid.")
 
@@ -532,22 +533,9 @@ class ProjectStore:
             os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
         )
         try:
-            entries, total = self._scan(tree_fd, os.fstat(tree_fd).st_dev)
-        finally:
-            os.close(tree_fd)
-        manifest = self._manifest(entries)
-        if (
-            hashlib.sha256(manifest).hexdigest() != digest
-            or total != metadata.get("total_bytes")
-        ):
-            raise ProjectStoreError("Snapshot content no longer matches its approved digest.")
-
-        package_entry = next((entry for entry in entries if entry.path == "package.json"), None)
-        if package_entry is None or package_entry.kind != "file" or package_entry.size > 1_048_576:
-            raise ProjectStoreError("Snapshot package.json is missing or oversized.")
-        package_path = tree / "package.json"
-        package_bytes = package_path.read_bytes()
-        if hashlib.sha256(package_bytes).hexdigest() != package_entry.digest:
+            device = os.fstat(tree_fd).st_dev
+            entries, total = self._scan(tree_fd, device)
+            if hashlib.sha256(package_bytes).hexdigest() != package_entry.digest:
             raise ProjectStoreError("Snapshot package.json does not match its manifest.")
         try:
             package = json.loads(package_bytes.decode("utf-8"))

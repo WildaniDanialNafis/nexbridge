@@ -52,14 +52,14 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
       }));
     }
     if (message.type === "list_projects") {
-      agent.send(JSON.stringify({
+      (event.currentTarget as WebSocket).send(JSON.stringify({
         type: "projects_list",
         request_id: message.request_id,
         projects: [],
       }));
     }
     if (message.type === "list_processes") {
-      agent.send(JSON.stringify({
+      (event.currentTarget as WebSocket).send(JSON.stringify({
         type: "processes_list",
         request_id: message.request_id,
         processes: [],

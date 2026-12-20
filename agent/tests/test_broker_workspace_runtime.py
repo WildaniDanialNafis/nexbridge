@@ -38,6 +38,7 @@ class _ProjectStore:
             executor_uid=1002,
         )
         self.created: list[tuple[object, int]] = []
+        self.released: list[tuple[object, int]] = []
 
     def inspect_script(self, *, project_id, script_name):
         if project_id != "sample" or script_name != "build":
@@ -47,6 +48,9 @@ class _ProjectStore:
     def create_workspace(self, snapshot, *, executor_uid):
         self.created.append((snapshot, executor_uid))
         return self.workspace
+
+    def release_workspace(self, workspace, *, executor_uid):
+        self.released.append((workspace, executor_uid))
 
 
 class BrokerWorkspaceRuntimeTests(unittest.TestCase):
@@ -240,6 +244,59 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             restarted._claim_request_id(request_id)
+
+
+    def _restarted_broker(self):
+        return OwnerBrokerServer(
+            socket_name="@nexbridge-workspace-runtime-restarted-test",
+            agent_uid=1001,
+            executor_socket_name=str(Path(self.temp.name) / "executor.sock"),
+            executor_uid=1002,
+            granted_root=self.broker.granted_root,
+            granted_projects={"sample"},
+            prompt=self.prompt,
+            authority=HMACGrantAuthority(b"w" * 32, "broker-workspace-runtime-restarted-test"),
+            project_store_client=self.store,  # type: ignore[arg-type]
+        )
+
+    def test_process_workspace_mapping_is_restored_after_broker_restart(self):
+        process_id = "process_3234567890123456"
+        self.broker._workspace_by_process_id[process_id] = self.store.workspace
+        restarted = self._restarted_broker()
+        self.assertEqual(
+            restarted._workspace_by_process_id.get(process_id),
+            self.store.workspace,
+            "Broker restart lost the process-to-workspace recovery mapping.",
+        )
+
+    def test_executor_start_failure_releases_unstarted_workspace(self):
+        with patch(
+            "nexbridge_agent.broker_service.execute_process_rpc",
+            new=AsyncMock(side_effect=OSError("simulated Executor crash before process start")),
+        ):
+            with self.assertRaises(OSError):
+                asyncio.run(self.broker._process_rpc(self._start_payload()))
+        self.assertEqual(self.store.released, [(self.store.workspace, 1002)])
+
+    def test_approval_timeout_releases_workspace_created_before_approval(self):
+        with patch.object(
+            self.broker.broker,
+            "approve_workspace",
+            new=AsyncMock(side_effect=TimeoutError("simulated approval timeout")),
+        ):
+            with self.assertRaises(TimeoutError):
+                asyncio.run(self.broker._process_rpc(self._start_payload()))
+        self.assertEqual(self.store.released, [(self.store.workspace, 1002)])
+
+    def test_approval_rejection_releases_only_the_unstarted_workspace(self):
+        with patch.object(
+            self.broker.broker,
+            "approve_workspace",
+            new=AsyncMock(side_effect=PermissionError("approval rejected")),
+        ):
+            with self.assertRaises(PermissionError):
+                asyncio.run(self.broker._process_rpc(self._start_payload()))
+        self.assertEqual(self.store.released, [(self.store.workspace, 1002)])
 
 
 if __name__ == "__main__":

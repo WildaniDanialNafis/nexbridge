@@ -121,9 +121,10 @@ class WorkspaceExecutorRequestHandler:
             workspace, request, argv = self._parse_workspace_request(rpc)
             if workspace.executor_uid != self.executor_uid:
                 raise PermissionError("Workspace is not bound to this Executor identity.")
-            return self.package_controller.start(
+            result = self.package_controller.start(
                 workspace=workspace, request=request, grant=SignedApprovalGrant(token), argv=argv,
             )
+            return {"ok": True, "action": action, **result}
 
         if action in {"read", "list"}:
             if set(envelope) != {"rpc"}:

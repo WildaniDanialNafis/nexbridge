@@ -78,13 +78,14 @@ Keep the workflow small and understandable. Use separate jobs where isolation, r
 
 1. **Repository quality:** locked install, lint, production build, dependency audit and configuration checks (`application-qa`).
 2. **Dashboard browser:** Playwright Chromium on desktop and mobile profiles, controlled WebSocket boundary, navigation, state rendering, focus and JUnit artifact (`dashboard-browser`). The browser runner is pinned in CI; application dependencies remain installed from the lockfile.
-3. **Worker/Relay runtime:** Wrangler local runtime with Durable Objects, authenticated WebSocket clients, role validation, same-device routing and cross-device isolation (`worker-runtime`).
-4. **Python Agent + Broker/Store/Executor:** full pytest suite, unittest discovery, warning-strict compile and JUnit report on Linux (`python-agent`). Existing tests exercise Agent, Broker, Project Store, Executor, IPC, workspace, approval and process boundaries.
-5. **Bridge and repository regression:** existing bridge/Worker helper suites, lint/build and dependency checks (`application-qa`).
-6. **System E2E:** a dedicated full Dashboard → Relay → Agent → Broker → Project Store → Executor workflow harness is still required; the current browser and Worker jobs test their respective boundaries and must not be described as full-system E2E.
-7. **Readiness gate:** always-run aggregation includes all automated jobs and fails closed when any required job fails or is skipped.
+3. **Dashboard-to-Relay E2E:** Playwright starts the local Wrangler Worker and Next.js Dashboard, then connects a protocol-conforming simulated Agent. This verifies the actual browser → Worker Durable Object → Agent WebSocket route and response path (`tests/e2e/dashboard-relay.spec.ts`). It does not claim to exercise Python Agent/Broker/Project Store/Executor.
+4. **Worker/Relay runtime:** Wrangler local runtime with Durable Objects, authenticated WebSocket clients, role validation, same-device routing and cross-device isolation (`worker-runtime`).
+5. **Python Agent + Broker/Store/Executor:** full pytest suite, unittest discovery, warning-strict compile and JUnit report on Linux (`python-agent`). Existing tests exercise Agent, Broker, Project Store, Executor, IPC, workspace, approval and process boundaries.
+6. **Bridge and repository regression:** existing bridge/Worker helper suites, lint/build and dependency checks (`application-qa`).
+7. **Full service-graph E2E:** a dedicated harness that runs the real Python Agent → Broker → Project Store → Executor path together with Dashboard/Relay remains required. Current Dashboard-to-Relay E2E uses a simulated Agent and must not be represented as proving the production execution chain.
+8. **Readiness gate:** always-run aggregation includes all automated jobs and fails closed when any required job fails or is skipped.
 
-Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA. The Dashboard and Worker runtime jobs are wired into the fail-closed readiness gate; their presence does not close the separate full-system E2E or target-host acceptance requirements.
+Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA. The Dashboard browser, Dashboard-to-Relay E2E, and Worker runtime suites are wired into the fail-closed readiness gate. Their presence does not close the separate full service-graph E2E or target-host acceptance requirements.
 
 ## 5. Host-only and external prerequisites
 

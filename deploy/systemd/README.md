@@ -135,7 +135,7 @@ The repository now includes a dedicated `project-store` runtime entrypoint and t
 
 They are not installed, enabled, or started. The unit has no `[Install]` section and must not be copied to the host during this phase. No Project Store account, source ACL, storage directory, or runtime directory has been provisioned.
 
-The entrypoint validates a dedicated non-root Project Store UID distinct from Broker and Executor, verifies membership in the configured `nexbridge-approval` socket group, rejects the legacy project read/write groups, and requires an explicit project allowlist plus separate existing source/storage roots. The existing Project Store implementation enforces service ownership and mode 0700 on its storage root; the socket server independently enforces a service-owned, ACL-free mode-0710 socket parent and mode-0660 socket.
+The entrypoint validates a dedicated non-root Project Store UID distinct from Agent, Broker, and Executor, verifies membership in the configured `nexbridge-approval` socket group, rejects the legacy project read/write groups, and requires an explicit project allowlist plus separate existing source/storage roots. The existing Project Store implementation enforces service ownership and mode 0700 on its storage root; the socket server independently enforces a service-owned, ACL-free mode-0710 socket parent and mode-0660 socket.
 
 Only `snapshot.create` is currently enabled. The service does not create the Executor readiness marker, create workspaces, release workspaces, scope managed processes, publish changes, recover transactions, or grant Executor access to any source path. The legacy Executor unit remains disabled. The Project Store template is not evidence of host isolation or production readiness.
 

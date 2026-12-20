@@ -533,7 +533,8 @@ jobs:
             }
             if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
           '
-      - name: Require all automated test jobs to pass
+      - name: Report every CI job outcome and require successful execution
+        if: always()
         env:
           PYTHON_RESULT: ${{ needs.python-agent.result }}
           QUALITY_RESULT: ${{ needs.application-quality.result }}
@@ -542,8 +543,12 @@ jobs:
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
+          DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
         run: |
-          printf 'Python Agent tests: %s\nQuality controls: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT"
+          printf 'TEST-RUN decision engine: %s\\nPython Agent tests: %s\\nQuality controls: %s\\nApplication QA: %s\\nDashboard browser: %s\\nWorker runtime: %s\\nEvidence ledger: %s\\nArchitecture diagnostics: %s\\n' \\
+            "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \\
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+          test "$DECISION_ENGINE_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$QUALITY_RESULT" = success
           test "$APP_RESULT" = success

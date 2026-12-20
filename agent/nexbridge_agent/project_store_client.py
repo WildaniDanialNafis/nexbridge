@@ -308,7 +308,6 @@ class ProjectStoreClient:
         process_id: str,
         execution_status: str,
         transaction_id: str,
-        workspace_digest: str,
     ) -> dict[str, object]:
         payload = {
             "workspace_id": workspace_id,
@@ -319,7 +318,6 @@ class ProjectStoreClient:
             "process_id": process_id,
             "execution_status": execution_status,
             "transaction_id": transaction_id,
-            "workspace_digest": workspace_digest,
         }
         result = self._request("publication.publish", payload, workspace_socket=True)
         if (

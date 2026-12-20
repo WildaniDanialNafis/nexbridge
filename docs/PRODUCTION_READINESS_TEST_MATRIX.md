@@ -2,7 +2,7 @@
 
 This is the canonical inventory of required tests for a Production GO decision. "Existing coverage" means a related test file exists; it does not mean the entire requirement is proven. Every case must eventually have an executable assertion and commit-specific evidence.
 
-**Statuses at matrix creation:** all new GO acceptance cases are **NOT RUN** until an actual execution is recorded. Existing suite status must be taken from a real CI run.
+**Statuses at matrix creation:** all new GO acceptance cases are **NOT RUN** until an actual execution is recorded. Existing suite status must be taken from a real CI run. Test implementation/mapping is not itself execution evidence.
 
 ## A. Baseline, build and regression
 
@@ -51,7 +51,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | ISO-011 | Critical | Executor cannot access another workspace | Linux multi-workspace integration |
 | ISO-012 | Critical | Executor cannot access Project Store internals or grant/replay state | Linux multi-UID integration |
 | ISO-013 | Critical | No source FD is inherited by Executor or child process | FD inheritance integration |
-| ISO-014 | High | Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused | `test_unix_ipc.py` + host |
+| ISO-014 | High | Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused | `test_unix_ipc.py`; `test_unix_ipc_adversarial.py` covers multi-FD rejection and FD cleanup on malformed payload/frame (new; CI pending) + host |
 | ISO-015 | High | Workspace release cannot remove a workspace with active process/transaction | lifecycle integration |
 
 ## D. Linux identity, IPC and sandbox
@@ -59,7 +59,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
 | OS-001 | Critical | Agent, Broker, Project Store and Executor identities are distinct as designed | Host identity acceptance |
-| OS-002 | Critical | Unix socket peer credentials enforce the expected UID | `test_access_identity.py`, IPC tests |
+| OS-002 | Critical | Unix socket peer credentials enforce the expected UID | `test_access_identity.py`, `test_unix_ipc.py` (`SO_PEERCRED`, wrong UID); runtime multi-identity integration still required |
 | OS-003 | Critical | Socket owner, group and mode reject unauthorized peers | IPC tests + host |
 | OS-004 | Critical | Executor privilege drop occurs before untrusted child execution | launcher integration |
 | OS-005 | Critical | Landlock rules are applied before child exec and failure is fail-closed | `test_landlock.py` + runtime integration |

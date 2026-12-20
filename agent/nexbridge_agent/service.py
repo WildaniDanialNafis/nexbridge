@@ -323,6 +323,7 @@ def run_broker(env: dict[str, str] | None = None) -> None:
         prompt=LocalApprovalGate(),
         authority=authority,
         project_store_client=project_store_client,
+        state_dir=Path.home() / ".local/state/nexbridge/broker",
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())

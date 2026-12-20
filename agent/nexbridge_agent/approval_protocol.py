@@ -109,6 +109,7 @@ def command_digest(
     *,
     operation: str | None = None,
     _package_manifest_bytes: bytes | None = None,
+    _package_manifest_sha256: str | None = None,
 ) -> str:
     """Hash argv, cwd, and the exact package manifest bytes for package scripts."""
     if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV_ITEMS:
@@ -133,16 +134,23 @@ def command_digest(
             raise ValueError("package.json harus berupa file reguler tanpa symlink.")
         if manifest.stat().st_size > 1_048_576:
             raise ValueError("package.json melebihi batas ukuran persetujuan.")
-        manifest_bytes = (
-            manifest.read_bytes()
-            if _package_manifest_bytes is None
-            else _package_manifest_bytes
-        )
-        if not isinstance(manifest_bytes, bytes) or len(manifest_bytes) > 1_048_576:
-            raise ValueError("package.json melebihi batas ukuran persetujuan.")
-        context_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
-    elif _package_manifest_bytes is not None:
-        raise ValueError("Manifest bytes hanya valid untuk package_script.")
+        if _package_manifest_bytes is not None and _package_manifest_sha256 is not None:
+            raise ValueError("Berikan manifest bytes atau SHA-256, bukan keduanya.")
+        if _package_manifest_sha256 is not None:
+            if not isinstance(_package_manifest_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", _package_manifest_sha256):
+                raise ValueError("package.json SHA-256 tidak valid.")
+            context_sha256 = _package_manifest_sha256
+        else:
+            manifest_bytes = (
+                manifest.read_bytes()
+                if _package_manifest_bytes is None
+                else _package_manifest_bytes
+            )
+            if not isinstance(manifest_bytes, bytes) or len(manifest_bytes) > 1_048_576:
+                raise ValueError("package.json melebihi batas ukuran persetujuan.")
+            context_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    elif _package_manifest_bytes is not None or _package_manifest_sha256 is not None:
+        raise ValueError("Manifest context hanya valid untuk package_script.")
     payload = json.dumps(
         {"argv": argv, "cwd": str(cwd), "context_sha256": context_sha256},
         ensure_ascii=False,
@@ -170,6 +178,7 @@ class ApprovalRequest:
         operation: str,
         argv: list[str],
         working_directory: Path,
+        package_manifest_sha256: str | None = None,
     ) -> "ApprovalRequest":
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
             raise ValueError("Request ID tidak valid.")
@@ -184,7 +193,12 @@ class ApprovalRequest:
             request_id=request_id,
             project_path=str(project),
             operation=operation,
-            command_sha256=command_digest(argv, cwd, operation=operation),
+            command_sha256=command_digest(
+                argv,
+                cwd,
+                operation=operation,
+                _package_manifest_sha256=package_manifest_sha256,
+            ),
         )
 
     def fingerprint(self) -> str:

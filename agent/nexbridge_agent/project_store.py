@@ -481,8 +481,21 @@ class ProjectStore:
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400:
             raise ProjectStoreError("Snapshot metadata is not a private immutable regular file.")
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        if metadata.get("snapshot_id") != snapshot_id or metadata.get("version") != 1:
+        if (
+            metadata.get("snapshot_id") != snapshot_id
+            or metadata.get("version") != 1
+            or not isinstance(metadata.get("project_id"), str)
+            or not isinstance(metadata.get("digest"), str)
+            or len(metadata["digest"]) != 64
+            or not isinstance(metadata.get("source_generation"), str)
+            or len(metadata["source_generation"]) != 64
+        ):
             raise ProjectStoreError("Snapshot metadata identity is invalid.")
+        try:
+            int(metadata["digest"], 16)
+            int(metadata["source_generation"], 16)
+        except ValueError as exc:
+            raise ProjectStoreError("Snapshot metadata digest or source generation is malformed.") from exc
         tree = snapshot / "tree"
         tree_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
         try:

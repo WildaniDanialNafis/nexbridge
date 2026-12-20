@@ -51,6 +51,18 @@ for (const term of ["ciJobSummary", "ci_job_summary", "CI job failures remain vi
   if (!ledger.includes(term) && !ledgerTests.includes(term)) failures.push("Evidence ledger is missing CI execution-health separation: " + term);
 }
 
+const architectureJob = workflow.split("\\n  architecture-validation:")[1]?.split("\\n  python-agent:")[0] ?? "";
+if (!architectureJob.includes("node scripts/validate-production-readiness-architecture.mjs") ||
+    !architectureJob.includes("node scripts/validate-test-registry.mjs")) {
+  failures.push("Architecture validation must execute both completeness validators.");
+}
+if (/continue-on-error:\\s*true/.test(architectureJob) || /exit 0/.test(architectureJob)) {
+  failures.push("Architecture completeness and requirement mapping failures must block the architecture-validation job.");
+}
+if (!architectureJob.includes("if: always()") || !architectureJob.includes("actions/upload-artifact@v6")) {
+  failures.push("Architecture diagnostics must still be uploaded when blocking validation fails.");
+}
+
 for (const term of [
   "TEST-RUN GO requires every canonical mapping",
   "stale candidate provenance is rejected",

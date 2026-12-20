@@ -10,6 +10,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from .service_runtime import reject_extended_acl
+
 
 _PROJECT_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 _SNAPSHOT_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
@@ -71,6 +73,7 @@ class ProjectStore:
             raise ValueError("Source and Project Store roots must be separate.")
         if self.store_root.is_relative_to(self.source_root) or self.source_root.is_relative_to(self.store_root):
             raise ValueError("Source and Project Store roots must not contain one another.")
+        reject_extended_acl(self.store_root, "Project Store root")
         store_info = self.store_root.lstat()
         if store_info.st_uid != os.geteuid() or stat.S_IMODE(store_info.st_mode) != 0o700:
             raise PermissionError("Project Store root must be private and service-owned.")
@@ -89,6 +92,7 @@ class ProjectStore:
         self.staging_root = self.store_root / "staging"
         for directory in (self.snapshots_root, self.workspaces_root, self.staging_root):
             directory.mkdir(mode=0o700, exist_ok=True)
+            reject_extended_acl(directory, f"Project Store {directory.name} directory")
             info = directory.lstat()
             if not stat.S_ISDIR(info.st_mode) or directory.is_symlink():
                 raise ProjectStoreError("Project Store internal paths must be real directories.")

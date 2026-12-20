@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import os
+import socket
+import tempfile
+import threading
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from nexbridge_agent.approval_protocol import Ed25519GrantVerifier, WorkspaceApprovalRequest
 from nexbridge_agent.project_store_client import BoundWorkspace
+from nexbridge_agent.executor_service import ExecutorUnixServer
+from nexbridge_agent.unix_ipc import receive_json, send_json
 from nexbridge_agent.workspace_executor_service import WorkspaceExecutorRequestHandler
 
 
@@ -156,6 +164,58 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
         rpc.update({"process_id": "../escape", "after_sequence": 0})
         with self.assertRaises(ValueError):
             self._handle(rpc=rpc, with_grant=False)
+        self.assertIsNone(self.controller.received)
+
+
+    def _round_trip_through_unix_server(self, envelope: dict) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "executor.sock"
+            server = ExecutorUnixServer(socket_path=socket_path, handler=self.handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 3
+                while not socket_path.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(socket_path.exists(), "Executor Unix socket did not become ready.")
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.settimeout(2)
+                    connection.connect(str(socket_path))
+                    send_json(connection, envelope)
+                    return receive_json(connection)
+            finally:
+                server.stop()
+                thread.join(timeout=3)
+                self.assertFalse(thread.is_alive(), "Executor Unix server did not stop.")
+
+    def test_real_unix_socket_dispatches_path_free_workspace_request(self) -> None:
+        self.handler = WorkspaceExecutorRequestHandler(
+            broker_uid=os.getuid(),
+            executor_uid=1002,
+            authority=self.authority,
+            package_controller=self.controller,  # type: ignore[arg-type]
+        )
+        response = self._round_trip_through_unix_server({
+            "rpc": dict(self.rpc),
+            "grant": "signed-token",
+        })
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["process_id"], "process-opaque-id")
+        self.assertEqual(self.controller.received["method"], "start")
+
+    def test_real_unix_socket_fails_closed_on_legacy_path_fields(self) -> None:
+        self.handler = WorkspaceExecutorRequestHandler(
+            broker_uid=os.getuid(),
+            executor_uid=1002,
+            authority=self.authority,
+            package_controller=self.controller,  # type: ignore[arg-type]
+        )
+        rpc = dict(self.rpc, project_path="/owner/source", cwd="/owner/source")
+        response = self._round_trip_through_unix_server({
+            "rpc": rpc,
+            "grant": "signed-token",
+        })
+        self.assertEqual(response, {"ok": False, "error": "ValueError"})
         self.assertIsNone(self.controller.received)
 
 

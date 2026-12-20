@@ -34,6 +34,10 @@ class ApprovalRequestTest(unittest.TestCase):
             "working_directory": self.project,
         }
         values.update(overrides)
+        if values["operation"] == "package_script":
+            values.setdefault("snapshot_id", "snapshot_identifier_test")
+            values.setdefault("snapshot_digest", "a" * 64)
+            values.setdefault("source_generation", "b" * 64)
         return ApprovalRequest.create(**values)
 
     def test_binds_request_to_project_operation_and_exact_argv(self):

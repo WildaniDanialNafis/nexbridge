@@ -83,7 +83,9 @@
               "layer",
               "environment",
               "ci_job",
-              "evidence_format"
+              "evidence_format",
+              "report_path",
+              "report_identity"
             ],
             "properties": {
               "mapping_id": {
@@ -141,6 +143,14 @@
               },
               "requires_target_host": {
                 "type": "boolean"
+              },
+              "report_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "report_identity": {
+                "type": "string",
+                "minLength": 1
               }
             }
           }

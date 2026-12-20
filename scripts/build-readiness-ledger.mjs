@@ -103,7 +103,10 @@ if (args.includes("--require-manifests")) {
         manifest.reports[0] !== expectedManifests[name].report) {
       throw new Error("Report provenance manifest does not match its expected job/report contract: " + name);
     }
-    if (manifest.collection_manifest !== undefined) {
+    if (manifest.collection_manifest === undefined) {
+      throw new Error("Required SHA-bound test collection manifest is missing: " + name);
+    }
+    {
       const collectionRef = manifest.collection_manifest;
       if (!collectionRef || typeof collectionRef.path !== "string" ||
           typeof collectionRef.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(collectionRef.sha256)) {
@@ -121,6 +124,28 @@ if (args.includes("--require-manifests")) {
       catch { throw new Error("Declared collection manifest is missing: " + collectionPath); }
       if (createHash("sha256").update(collectionBytes).digest("hex") !== collectionRef.sha256) {
         throw new Error("Collection manifest content digest does not match provenance: " + collectionPath);
+      }
+      const collection = JSON.parse(collectionBytes.toString("utf8"));
+      if (!collection.discovery_report || typeof collection.discovery_report.path !== "string" ||
+          typeof collection.discovery_report.sha256 !== "string" ||
+          !/^[a-f0-9]{64}$/.test(collection.discovery_report.sha256) ||
+          typeof collection.execution_command !== "string" || !collection.execution_command) {
+        throw new Error("Collection manifest is missing discovery provenance: " + collectionPath);
+      }
+      const discoveryPath = collection.discovery_report.path;
+      if (path.isAbsolute(discoveryPath) || discoveryPath.split(/[\\\\/]/).includes("..")) {
+        throw new Error("Collection discovery report path is unsafe: " + collectionPath);
+      }
+      const fullDiscoveryPath = path.resolve(reportsRoot, discoveryPath);
+      const discoveryRootPath = path.resolve(reportsRoot) + path.sep;
+      if (!fullDiscoveryPath.startsWith(discoveryRootPath)) {
+        throw new Error("Collection discovery report escapes the report directory: " + collectionPath);
+      }
+      let discoveryBytes;
+      try { discoveryBytes = await readFile(fullDiscoveryPath); }
+      catch { throw new Error("Collection discovery report is missing: " + discoveryPath); }
+      if (createHash("sha256").update(discoveryBytes).digest("hex") !== collection.discovery_report.sha256) {
+        throw new Error("Collection discovery report digest does not match: " + discoveryPath);
       }
       const collection = JSON.parse(collectionBytes.toString("utf8"));
       if (collection.schema_version !== 1 ||

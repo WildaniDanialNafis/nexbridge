@@ -63,30 +63,22 @@ jobs:
           node-version: 24
       - name: Validate canonical registry schema
         run: node scripts/validate-test-registry-schema.mjs
-      - name: Diagnose production coverage and host architecture completeness
-        id: coverage-diagnostics
-        continue-on-error: true
+      - name: Validate production coverage and host architecture completeness
+        id: coverage-validation
         run: |
           set +e
           node scripts/validate-production-readiness-architecture.mjs > production-coverage-diagnostics.txt 2>&1
           result=$?
           cat production-coverage-diagnostics.txt
-          if [ "$result" -ne 0 ]; then
-            echo "::warning::Production coverage is incomplete; the evidence ledger and readiness gate remain authoritative."
-          fi
-          exit 0
-      - name: Diagnose requirement-to-test mapping completeness
-        id: registry-diagnostics
-        continue-on-error: true
+          exit "$result"
+      - name: Validate requirement-to-test mapping completeness
+        id: registry-validation
         run: |
           set +e
           node scripts/validate-test-registry.mjs > registry-coverage-diagnostics.txt 2>&1
           result=$?
           cat registry-coverage-diagnostics.txt
-          if [ "$result" -ne 0 ]; then
-            echo "::warning::One or more requirements have no verified test mapping. No mappings are inferred."
-          fi
-          exit 0
+          exit "$result"
       - name: Upload coverage diagnostics
         if: always()
         uses: actions/upload-artifact@v6

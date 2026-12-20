@@ -122,6 +122,8 @@ class ProjectStoreUnixServer:
             project_id = request.payload["project_id"]
             if project_id not in self.allowed_projects:
                 raise PermissionError("Project is not in the Project Store allowlist.")
+            if request.payload["executor_uid"] != self.executor_uid:
+                raise PermissionError("Workspace target Executor identity is not configured.")
             workspace = self.store.create_bound_workspace(
                 project_id=project_id,
                 snapshot_id=request.payload["snapshot_id"],

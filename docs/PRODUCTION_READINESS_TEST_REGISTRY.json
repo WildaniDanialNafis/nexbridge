@@ -39,7 +39,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_003_dashboard_cannot_bypass_local_approval"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_003_dashboard_cannot_bypass_local_approval",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "base-003.behavior"
         }
       ],
       "required_for_test_go": true
@@ -87,7 +91,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_005_package_script_requires_bound_manifest_approval"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_005_package_script_requires_bound_manifest_approval",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "base-005.behavior"
         }
       ],
       "required_for_test_go": true
@@ -108,7 +116,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_006_git_operations_require_exact_argv_approval"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_base_006_git_operations_require_exact_argv_approval",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "base-006.behavior"
         }
       ],
       "required_for_test_go": true
@@ -169,7 +181,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_production_entrypoint_starts_isolated_services"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_production_entrypoint_starts_isolated_services",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-001.behavior"
         }
       ],
       "required_for_test_go": true
@@ -190,7 +206,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_broker_start_creates_project_store_workspace"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_broker_start_creates_project_store_workspace",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-002.behavior"
         }
       ],
       "required_for_test_go": true
@@ -211,7 +231,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_project_store_opens_exact_workspace_descriptor"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_project_store_opens_exact_workspace_descriptor",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-003.behavior"
         }
       ],
       "required_for_test_go": true
@@ -259,7 +283,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_active_executor_uses_workspace_rpc_dispatch"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_active_executor_uses_workspace_rpc_dispatch",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-005.behavior"
         }
       ],
       "required_for_test_go": true
@@ -280,7 +308,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_lifecycle_is_bound_to_workspace_identity"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_lifecycle_is_bound_to_workspace_identity",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-006.behavior"
         }
       ],
       "required_for_test_go": true
@@ -301,7 +333,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_broker_executor_rpc_has_no_path_fields"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_broker_executor_rpc_has_no_path_fields",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-007.behavior"
         }
       ],
       "required_for_test_go": true
@@ -322,7 +358,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_legacy_path_execution_fallback_is_absent"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_legacy_path_execution_fallback_is_absent",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "run-008.behavior"
         }
       ],
       "required_for_test_go": true
@@ -407,7 +447,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_files_are_distinct_and_writable"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_files_are_distinct_and_writable",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "iso-002.behavior"
         }
       ],
       "required_for_test_go": true
@@ -821,7 +865,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_snapshot_script_inspection_is_digest_bound"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_snapshot_script_inspection_is_digest_bound",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-002.behavior"
         }
       ],
       "required_for_test_go": true
@@ -842,7 +890,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_requires_exact_snapshot_identity"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_workspace_requires_exact_snapshot_identity",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-003.behavior"
         }
       ],
       "required_for_test_go": true
@@ -971,7 +1023,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_agent_forwarding_does_not_expose_grant"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_agent_forwarding_does_not_expose_grant",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-008.behavior"
         }
       ],
       "required_for_test_go": true
@@ -992,7 +1048,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_009_local_approval_rejects_stale_challenge"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_009_local_approval_rejects_stale_challenge",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-009.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1013,7 +1073,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_010_audit_write_failure_closes_descriptor"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_010_audit_write_failure_closes_descriptor",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-010.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1034,7 +1098,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_011_audit_records_are_private_jsonl"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_auth_011_audit_records_are_private_jsonl",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "auth-011.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1065,7 +1133,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_start_returns_workspace_bound_identity"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_start_returns_workspace_bound_identity",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-001.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1086,7 +1158,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_read_is_project_bound"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_read_is_project_bound",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-002.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1161,7 +1237,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_stop_terminates_process_group"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_stop_terminates_process_group",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-005.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1182,7 +1262,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_history_survives_table_restart"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_process_history_survives_table_restart",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-006.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1230,7 +1314,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_008_one_shot_client_cannot_use_managed_process_lifecycle"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_008_one_shot_client_cannot_use_managed_process_lifecycle",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-008.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1251,7 +1339,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_009_invalid_process_runtime_limits_fail_closed"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_009_invalid_process_runtime_limits_fail_closed",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-009.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1272,7 +1364,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_010_concurrent_audit_records_remain_complete"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_010_concurrent_audit_records_remain_complete",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-010.behavior"
         }
       ],
       "required_for_test_go": true
@@ -1303,7 +1399,11 @@
           "command": "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_012_stop_grant_cannot_be_reused"
+          "report_identity": "test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_proc_012_stop_grant_cannot_be_reused",
+          "layer": "L2",
+          "environment": "GitHub-hosted Ubuntu 24.04",
+          "evidence_format": "junit",
+          "assertion_id": "proc-012.behavior"
         }
       ],
       "required_for_test_go": true

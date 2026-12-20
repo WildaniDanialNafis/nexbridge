@@ -335,7 +335,7 @@ test("every mapping for a Test ID must execute and pass", async t => {
 
 test("a JUnit testcase with only a substring identity match cannot produce GO", async t => {
   const paths = await fixture(t);
-  const report = "<testsuite><testcase classname=\\"ApprovalProtocolTest\\" name=\\"AUTH-001 approval forged suffix\\"/></testsuite>";
+  const report = '<testsuite><testcase classname="ApprovalProtocolTest" name="AUTH-001 approval forged suffix"/></testsuite>';
   await writeFile(path.join(paths.evidence, "report.xml"), report);
   paths.bundle.results[0].mappings[0].report.sha256 = digest(report);
   await writeFile(paths.bundlePath, JSON.stringify(paths.bundle));

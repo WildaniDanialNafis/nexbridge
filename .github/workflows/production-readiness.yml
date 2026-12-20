@@ -510,6 +510,90 @@ jobs:
             worker-runtime-collection.json
             worker-runtime-evidence.json
           if-no-files-found: error
+  full-service-graph-e2e:
+    name: Full Agent Broker Project Store Executor service graph E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v5
+      - name: Install Python, Node and npm test runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-pytest python3-cryptography nodejs npm
+      - name: Discover full service graph selectors
+        id: discovery
+        run: |
+          set -o pipefail
+          PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py --collect-only -q | tee full-service-graph-e2e-discovery.txt
+      - name: Run full service graph E2E assertions
+        id: e2e
+        run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml
+      - name: Preserve NOT RUN report if E2E runner cannot emit JUnit
+        if: always()
+        run: |
+          if [ ! -f agent-e2e-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\\n' > agent-e2e-junit.xml
+          fi
+      - name: Build full service graph selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \\
+            --job full-service-graph-e2e \\
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \\
+            --discovery-report full-service-graph-e2e-discovery.txt \\
+            --output full-service-graph-e2e-collection.json \\
+            --execution-command "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml"
+      - name: Write full service graph evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["agent-e2e-junit.xml"];
+          const collection = "full-service-graph-e2e-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "full-service-graph-e2e") throw new Error("Unexpected E2E evidence job identity.");
+          writeFileSync("full-service-graph-e2e-evidence.json", JSON.stringify(manifest, null, 2) + "\\n");
+          NODE
+      - name: Upload full service graph reports and provenance
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: full-service-graph-e2e-results
+          path: |
+            agent-e2e-junit.xml
+            full-service-graph-e2e-discovery.txt
+            full-service-graph-e2e-collection.json
+            full-service-graph-e2e-evidence.json
+          if-no-files-found: error
+
   evidence-ledger:
     name: Commit-bound production evidence ledger
     if: always()
@@ -519,6 +603,7 @@ jobs:
       - application-qa
       - dashboard-browser
       - worker-runtime
+      - full-service-graph-e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -565,6 +650,7 @@ jobs:
       - application-qa
       - dashboard-browser
       - worker-runtime
+      - full-service-graph-e2e
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger
@@ -611,18 +697,20 @@ jobs:
           APP_RESULT: ${{ needs.application-qa.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
+          E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
         run: |
-          printf 'TEST-RUN decision engine: %s\\nPython Agent tests: %s\\nQuality controls: %s\\nApplication QA: %s\\nDashboard browser: %s\\nWorker runtime: %s\\nEvidence ledger: %s\\nArchitecture diagnostics: %s\\n' \\
+          printf 'TEST-RUN decision engine: %s\\nPython Agent tests: %s\\nQuality controls: %s\\nApplication QA: %s\\nDashboard browser: %s\\nWorker runtime: %s\\nFull service E2E: %s\\nEvidence ledger: %s\\nArchitecture diagnostics: %s\\n' \\
             "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \\
-            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
           test "$DECISION_ENGINE_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$QUALITY_RESULT" = success
           test "$APP_RESULT" = success
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success
+          test "$E2E_RESULT" = success
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success

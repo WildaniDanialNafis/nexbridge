@@ -30,7 +30,8 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
             "NEXBRIDGE_PROJECTS": "demo",
             "NEXBRIDGE_PROJECT_ROOT": str(self.source),
             "NEXBRIDGE_PROJECT_STORE_ROOT": str(self.storage),
-            "NEXBRIDGE_PROJECT_STORE_SOCKET": str(self.runtime / "project-store.sock"),
+            "NEXBRIDGE_PROJECT_STORE_SOCKET": str(self.runtime / "project-store-broker.sock"),
+            "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET": str(self.runtime / "project-store-executor.sock"),
         }
 
     def tearDown(self):
@@ -47,7 +48,8 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(config.allowed_projects, frozenset({"demo"}))
         self.assertEqual(config.source_root, self.source.resolve())
         self.assertEqual(config.store_root, self.storage.resolve())
-        self.assertEqual(config.socket_path, self.runtime / "project-store.sock")
+        self.assertEqual(config.socket_path, self.runtime / "project-store-broker.sock")
+        self.assertEqual(config.executor_socket_path, self.runtime / "project-store-executor.sock")
 
     def test_requires_every_security_critical_setting(self):
         for name in self.env:
@@ -103,6 +105,9 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
                     load_project_store_config(invalid)
 
     def test_rejects_relative_and_overlong_socket_paths(self):
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=str(self.runtime / "project-store-broker.sock"))
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
         invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET="relative.sock")
         with self.assertRaises(ValueError):
             load_project_store_config(invalid)

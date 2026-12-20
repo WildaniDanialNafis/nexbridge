@@ -1156,7 +1156,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-001-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "Read-only host inventory: verify Agent, Broker, Project Store and Executor effective UID/GID and supplementary groups are distinct and match the approved service identity design. Capture redacted process identity evidence."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1166,7 +1177,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-002-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "In the disposable host fixture, attempt Agent access to the Executor socket, signing material and Project Store internals. Verify OS permissions and peer-UID checks deny every unauthorized access."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1176,7 +1198,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-003-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "In the disposable host fixture, open the exact Project Store workspace and transfer its directory FD to Executor using SCM_RIGHTS. Verify only the authorized workspace descriptor is accepted."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1186,7 +1219,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-004-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "Inspect Executor and child descriptor tables in the disposable fixture. Verify no source-root or source-file descriptor is inherited or retained."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1196,7 +1240,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-005-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "Apply Landlock before launching a controlled child. Verify the child inherits the intended restrictions and record kernel ABI and enforcement evidence."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1206,7 +1261,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-006-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "As the Executor identity in the disposable fixture, attempt source read/write and sibling-workspace access; verify denial while authorized workspace read/write succeeds."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1216,7 +1282,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-007-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "In the disposable fixture, attempt symlink traversal, hardlink alias and bind-mount crossing. Verify unsafe entries and mount crossing are rejected before execution."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1226,7 +1303,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-008-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "Start a controlled process tree in the disposable workspace and stop its managed process. Verify the complete process group is terminated and reaped."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1236,7 +1324,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-009-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "Restart Broker/Executor only within the approved disposable fixture during controlled lifecycle states. Verify state is recovered or safely marked for recovery without silent loss."
+        }
+      ],
       "required_for_test_go": true
     },
     {
@@ -1246,7 +1345,18 @@
       "required_for_production_go": true,
       "lifecycle": "not_implemented",
       "lifecycle_reason": "Explicit executable selector and evidence mapping have not yet been verified for this requirement.",
-      "mappings": [],
+      "mappings": [
+        {
+          "mapping_id": "host-010-target-host-acceptance",
+          "kind": "host_procedure",
+          "layer": "L6",
+          "environment": "Approved target Ubuntu host; disposable synthetic fixture only",
+          "ci_job": "linux-host-contract",
+          "evidence_format": "host-attestation",
+          "requires_target_host": true,
+          "procedure": "In the disposable fixture, deny one mandatory sandbox capability. Verify production startup or execution fails closed; do not change persistent host configuration."
+        }
+      ],
       "required_for_test_go": true
     },
     {

@@ -123,13 +123,47 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
             )
             snapshot = client.inspect_script(project_id="demo", script_name="test")
             workspace = client.create_workspace(snapshot, executor_uid=self.executor_uid)
-            descriptor = client.open_workspace(workspace)
+            with patch(
+                "nexbridge_agent.project_store_service.peer_credentials",
+                return_value=PeerCredentials(pid=os.getpid(), uid=self.executor_uid, gid=os.getgid()),
+            ):
+                descriptor = client.open_workspace(workspace)
             try:
                 info = os.fstat(descriptor)
                 self.assertEqual(info.st_mode & 0o777, 0o770)
                 self.assertEqual(info.st_gid, self.store.workspace_gid)
             finally:
                 os.close(descriptor)
+        finally:
+            self.server.stop()
+            thread.join(timeout=2)
+
+    def test_broker_cannot_open_executor_workspace_descriptor(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=self.executor_uid,
+        )
+        thread = self._start()
+        try:
+            response = self._request({
+                "version": 1,
+                "request_id": "workspace-open-broker-denied",
+                "operation": "workspace.open",
+                "payload": {
+                    "workspace_id": workspace.workspace_id,
+                    "project_id": "demo",
+                    "snapshot_id": snapshot.snapshot_id,
+                    "digest": snapshot.digest,
+                    "source_generation": snapshot.source_generation,
+                    "executor_uid": self.executor_uid,
+                },
+            })
+            self.assertFalse(response["ok"])
+            self.assertEqual(response["error_code"], "not_authorized")
         finally:
             self.server.stop()
             thread.join(timeout=2)

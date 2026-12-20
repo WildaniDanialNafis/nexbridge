@@ -9,6 +9,7 @@ ConditionPathIsDirectory=/srv/nexbridge/projects
 Type=simple
 User=nexbridge-project-store
 Group=nexbridge-approval
+SupplementaryGroups=nexbridge-project-read nexbridge-workspace
 WorkingDirectory=/opt/nexbridge/agent
 EnvironmentFile=/etc/nexbridge/project-store.env
 ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.service project-store

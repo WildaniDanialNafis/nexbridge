@@ -8,6 +8,7 @@ readonly EXECUTOR_USER="nexbridge-executor"
 readonly APPROVAL_GROUP="nexbridge-approval"
 readonly PROJECT_READ_GROUP="nexbridge-project-read"
 readonly PROJECT_WRITE_GROUP="nexbridge-project-write"
+readonly WORKSPACE_GROUP="nexbridge-workspace"
 readonly NOLOGIN="/usr/sbin/nologin"
 
 MODE="check"
@@ -94,7 +95,7 @@ ensure_system_user() {
   groups="$(user_groups "$name")"
   for group in $groups; do
     if [[ "$name" == "$EXECUTOR_USER" ]]; then
-      [[ "$group" == "$name" || "$group" == "$PROJECT_READ_GROUP" || "$group" == "$PROJECT_WRITE_GROUP" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
+      [[ "$group" == "$name" || "$group" == "$WORKSPACE_GROUP" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
     else
       [[ "$group" == "$name" ]] || fail "User $name memiliki supplementary group tak diharapkan: $group."
     fi
@@ -176,18 +177,19 @@ preflight_directory_target /var/lib/nexbridge-project-metadata root
 ensure_group "$APPROVAL_GROUP"
 ensure_group "$PROJECT_READ_GROUP"
 ensure_group "$PROJECT_WRITE_GROUP"
+ensure_group "$WORKSPACE_GROUP"
 ensure_system_user "$AGENT_USER"
 ensure_system_user "$EXECUTOR_USER"
 
 ensure_membership "$OWNER_USER" "$APPROVAL_GROUP"
-ensure_membership "$EXECUTOR_USER" "$PROJECT_READ_GROUP"
-ensure_membership "$EXECUTOR_USER" "$PROJECT_WRITE_GROUP"
+ensure_membership "$EXECUTOR_USER" "$WORKSPACE_GROUP"
 
 agent_uid="$(id -u "$AGENT_USER")"
 executor_uid="$(id -u "$EXECUTOR_USER")"
 approval_gid="$(group_gid "$APPROVAL_GROUP")"
 project_read_gid="$(group_gid "$PROJECT_READ_GROUP")"
 project_write_gid="$(group_gid "$PROJECT_WRITE_GROUP")"
+workspace_gid="$(group_gid "$WORKSPACE_GROUP")"
 [[ "$owner_uid" != "$agent_uid" && "$owner_uid" != "$executor_uid" && "$agent_uid" != "$executor_uid" ]] || fail "Owner, Agent, dan Executor wajib memiliki UID berbeda."
 
 ensure_directory /etc/nexbridge root "$APPROVAL_GROUP" 0750
@@ -209,6 +211,7 @@ info "NEXBRIDGE_EXECUTOR_UID=$executor_uid"
 info "NEXBRIDGE_APPROVAL_GID=$approval_gid"
 info "NEXBRIDGE_PROJECT_READ_GID=$project_read_gid"
 info "NEXBRIDGE_PROJECT_WRITE_GID=$project_write_gid"
+info "NEXBRIDGE_WORKSPACE_GID=$workspace_gid"
 if [[ "$MODE" == "apply" ]]; then
   info "Bootstrap selesai. Executor user-manager linger aktif."
   info "Tidak ada project ACL/mirror entry, key, environment file, atau unit NexBridge yang dibuat/diaktifkan."

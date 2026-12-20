@@ -8,11 +8,11 @@ This bootstrap prepares the OS identities used by the isolated runtime templates
 |---|---|---|
 | Existing owner login | Interactive Broker; owns project data and approves commands through the controlling TTY | `nexbridge-approval` |
 | `nexbridge-agent` | Relay-facing Agent; sees only the root-owned metadata mirror | Private primary group only |
-| `nexbridge-executor` | Executor service and its dedicated systemd user manager | `nexbridge-project-read`, `nexbridge-project-write`; must **not** belong to `nexbridge-approval` |
+| `nexbridge-executor` | Executor service and its dedicated systemd user manager | `nexbridge-workspace`; must not belong to `nexbridge-approval`, `nexbridge-project-read`, or `nexbridge-project-write` |
 | `nexbridge-approval` | Protects the grant key and Executor service socket | Owner login; used as the Executor system service's primary group |
-| `nexbridge-project-read` / `nexbridge-project-write` | Explicit real-project access for Executor | Executor account only |
+| `nexbridge-project-read` / `nexbridge-project-write` | Source-project access groups; Executor must not join either | Project Store source-read identity uses read only |\n| `nexbridge-workspace` | Dedicated access to copied workspaces only | Project Store and Executor |
 
-The owner login is the Broker identity; the script does not create a separate Broker user. The Agent must not receive real project ACL-group membership or approval-key access. The Executor account must not belong to the approval group: the Executor system service receives that group as its primary service group, while child commands run under its separate user manager without inheriting approval-key access.
+The owner login is the Broker identity; the script does not create a separate Broker user. The Agent must not receive real project ACL-group membership or approval-key access. The Executor account must not belong to the approval group or either source-project group. The Executor system service receives the approval group only as its primary service group for the existing grant protocol, and `nexbridge-workspace` as a supplementary group for copied workspace I/O. The Project Store service receives `nexbridge-project-read` and `nexbridge-workspace` as supplementary groups; only its trusted process can traverse the private workspace parent and open an approved workspace FD.
 
 ## Review and check
 
@@ -36,10 +36,10 @@ bash scripts/provision-linux-identities.sh --check --owner nafis
 
 The `--apply` mode may:
 
-- Create the system groups `nexbridge-approval`, `nexbridge-project-read`, and `nexbridge-project-write`.
+- Create the system groups `nexbridge-approval`, `nexbridge-project-read`, `nexbridge-project-write`, and `nexbridge-workspace`.
 - Create non-login system users `nexbridge-agent` and `nexbridge-executor`, each with `/nonexistent` home and `/usr/sbin/nologin`.
 - Add the owner login to `nexbridge-approval`.
-- Add Executor to `nexbridge-project-read` and `nexbridge-project-write`, while rejecting membership in `nexbridge-approval`.
+- Add Executor only to `nexbridge-workspace`; reject membership in `nexbridge-approval`, `nexbridge-project-read`, and `nexbridge-project-write`.
 - Enable systemd user-manager linger for `nexbridge-executor`, which is required by the Executor service template.
 - Create or normalize only `/etc/nexbridge`, `/srv/nexbridge`, `/srv/nexbridge/projects`, and `/var/lib/nexbridge-project-metadata` with the ownership/modes expected by the runtime design.
 - Print the numeric UIDs/GIDs needed by the environment files.

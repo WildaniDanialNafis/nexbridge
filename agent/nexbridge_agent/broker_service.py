@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import stat
+import time
 import sqlite3
 import socket
 import threading
@@ -361,7 +364,7 @@ class OwnerBrokerServer:
         required = {"action", "request_id", "project"}
         if set(payload) != required:
             raise ValueError("Skema broker process list tidak valid.")
-        self._validate_request_id(payload["request_id"])
+        self._claim_request_id(payload["request_id"])
         self._validate_project_id(payload["project"])
         with self._workspace_lock:
             workspaces = {

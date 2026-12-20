@@ -92,6 +92,32 @@ class LandlockTest(unittest.TestCase):
             self.assertEqual(os.waitstatus_to_exitcode(status), 0)
             self.assertEqual((workspace / "exec-created").read_text(encoding="utf-8"), "ok")
 
+    def test_landlock_skips_absent_optional_runtime_path(self):
+        if not hasattr(os, "fork"):
+            self.skipTest("Requires fork")
+        with tempfile.TemporaryDirectory(prefix="nexbridge-landlock-optional-") as root:
+            workspace = Path(root) / "workspace"
+            workspace.mkdir()
+            (workspace / "marker").write_text("ok", encoding="utf-8")
+            missing_runtime = Path(root) / "missing-runtime"
+            workspace_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    os.fchdir(workspace_fd)
+                    apply_workspace_landlock(
+                        workspace_fd,
+                        runtime_paths=("/usr", str(missing_runtime)),
+                    )
+                    if Path("marker").read_text(encoding="utf-8") != "ok":
+                        os._exit(30)
+                    os._exit(0)
+                except BaseException:
+                    os._exit(31)
+            os.close(workspace_fd)
+            _, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+
     def test_rejects_non_directory_descriptor(self):
         with tempfile.TemporaryFile() as file:
             with self.assertRaises(ValueError):

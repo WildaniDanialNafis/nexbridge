@@ -1,6 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 
 const port = 8791;
 const base = `http://127.0.0.1:${port}`;
@@ -115,17 +116,20 @@ test("Worker reports offline and online transitions across Agent reconnect", asy
   dashboard.close();
 });
 
-after(() => {
-  if (processHandle && processHandle.exitCode === null && processHandle.pid) {
-    try { process.kill(-processHandle.pid, "SIGTERM"); } catch (error) {
+after(async () => {
+  if (!processHandle || processHandle.exitCode !== null || !processHandle.pid) return;
+  try { process.kill(-processHandle.pid, "SIGTERM"); } catch (error) {
+    if (error?.code !== "ESRCH") throw error;
+  }
+  await Promise.race([
+    once(processHandle, "exit"),
+    new Promise(resolve => setTimeout(resolve, 3_000)),
+  ]);
+  if (processHandle.exitCode === null) {
+    try { process.kill(-processHandle.pid, "SIGKILL"); } catch (error) {
       if (error?.code !== "ESRCH") throw error;
     }
-    const hardStop = setTimeout(() => {
-      try { process.kill(-processHandle.pid, "SIGKILL"); } catch (error) {
-        if (error?.code !== "ESRCH") throw error;
-      }
-    }, 3_000);
-    hardStop.unref();
+    await once(processHandle, "exit");
   }
 });
 

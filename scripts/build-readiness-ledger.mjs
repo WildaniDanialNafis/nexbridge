@@ -1,4 +1,5 @@
 import { readFile, mkdir, writeFile, access } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -46,8 +47,30 @@ if (args.includes("--require-manifests")) {
     } catch (error) {
       throw new Error("Required report provenance manifest is missing or invalid: " + name + " (" + error.message + ")");
     }
-    if (manifest.schema_version !== 1 || manifest.candidate_sha !== candidateSha) {
+    if (manifest.schema_version !== 2 || manifest.candidate_sha !== candidateSha) {
       throw new Error("Report provenance manifest has an unsupported schema or stale candidate SHA: " + name);
+    }
+    const runIdentity = {
+      repository: process.env.GITHUB_REPOSITORY,
+      workflow: process.env.GITHUB_WORKFLOW,
+      workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+      run_id: process.env.GITHUB_RUN_ID,
+      run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+    };
+    for (const [field, expected] of Object.entries(runIdentity)) {
+      if (!expected || manifest[field] !== expected) {
+        throw new Error("Report provenance " + field + " does not match this workflow run: " + name);
+      }
+    }
+    if (manifest.job_id !== manifest.job ||
+        manifest.runner_environment !== "github-hosted" ||
+        typeof manifest.runner_os !== "string" || !manifest.runner_os ||
+        typeof manifest.runner_arch !== "string" || !manifest.runner_arch) {
+      throw new Error("Report provenance job or runner identity is invalid: " + name);
+    }
+    if (!manifest.report_sha256 || typeof manifest.report_sha256 !== "object" ||
+        Array.isArray(manifest.report_sha256)) {
+      throw new Error("Report provenance is missing report content digests: " + name);
     }
     if (manifest.job !== expectedManifests[name].job ||
         !Array.isArray(manifest.reports) ||
@@ -73,6 +96,14 @@ if (args.includes("--require-manifests")) {
       if (!fullPath.startsWith(rootPath)) throw new Error("Report provenance path escapes the report directory.");
       try { await access(fullPath); }
       catch { throw new Error("A report declared by provenance is missing: " + report); }
+      const expectedDigest = manifest.report_sha256[report];
+      if (typeof expectedDigest !== "string" || !/^[a-f0-9]{64}$/.test(expectedDigest)) {
+        throw new Error("Report provenance has no valid SHA-256 digest for: " + report);
+      }
+      const actualDigest = createHash("sha256").update(await readFile(fullPath)).digest("hex");
+      if (actualDigest !== expectedDigest) {
+        throw new Error("JUnit report content digest does not match provenance: " + report);
+      }
       declaredReports.add(fullPath);
     }
   }

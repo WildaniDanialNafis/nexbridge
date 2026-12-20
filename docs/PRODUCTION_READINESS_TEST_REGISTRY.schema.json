@@ -6,9 +6,9 @@
   "additionalProperties": false,
   "required": [
     "schema_version",
-    "matrix_sha256",
     "registry_version",
-    "tests"
+    "tests",
+    "matrix_blob_sha"
   ],
   "properties": {
     "schema_version": {

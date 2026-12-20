@@ -91,9 +91,7 @@
               "layer",
               "environment",
               "ci_job",
-              "evidence_format",
-              "report_path",
-              "report_identity"
+              "evidence_format"
             ],
             "properties": {
               "mapping_id": {
@@ -103,8 +101,7 @@
               "kind": {
                 "enum": [
                   "automated",
-                  "host_procedure",
-                  "manual_attestation"
+                  "host_procedure"
                 ]
               },
               "test_path": {
@@ -159,8 +156,54 @@
               "report_identity": {
                 "type": "string",
                 "minLength": 1
+              },
+              "procedure": {
+                "type": "string",
+                "minLength": 1
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "automated"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "test_path",
+                    "test_selector",
+                    "assertion_id",
+                    "command",
+                    "report_path",
+                    "report_identity"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "host_procedure"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "requires_target_host",
+                    "procedure"
+                  ]
+                }
+              }
+            ]
           }
         },
         "required_for_test_go": {

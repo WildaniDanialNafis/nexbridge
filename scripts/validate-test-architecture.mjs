@@ -44,7 +44,7 @@ const ledgerWired = workflow.includes("actions/download-artifact@v6") &&
   workflow.includes("actions/upload-artifact@v6") &&
   workflow.includes("scripts/build-readiness-ledger.mjs") &&
   workflow.includes("ledger.decision !== \"GO\"");
-const workflowPolicyValid = workflow.includes("permissions:\\n  contents: read") &&
+const workflowPolicyValid = workflow.includes("permissions:") && workflow.includes("contents: read") &&
   workflow.includes("pull_request:") &&
   workflow.includes('"feat/**"') &&
   workflow.includes('"security/**"') &&

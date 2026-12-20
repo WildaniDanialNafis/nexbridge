@@ -1,0 +1,74 @@
+import { expect, test } from "@playwright/test";
+
+const agentToken = "e2e-agent-token";
+const deviceId = "ubuntu-main";
+
+function connectAgent(): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(
+      `ws://127.0.0.1:8787/ws/${deviceId}?role=agent&token=${agentToken}`,
+    );
+    const timeout = setTimeout(() => reject(new Error("Agent did not connect to local Relay")), 10_000);
+    socket.addEventListener("open", () => {
+      clearTimeout(timeout);
+      resolve(socket);
+    }, { once: true });
+    socket.addEventListener("error", () => {
+      clearTimeout(timeout);
+      reject(new Error("Agent WebSocket connection failed"));
+    }, { once: true });
+  });
+}
+
+test("E2E-001 Dashboard observes the authenticated Agent through the real local Worker", async ({ page }) => {
+  const agent = await connectAgent();
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /your projects/i })).toBeVisible();
+    await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+  } finally {
+    agent.close();
+  }
+});
+
+test("E2E-002 Dashboard folder refresh traverses the real Worker and Agent protocol boundary", async ({ page }) => {
+  const agent = await connectAgent();
+  const received: string[] = [];
+  agent.addEventListener("message", event => {
+    let message: { type?: string; request_id?: string };
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (typeof message.type !== "string") return;
+    received.push(message.type);
+    if (message.type === "list_folders") {
+      agent.send(JSON.stringify({
+        type: "folder_list",
+        request_id: message.request_id,
+        folders: [{ name: "e2e-fixture" }],
+      }));
+    }
+    if (message.type === "list_projects") {
+      agent.send(JSON.stringify({
+        type: "projects_list",
+        request_id: message.request_id,
+        projects: [],
+      }));
+    }
+    if (message.type === "list_processes") {
+      agent.send(JSON.stringify({
+        type: "processes_list",
+        request_id: message.request_id,
+        processes: [],
+      }));
+    }
+  });
+  try {
+    await page.goto("/");
+    await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+    await page.getByRole("button", { name: /downloads/i }).first().click();
+    await expect(page.getByRole("heading", { name: /downloads directory/i })).toBeVisible();
+    await expect(page.getByText("e2e-fixture", { exact: true })).toBeVisible();
+    expect(received).toContain("list_folders");
+  } finally {
+    agent.close();
+  }
+});

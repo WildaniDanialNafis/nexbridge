@@ -435,3 +435,36 @@ test("a passing JUnit testcase with exact SHA-bound selector collection can prod
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
   assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "PASS");
 });
+
+
+test("tampered discovery output invalidates selector collection evidence", async t => {
+  const paths = await fixture(t, "", {
+    "E2E-001": { identity: "browser E2E-001 browser round trip" },
+  });
+  await addMappedCiProvenance(paths, { includeCollection: true });
+  await writeFile(path.join(paths.reports, "dashboard-discovery.txt"), "tampered discovery output");
+  const result = run(paths, ["--require-manifests"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Collection discovery report digest does not match/);
+});
+
+test("collection evidence with a different execution command cannot produce PASS", async t => {
+  const { createHash } = await import("node:crypto");
+  const paths = await fixture(t, "", {
+    "E2E-001": { identity: "browser E2E-001 browser round trip" },
+  });
+  await addMappedCiProvenance(paths, { includeCollection: true });
+  const collectionPath = path.join(paths.reports, "dashboard-collection.json");
+  const collection = JSON.parse(await readFile(collectionPath, "utf8"));
+  collection.execution_command = "npm run unrelated";
+  const bytes = JSON.stringify(collection);
+  await writeFile(collectionPath, bytes);
+  const provenancePath = path.join(paths.reports, "dashboard-browser-evidence.json");
+  const provenance = JSON.parse(await readFile(provenancePath, "utf8"));
+  provenance.collection_manifest.sha256 = createHash("sha256").update(bytes).digest("hex");
+  await writeFile(provenancePath, JSON.stringify(provenance));
+  const result = run(paths, ["--require-manifests"]);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+});

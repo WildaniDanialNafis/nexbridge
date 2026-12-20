@@ -48,16 +48,27 @@ function connect(role, token, device = "runtime-test-device") {
 
 function nextMessage(socket, predicate = () => true, timeout = 8_000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Timed out waiting for Worker WebSocket message")), timeout);
+    const cleanup = () => {
+      clearTimeout(timer);
+      socket.removeEventListener("message", onMessage);
+      socket.removeEventListener("close", onClose);
+      socket.removeEventListener("error", onError);
+    };
+    const finish = (callback, value) => {
+      cleanup();
+      callback(value);
+    };
     const onMessage = event => {
       let value;
       try { value = JSON.parse(String(event.data)); } catch { return; }
-      if (!predicate(value)) return;
-      clearTimeout(timer);
-      socket.removeEventListener("message", onMessage);
-      resolve(value);
+      if (predicate(value)) finish(resolve, value);
     };
+    const onClose = event => finish(reject, new Error(`Worker WebSocket closed before expected message (code=${event.code})`));
+    const onError = () => finish(reject, new Error("Worker WebSocket errored before expected message"));
+    const timer = setTimeout(() => finish(reject, new Error("Timed out waiting for Worker WebSocket message")), timeout);
     socket.addEventListener("message", onMessage);
+    socket.addEventListener("close", onClose, { once: true });
+    socket.addEventListener("error", onError, { once: true });
   });
 }
 

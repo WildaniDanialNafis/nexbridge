@@ -5,23 +5,117 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
 from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution
+from nexbridge_agent.project_store_client import SnapshotScript
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
 
 class AutoApprovePrompt:
     def __init__(self):
         self.calls = 0
+        self.commands = []
 
     async def approve(self, *, project, operation, command, operator=None):
         self.calls += 1
+        self.commands.append(command)
         return True
 
 
+class FakeProjectStoreClient:
+    def __init__(self, snapshot_script):
+        self.snapshot_script = snapshot_script
+        self.calls = []
+
+    def inspect_script(self, *, project_id, script_name):
+        self.calls.append((project_id, script_name))
+        return self.snapshot_script
+
+
 class BrokerExecutorFlowTest(unittest.TestCase):
+    def test_package_script_approval_uses_authenticated_snapshot_content(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            project = root / "sample"
+            project.mkdir()
+            (project / "package.json").write_text('{"scripts":{"build":"source script must not be displayed"}}')
+            suffix = str(os.getpid())
+            snapshot_script = SnapshotScript(
+                project_id="sample",
+                snapshot_id="snapshot_identifier_123",
+                digest="a" * 64,
+                source_generation="b" * 64,
+                script_name="build",
+                script_body="echo trusted immutable snapshot",
+                package_json_sha256="c" * 64,
+            )
+            store_client = FakeProjectStoreClient(snapshot_script)
+            prompt = AutoApprovePrompt()
+            authority = HMACGrantAuthority(b"q" * 32, f"snapshot-broker-{suffix}")
+            broker = OwnerBrokerServer(
+                socket_name=f"@nexbridge-snapshot-broker-{suffix}",
+                agent_uid=os.getuid(),
+                executor_socket_name=str(Path(temp) / "executor.sock"),
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=prompt,
+                authority=authority,
+                project_store_client=store_client,
+            )
+            with patch(
+                "nexbridge_agent.broker_service.execute_process_rpc",
+                new=AsyncMock(return_value={"ok": True, "process_id": "p" * 16}),
+            ) as execute:
+                result = asyncio.run(broker._process_rpc({
+                    "action": "start",
+                    "request_id": "snapshot-approval-001",
+                    "project": "sample",
+                    "argv": ["/usr/bin/npm", "run", "build"],
+                    "operator_email": None,
+                }))
+            self.assertTrue(result["ok"])
+            self.assertEqual(store_client.calls, [("sample", "build")])
+            self.assertEqual(prompt.calls, 1)
+            prompt_command = prompt.commands[0]
+            self.assertIn("echo trusted immutable snapshot", prompt_command)
+            self.assertNotIn("source script must not be displayed", prompt_command)
+            self.assertIn("snapshot SHA-256: " + "a" * 64, prompt_command)
+            self.assertIn("package.json SHA-256: " + "c" * 64, prompt_command)
+            rpc = execute.await_args.kwargs["rpc"]
+            self.assertEqual(rpc["operation"], "package_script")
+            self.assertEqual(rpc["argv"], ["/usr/bin/npm", "run", "build"])
+
+    def test_package_script_fails_closed_without_project_store_client(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            project = root / "sample"
+            project.mkdir()
+            (project / "package.json").write_text("{}")
+            broker = OwnerBrokerServer(
+                socket_name="@nexbridge-snapshot-missing-store",
+                agent_uid=os.getuid(),
+                executor_socket_name=str(Path(temp) / "executor.sock"),
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=AutoApprovePrompt(),
+                authority=HMACGrantAuthority(b"q" * 32, "snapshot-missing-store"),
+            )
+            with self.assertRaisesRegex(PermissionError, "authenticated Project Store"):
+                asyncio.run(broker._process_rpc({
+                    "action": "start",
+                    "request_id": "snapshot-no-store-001",
+                    "project": "sample",
+                    "argv": ["/usr/bin/npm", "run", "build"],
+                    "operator_email": None,
+                }))
+
     def test_broker_accepts_only_absolute_non_symlink_executor_socket_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

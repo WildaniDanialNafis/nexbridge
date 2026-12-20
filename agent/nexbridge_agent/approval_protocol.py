@@ -462,21 +462,25 @@ class HMACGrantAuthority:
         except sqlite3.Error:
             return False
 
-    def issue(self, request: ApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
-        if not isinstance(request, ApprovalRequest):
+    def issue(self, request: ApprovalRequest | WorkspaceApprovalRequest, *, ttl_seconds: float = 15.0) -> SignedApprovalGrant:
+        if not isinstance(request, (ApprovalRequest, WorkspaceApprovalRequest)):
             raise TypeError("Approval request tidak valid.")
-        if request.operation == "package_script" and (
-            request.project_id != Path(request.project_path).name
-            or not isinstance(request.snapshot_id, str)
-            or not isinstance(request.snapshot_digest, str)
-            or not isinstance(request.source_generation, str)
-        ):
-            raise ValueError("Package script grant requires a complete Project Store snapshot identity.")
-        if request.operation != "package_script" and any(
-            value is not None
-            for value in (request.project_id, request.snapshot_id, request.snapshot_digest, request.source_generation)
-        ):
-            raise ValueError("Snapshot claims are only valid for package_script grants.")
+        if isinstance(request, WorkspaceApprovalRequest):
+            if request.operation != "package_script":
+                raise ValueError("Workspace approval identity is only valid for package_script.")
+        else:
+            if request.operation == "package_script" and (
+                request.project_id != Path(request.project_path).name
+                or not isinstance(request.snapshot_id, str)
+                or not isinstance(request.snapshot_digest, str)
+                or not isinstance(request.source_generation, str)
+            ):
+                raise ValueError("Package script grant requires a complete Project Store snapshot identity.")
+            if request.operation != "package_script" and any(
+                value is not None
+                for value in (request.project_id, request.snapshot_id, request.snapshot_digest, request.source_generation)
+            ):
+                raise ValueError("Snapshot claims are only valid for package_script grants.")
         if (
             type(ttl_seconds) not in (int, float)
             or not math.isfinite(ttl_seconds)
@@ -555,7 +559,7 @@ class HMACGrantAuthority:
             not isinstance(grant, SignedApprovalGrant)
             or not isinstance(grant.token, str)
             or len(grant.token) > self._MAX_TOKEN_BYTES
-            or not isinstance(request, ApprovalRequest)
+            or not isinstance(request, (ApprovalRequest, WorkspaceApprovalRequest))
         ):
             return False
         try:

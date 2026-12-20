@@ -21,8 +21,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
-      NEXT_PUBLIC_BRIDGE_WS_URL: "",
-      NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: "",
+      NEXT_PUBLIC_BRIDGE_WS_URL: "ws://127.0.0.1:8787",
+      NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: "browser-test-token",
     },
   },
 });

@@ -9,6 +9,7 @@ const requiredFiles = [
   "scripts/evaluate-test-run.mjs",
   "scripts/evaluate-test-run.test.mjs",
   "scripts/parse-junit-reports.py",
+  "scripts/validate-production-readiness-architecture.mjs",
 ];
 const failures = [];
 for (const file of requiredFiles) {
@@ -36,7 +37,7 @@ for (const term of [
 ]) {
   if (!workflow.includes(term)) failures.push("CI workflow is missing TEST-RUN contract wiring: " + term);
 }
-for (const term of ["evaluateTestRun", "candidate_sha", "job_results", "verifiedFile", "NO-GO", "report_identity"]) {
+for (const term of ["evaluateTestRun", "candidate_sha", "job_results", "collectionManifests", "verifiedFile", "NO-GO", "report_identity"]) {
   if (!evaluator.includes(term)) failures.push("TEST-RUN evaluator is missing a fail-closed control: " + term);
 }
 for (const term of [
@@ -45,6 +46,7 @@ for (const term of [
   "tampered report digest is rejected",
   "a failing owning CI job",
   "a missing required JUnit report",
+  "a selector absent from the SHA-bound collection manifest",
   "a report without the mapped testcase",
 ]) {
   if (!evaluatorTests.includes(term)) failures.push("TEST-RUN negative/positive control is missing: " + term);

@@ -59,8 +59,9 @@ Initial operation set:
 The initial service slice now implements only `snapshot.create` over a bounded
 length-prefixed Unix socket. It authenticates each accepted connection with
 kernel SO_PEERCRED, checks the operation-to-UID matrix, enforces an explicit
-project allowlist, uses a service-owned socket parent and group-scoped socket,
-and returns request-correlated typed success or bounded error-code responses.
+project allowlist, requires a service-owned 0710 ACL-free socket parent and a
+0660 socket owned by the configured Broker group, and returns request-correlated
+typed success or bounded error-code responses.
 Other parsed/authorized operations remain disabled and fail closed. The
 server is a library component in this slice; it is not installed, started, or
 wired into the production service entrypoint.
@@ -75,12 +76,20 @@ A snapshot is identified by the tuple:
 - project_id: stable owner-granted project identity;
 - snapshot_id: unique immutable capture identity;
 - digest: SHA-256 of the canonical snapshot manifest and content;
-- source_generation: an independently managed source-generation token.
+- source_generation: a source-generation fingerprint derived independently from
+  content digest using the source root and each entry's device/inode, mode,
+  ownership, size, mtime_ns, and ctime_ns.
 
-The source-generation token must not be an alias for the snapshot digest.
-It represents the source generation observed/locked by the Project Store and
-must change when the authoritative source generation changes, including an
-ABA edit that restores identical bytes.
+The source-generation fingerprint must not be an alias for the content digest.
+The current snapshot primitive derives it from filesystem identity metadata,
+including ctime_ns, so an unprivileged ABA edit that restores identical bytes
+still changes the generation while an unchanged source remains stable. Capture
+compares the fingerprint before and after copying and rejects a changed source.
+This is a generation detector, not a source write lock: owner writes remain
+possible after capture. Publication must compare the current fingerprint with
+the approved base fingerprint immediately before applying changes. Host tests
+must confirm ctime_ns behavior on the supported filesystem; privileged
+metadata manipulation and mount-topology attacks remain separate threat cases.
 
 The owner approval grant must bind all four values, plus the exact operation,
 argv fingerprint, request ID, Executor identity, and expiry/nonce. A grant for

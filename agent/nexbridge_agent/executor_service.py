@@ -439,9 +439,9 @@ async def execute_process_rpc(
     rpc: dict[str, Any],
     grant: SignedApprovalGrant | None = None,
 ) -> dict[str, Any]:
-    if not isinstance(rpc, dict) or rpc.get("action") not in {"start", "read", "list", "stop"}:
+    if not isinstance(rpc, dict) or rpc.get("action") not in {"start", "read", "list", "stop", "git_status", "git_mutation"}:
         raise ValueError("Executor process RPC action tidak valid.")
-    requires_grant = rpc["action"] in {"start", "stop"}
+    requires_grant = rpc["action"] in {"start", "stop", "git_mutation"}
     if requires_grant != isinstance(grant, SignedApprovalGrant):
         raise ValueError("Signed grant hanya wajib untuk process start/stop.")
     if grant is not None and not grant.token:

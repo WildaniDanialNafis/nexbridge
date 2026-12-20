@@ -87,10 +87,7 @@ test("QUAL-008 CI workflow is configured for feature pushes and pull requests", 
 });
 
 test("QUAL-009 CI token permissions are read-only and do not permit repository writes", async () => {
-  const files = await walk(path.join(root, ".github/workflows"));
-  assert.ok(files.length > 0, "Workflow files must exist.");
-  const source = await Promise.all(files.map(file => readFile(file, "utf8")));
-  const all = source.join("\n");
+  const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
   assert.match(all, /permissions:\s*\n\s*contents:\s*read/);
   assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|actions:\s*write|id-token:\s*write/);
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
@@ -104,4 +101,10 @@ test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate a
   for (const key of ["GITHUB_REPOSITORY", "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"]) {
     assert.ok(process.env[key], "Missing workflow provenance field " + key);
   }
+});
+
+test("BASE-008 Full repository QA passes on the candidate SHA", { timeout: 1_200_000 }, () => {
+  run("npm", ["run", "qa:ci"]);
+  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
 });

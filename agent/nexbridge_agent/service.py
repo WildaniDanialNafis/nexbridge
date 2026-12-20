@@ -255,6 +255,10 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
         daemon=True,
     )
     executor_thread.start()
+    if not executor_server.wait_until_ready(5.0):
+        executor_server.stop()
+        executor_thread.join(timeout=5)
+        raise RuntimeError("Project Store Executor socket endpoint failed to become ready.")
     print("NexBridge Project Store ready; Broker and Executor use separate authenticated sockets.")
     try:
         broker_server.serve_forever()

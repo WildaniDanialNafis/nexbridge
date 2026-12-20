@@ -226,15 +226,32 @@ jobs:
         with:
           name: production-readiness-ledger
           path: readiness-ledger
-      - name: Require every mandatory Test ID to have PASS evidence
+      - name: Require every mandatory Test ID to have PASS evidence for this exact candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
+            const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
+            const nonPassing = mandatory.filter(item => item.status !== "PASS");
             console.log("Production decision:", ledger.decision);
             console.log("Candidate SHA:", ledger.candidate_sha);
+            console.log("Expected SHA:", process.env.CANDIDATE_SHA);
+            console.log("Inventory:", ledger.inventory_count, "Mandatory:", ledger.mandatory_count);
             console.log("Test ID evidence:", JSON.stringify(ledger.counts));
-            if (ledger.decision !== "GO") process.exit(1);
+            if (ledger.candidate_sha !== process.env.CANDIDATE_SHA) {
+              throw new Error("Evidence ledger belongs to a different commit.");
+            }
+            if (ledger.inventory_count !== ledger.entries?.length ||
+                ledger.mandatory_count !== mandatory.length) {
+              throw new Error("Evidence ledger inventory counts are inconsistent.");
+            }
+            if (nonPassing.length) {
+              console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
+              throw new Error("Every Critical/High Test ID must have explicit PASS evidence.");
+            }
+            if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
           '
       - name: Require all automated test jobs to pass
         env:

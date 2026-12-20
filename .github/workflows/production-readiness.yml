@@ -47,10 +47,6 @@ jobs:
         id: pytest
         run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
 
-      - name: Run unittest discovery
-        if: always() && steps.python-dependencies.outcome == 'success'
-        working-directory: agent
-        run: /usr/bin/python3 -W error -m unittest discover -s tests -v
 
       - name: Compile Agent source and tests
         id: compile
@@ -109,7 +105,7 @@ jobs:
         id: qa
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run qa:local
+        run: npm run qa:ci
 
   dashboard-browser:
     name: Dashboard browser, accessibility and Relay E2E

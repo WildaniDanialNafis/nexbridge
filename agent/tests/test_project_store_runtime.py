@@ -27,6 +27,7 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
             "NEXBRIDGE_EXECUTOR_UID": "994",
             "NEXBRIDGE_PROJECT_STORE_SOCKET_GID": "1001",
             "NEXBRIDGE_WORKSPACE_GID": "1002",
+            "NEXBRIDGE_PROJECT_WRITE_GID": "1003",
             "NEXBRIDGE_PROJECTS": "demo",
             "NEXBRIDGE_PROJECT_ROOT": str(self.source),
             "NEXBRIDGE_PROJECT_STORE_ROOT": str(self.storage),
@@ -45,6 +46,7 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(config.executor_uid, 994)
         self.assertEqual(config.socket_gid, 1001)
         self.assertEqual(config.workspace_gid, 1002)
+        self.assertEqual(config.project_write_gid, 1003)
         self.assertEqual(config.allowed_projects, frozenset({"demo"}))
         self.assertEqual(config.source_root, self.source.resolve())
         self.assertEqual(config.store_root, self.storage.resolve())

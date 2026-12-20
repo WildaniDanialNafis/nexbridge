@@ -89,7 +89,7 @@ class ProjectStoreClient:
             or not isinstance(snapshot.get("digest"), str)
             or not _SHA256.fullmatch(snapshot["digest"])
             or not isinstance(snapshot.get("source_generation"), str)
-            or not _OPAQUE_ID.fullmatch(snapshot["source_generation"])
+            or not _SHA256.fullmatch(snapshot["source_generation"])
             or type(snapshot.get("file_count")) is not int
             or snapshot["file_count"] < 1
             or type(snapshot.get("total_bytes")) is not int

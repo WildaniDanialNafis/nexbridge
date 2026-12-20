@@ -79,7 +79,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             peer_uid=self.broker_uid,
             socket_path=self.broker_store_socket,
             store=self.project_store,
-            allowed_projects={"demo"},
+            allowed_projects={"demo", "other"},
             broker_uid=self.broker_uid,
             executor_uid=self.executor_uid,
             socket_gid=os.getgid(),
@@ -144,6 +144,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             state_dir=self.root / "broker-state",
         )
         self.threads = []
+        self.extra_servers = []
+        self.broker_thread = None
+        self.executor_thread = None
 
     def tearDown(self):
         for server in (
@@ -151,6 +154,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             self.executor_server,
             self.broker_store_server,
             self.executor_store_server,
+            *self.extra_servers,
         ):
             try:
                 server.stop()
@@ -173,14 +177,17 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.threads.append(thread)
         return thread
 
-    def test_e2e_003_approved_package_script_runs_through_real_service_graph(self):
-        """TEST-ID: E2E-003"""
+    def _start_graph(self):
         self._start(self.broker_store_server)
         self.assertTrue(self.broker_store_server.wait_until_ready(3))
         self._start(self.executor_store_server)
         self.assertTrue(self.executor_store_server.wait_until_ready(3))
-        self._start(self.executor_server, bind=True)
-        self._start(self.broker_server, bind=True)
+        self.executor_thread = self._start(self.executor_server, bind=True)
+        self.broker_thread = self._start(self.broker_server, bind=True)
+
+    def test_e2e_003_approved_package_script_runs_through_real_service_graph(self):
+        """TEST-ID: E2E-003"""
+        self._start_graph()
 
         started = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,

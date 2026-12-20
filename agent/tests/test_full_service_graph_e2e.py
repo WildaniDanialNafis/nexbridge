@@ -31,6 +31,10 @@ class _AutoApprove:
     async def approve(self, *, project, operation, command, operator=None):
         return True
 
+class _AutoReject:
+    async def approve(self, *, project, operation, command, operator=None):
+        return False
+
 
 class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
     def __init__(self, *, peer_uid: int, **kwargs):
@@ -184,6 +188,23 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertTrue(self.executor_store_server.wait_until_ready(3))
         self.executor_thread = self._start(self.executor_server, bind=True)
         self.broker_thread = self._start(self.broker_server, bind=True)
+
+    def test_e2e_004_approval_denial_prevents_executor_launch_and_aborts_workspace(self):
+        """TEST-ID: E2E-004"""
+        self.broker_server.broker.prompt = _AutoReject()
+        self._start_graph()
+        result = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-denied-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "e2e"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertFalse(result.get("ok"), result)
+        self.assertNotIn("process_id", result)
+        self.assertEqual(list(self.project_store.workspace_records_root.glob("*.json")), [])
 
     def test_e2e_003_approved_package_script_runs_through_real_service_graph(self):
         """TEST-ID: E2E-003"""

@@ -580,7 +580,7 @@ class HMACGrantAuthority:
 
         if not self._verify_signature(signature, payload):
             return False
-        required_claims = {"v", "instance", "nonce", "request", "issued_at", "expires_at"}
+        required_claims = {"v", "instance", "nonce", "identity_type", "request", "issued_at", "expires_at"}
         if (
             not isinstance(claims, dict)
             or set(claims) != required_claims

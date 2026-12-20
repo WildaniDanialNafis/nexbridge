@@ -83,7 +83,8 @@ Keep the workflow small and understandable. Use separate jobs where isolation, r
 5. **Python Agent + Broker/Store/Executor:** full pytest suite, unittest discovery, warning-strict compile and JUnit report on Linux (`python-agent`). Existing tests exercise Agent, Broker, Project Store, Executor, IPC, workspace, approval and process boundaries.
 6. **Bridge and repository regression:** existing bridge/Worker helper suites, lint/build and dependency checks (`application-qa`).
 7. **Full service-graph E2E:** a dedicated harness that runs the real Python Agent → Broker → Project Store → Executor path together with Dashboard/Relay remains required. Current Dashboard-to-Relay E2E uses a simulated Agent and must not be represented as proving the production execution chain.
-8. **Readiness gate:** always-run aggregation includes all automated jobs and fails closed when any required job fails or is skipped.
+8. **Evidence ledger:** the always-run `evidence-ledger` job downloads machine-readable reports and runs `scripts/build-readiness-ledger.mjs`. It emits one record for every matrix Test ID, binds the report to `github.sha`, and records PASS / FAIL / BLOCKED / NOT RUN. A JUnit case counts only when its testcase name or classname explicitly contains the Test ID. Missing or skipped cases never count as PASS. HOST-* cases remain BLOCKED unless a host evidence file names the exact same candidate SHA and supplies per-case evidence, timestamp and environment.
+9. **Readiness gate:** always-run aggregation includes all automated jobs and the evidence-ledger job, and fails closed when any required job fails or is skipped. The ledger's GO decision requires every Critical and High ID to be PASS; a successful CI job alone does not override a NO-GO ledger.
 
 Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA. The Dashboard browser, Dashboard-to-Relay E2E, and Worker runtime suites are wired into the fail-closed readiness gate. Their presence does not close the separate full service-graph E2E or target-host acceptance requirements.
 
@@ -93,7 +94,7 @@ The test matrix must explicitly distinguish what GitHub Actions can prove from w
 
 ## 6. Test inventory and traceability
 
-`scripts/validate-test-architecture.mjs` is run as part of `qa:local`. It checks that the matrix contains unique IDs across every required application domain, all L0–L6 layers are documented, all required CI jobs are present and wired into the fail-closed gate, all HOST-001…HOST-010 cases exist in the host runbook, and the declared baseline harness paths exist. This is an architecture-inventory consistency check; it does not execute application assertions or certify the full service-graph E2E gap as closed.
+`scripts/validate-test-architecture.mjs` and `scripts/build-readiness-ledger.test.mjs` are run as part of `qa:local`. The validator checks that the matrix contains unique IDs across every required application domain, all L0–L6 layers are documented, all required CI jobs are present and wired into the fail-closed gate, all HOST-001…HOST-010 cases exist in the host runbook, and the declared baseline harness paths exist. The ledger contract tests verify candidate-SHA binding, missing-evidence behavior, failure handling and stale host-evidence rejection. The inventory validator remains an architecture consistency check; neither check certifies the full service-graph E2E gap as closed.
 
 
 
@@ -102,7 +103,7 @@ Every production requirement must map to:
 2. One or more executable tests or a documented host/staging procedure.
 3. The layer and environment where it runs.
 4. The CI job or evidence location.
-5. The exact candidate SHA and observed status.
+5. The exact candidate SHA and observed status. The evidence ledger is the machine-readable index for this mapping; only explicitly tagged JUnit cases or validated host evidence can produce PASS.
 
 Keep the inventory focused on production risks and user-visible critical workflows. Do not add tests solely to increase counts. Prefer a small number of meaningful boundary and end-to-end scenarios over many redundant mocks.
 

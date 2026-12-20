@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -5,6 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from nexbridge_agent.approval_broker import OwnerApprovalBroker
 from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
+from nexbridge_agent.project_store_client import SnapshotScript
 
 class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -19,6 +21,15 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.prompt = AsyncMock()
         self.prompt.approve.return_value = True
         self.broker = OwnerApprovalBroker(granted_root=self.root, granted_projects={"sample-app"}, prompt=self.prompt, authority=self.signer)
+        self.snapshot_script = SnapshotScript(
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            digest="a" * 64,
+            source_generation="generation_123456",
+            script_name="build",
+            script_body="next build",
+            package_json_sha256=hashlib.sha256((self.project / "package.json").read_bytes()).hexdigest(),
+        )
 
     async def asyncTearDown(self):
         self.temp.cleanup()
@@ -26,7 +37,8 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
     async def test_broker_displays_exact_argv_and_issues_internal_grant(self):
         argv = ["/usr/bin/npm", "run", "build"]
         grant = await self.broker.approve(request_id="broker-1", project_name="sample-app",
-            operation="package_script", argv=argv, operator_email="owner@example.com")
+            operation="package_script", argv=argv, operator_email="owner@example.com",
+            snapshot_script=self.snapshot_script)
         self.prompt.approve.assert_awaited_once()
         prompt_args = self.prompt.approve.await_args.kwargs
         self.assertEqual(prompt_args["project"], "sample-app")
@@ -37,7 +49,8 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("approval fingerprint: ", prompt_args["command"])
         self.assertEqual(prompt_args["operator"], "owner@example.com (metadata remote; tidak diverifikasi broker)")
         request = ApprovalRequest.create(request_id="broker-1", project_path=self.project,
-            granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project)
+            granted_root=self.root, operation="package_script", argv=argv, working_directory=self.project,
+            package_manifest_sha256=self.snapshot_script.package_json_sha256)
         self.assertTrue(self.verifier.consume(grant, request))
 
     async def test_package_script_prompt_escapes_terminal_control_sequences(self):
@@ -50,11 +63,50 @@ class OwnerApprovalBrokerTest(unittest.IsolatedAsyncioTestCase):
             project_name="sample-app",
             operation="package_script",
             argv=["/usr/bin/npm", "run", "build"],
+            snapshot_script=SnapshotScript(
+                project_id="sample-app",
+                snapshot_id="snapshot_identifier_456",
+                digest="b" * 64,
+                source_generation="generation_654321",
+                script_name="build",
+                script_body=script_body,
+                package_json_sha256=hashlib.sha256((self.project / "package.json").read_bytes()).hexdigest(),
+            ),
         )
         command = self.prompt.approve.await_args.kwargs["command"]
         self.assertNotIn("\x1b", command)
         self.assertIn("\\u001b", command)
         self.assertIn("\\n", command)
+
+    async def test_package_script_requires_snapshot_context(self):
+        with self.assertRaisesRegex(PermissionError, "immutable Project Store snapshot"):
+            await self.broker.approve(
+                request_id="broker-no-snapshot",
+                project_name="sample-app",
+                operation="package_script",
+                argv=["/usr/bin/npm", "run", "build"],
+            )
+        self.prompt.approve.assert_not_awaited()
+
+    async def test_snapshot_manifest_hash_must_match_grant_fingerprint(self):
+        wrong_snapshot = SnapshotScript(
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_789",
+            digest="c" * 64,
+            source_generation="generation_987654",
+            script_name="build",
+            script_body="malicious replacement",
+            package_json_sha256="d" * 64,
+        )
+        with self.assertRaisesRegex(PermissionError, "Fingerprint approval"):
+            await self.broker.approve(
+                request_id="broker-wrong-snapshot",
+                project_name="sample-app",
+                operation="package_script",
+                argv=["/usr/bin/npm", "run", "build"],
+                snapshot_script=wrong_snapshot,
+            )
+        self.prompt.approve.assert_not_awaited()
 
     async def test_generic_command_prompt_escapes_terminal_control_sequences(self):
         await self.broker.approve(

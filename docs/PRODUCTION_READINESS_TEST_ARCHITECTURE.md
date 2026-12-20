@@ -1,0 +1,117 @@
+# NexBridge Production Readiness Test Architecture
+
+**Purpose:** Define the minimum coherent testing architecture required to make an evidence-backed Production GO / NO-GO decision for the complete NexBridge application.
+
+**Scope:** Dashboard, Cloudflare Worker/Relay, bridge utilities, Python Agent, Broker, Project Store, Executor, their cross-component protocols, and the supported Ubuntu host boundary.
+
+**Non-goal:** This document does not authorize product/runtime implementation changes, deployment, host provisioning, or weakening existing assertions. A discovered product defect is recorded as a blocker and handled in a separately scoped implementation change.
+
+## 1. Decision model
+
+Production GO is a release decision, not a CI badge. The candidate must be evaluated at one exact commit SHA. Every mandatory requirement has one of four states:
+
+- **PASS:** executed against the candidate SHA and all assertions passed.
+- **FAIL:** executed and an assertion failed.
+- **BLOCKED:** execution is prevented by a concrete missing prerequisite or unavailable environment.
+- **NOT RUN:** no execution evidence exists.
+
+A mandatory FAIL, BLOCKED, or NOT RUN means NO-GO until resolved. No test may be silently skipped, downgraded, or marked PASS from source inspection, compilation, mocks, or documentation alone.
+
+## 2. Application surface inventory
+
+| Surface | Responsibilities | Required test evidence |
+|---|---|---|
+| Dashboard (app/) | User workflows, state, forms, process/Git/folder views, WebSocket client | Component/interaction tests, accessibility checks, browser E2E |
+| Bridge utilities (lib/, scripts/) | URL, request ID, LAN address and local startup helpers | Unit tests, boundary/input tests |
+| Cloudflare Worker/Relay (worker/) | WebSocket admission, role/device routing, message relay, lifecycle | Unit/contract tests, Worker runtime integration, negative protocol tests |
+| Python Agent (agent/) | Device connection, message handling, approval, process and Git orchestration | Unit tests, protocol contracts, Agent integration |
+| Broker | Authorization, approval/grant enforcement, orchestration and process RPC | Unit tests, real IPC integration, replay and failure tests |
+| Project Store | Snapshot/workspace lifecycle, descriptor transfer, publication boundary | Filesystem tests, IPC integration, consistency and recovery tests |
+| Executor | Workspace-bound execution, process lifecycle, sandbox and output | Runtime integration, adversarial filesystem/process tests, host acceptance |
+| Cross-component system | Dashboard → Relay → Agent → Broker → Project Store/Executor → response | End-to-end scenarios and fault/reconnect/recovery evidence |
+| Delivery/configuration | Next build, Worker configuration, dependency and workflow integrity | Build/config validation, security/dependency checks, CI policy checks |
+
+## 3. Test layers
+
+### L0 — Static and configuration validation
+Run deterministic checks for syntax, types, lint with zero warnings, production build, Python compilation with warnings treated as errors, dependency audit, Worker/Wrangler configuration parsing, and workflow policy. These checks detect structural defects but do not prove runtime behavior.
+
+### L1 — Unit tests
+Test pure functions and isolated domain logic in each application surface: Dashboard helpers/state transformations, bridge utilities, Worker message/routing logic, Agent handlers, Broker authorization, Project Store path/snapshot logic, and Executor process/sandbox logic. Use deterministic fixtures and avoid external services.
+
+### L2 — Component and protocol contract tests
+Test each component at its public boundary. Validate message schemas, required/extra/mistyped/oversized fields, request correlation, role and device identity, error responses, compatibility, and fail-closed behavior. Contract tests must be shared or cross-checked by producers and consumers; duplicating hand-written assumptions is insufficient.
+
+### L3 — Integration tests
+Run real component combinations with temporary state and real local sockets where relevant:
+- Dashboard client against a controlled WebSocket server.
+- Worker in its supported local runtime with multiple simulated device/role clients.
+- Agent against Worker/Relay protocol fixtures.
+- Broker ↔ Project Store ↔ Executor over real Unix sockets and descriptor passing.
+- Process lifecycle, approval, audit, snapshot/workspace and publication interactions.
+
+Mocks may isolate unrelated dependencies, but may not replace the boundary whose behavior the test claims to prove.
+
+### L4 — End-to-end system tests
+Exercise user-visible workflows through the actual application boundaries, using disposable projects and test credentials:
+- Dashboard connects and reports Agent online/offline correctly.
+- Project/folder/process state is loaded and refreshed.
+- Approved script execution returns process status and bounded output.
+- Approval denial and timeout prevent execution.
+- Stop/restart and reconnect preserve correct state.
+- Git read operations and approved mutations return accurate results.
+- Relay disconnect/reconnect and Agent restart recover without duplicate or cross-device messages.
+
+Production-like E2E is not permitted to deploy or mutate production resources by default. Staging use requires separate authorization.
+
+### L5 — Security, resilience and adversarial tests
+Cross-cutting mandatory tests cover authentication/authorization, role/device isolation, malformed messages, replay, secrets in logs, path traversal, symlink/hardlink/special files, source/workspace separation, UID and peer credential enforcement, descriptor inheritance, Landlock enforcement, process-tree termination, concurrency races, resource limits, audit failure, disk/permission errors, crashes and idempotent recovery.
+
+A mock or source-text assertion cannot close an OS-enforcement requirement.
+
+### L6 — Target-host acceptance
+Run the explicitly host-dependent tests on the supported Ubuntu environment using only a disposable fixture. Verify real service identities, socket ownership/modes, peer credentials, SCM_RIGHTS, descriptor closure/inheritance, kernel Landlock behavior, mount behavior, systemd properties, process groups, and restart/recovery. GitHub-hosted Linux evidence is supporting evidence, not a substitute for the target host.
+
+## 4. CI job architecture
+
+Keep the workflow small and understandable. Use separate jobs where isolation, runtime, or reporting requirements differ:
+
+1. **Repository quality:** locked install, lint, type/build, dependency audit and configuration checks.
+2. **Dashboard and bridge:** unit/component tests and browser-level tests when configured.
+3. **Worker/Relay:** Worker unit, contract and runtime integration tests.
+4. **Python Agent:** complete pytest suite, unittest compatibility/discovery where required, compile checks and JUnit report.
+5. **Broker/Store/Executor integration:** real local IPC/FD transfer and workspace/process lifecycle tests on Linux.
+6. **System E2E:** controlled local system integration, no production credentials or deployment.
+7. **Readiness gate:** always-run aggregation that succeeds only when every mandatory automated job succeeds and required reports exist.
+
+Do not duplicate the same suite in multiple jobs without a stated compatibility or independent-runner reason. Upload machine-readable test reports even when tests fail. Missing mandatory reports must fail the corresponding job. Preserve logs/artifacts without secrets and bind evidence to the exact commit SHA.
+
+## 5. Host-only and external prerequisites
+
+The test matrix must explicitly distinguish what GitHub Actions can prove from what requires the target host or separately authorized staging. Host-only requirements remain BLOCKED until executed; do not replace them with a generic Ubuntu runner result. Staging/deployment checks are not run unless separately authorized.
+
+## 6. Test inventory and traceability
+
+Every production requirement must map to:
+1. A stable Test ID in PRODUCTION_READINESS_TEST_MATRIX.md.
+2. One or more executable tests or a documented host/staging procedure.
+3. The layer and environment where it runs.
+4. The CI job or evidence location.
+5. The exact candidate SHA and observed status.
+
+Keep the inventory focused on production risks and user-visible critical workflows. Do not add tests solely to increase counts. Prefer a small number of meaningful boundary and end-to-end scenarios over many redundant mocks.
+
+## 7. Production GO criteria
+
+Production GO requires all of the following on the same candidate SHA:
+
+- All mandatory Critical and High Test IDs PASS.
+- All required CI jobs and readiness aggregation PASS; required reports are present.
+- Dashboard, Worker/Relay, Agent, Broker, Project Store and Executor have meaningful unit and boundary coverage.
+- Required cross-component integration and end-to-end workflows PASS.
+- Security, isolation, concurrency, failure and recovery requirements PASS.
+- All mandatory target-host acceptance tests PASS.
+- No unresolved critical/high security finding, test gap, or unexplained BLOCKED/NOT RUN item.
+- Product Owner accepts the evidence and release scope.
+
+A green CI workflow alone is never sufficient for Production GO.

@@ -76,8 +76,24 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Set up Python for Agent regression
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+
+      - name: Install Agent runtime dependencies
+        run: python -m pip install -r agent/requirements.txt
+
       - name: Install Node dependencies
         run: npm ci --strict-allow-scripts
+
+      - name: Require zero ESLint warnings
+        run: npx eslint . --max-warnings=0
+
+      - name: Require no moderate-or-higher npm vulnerabilities
+        run: npm audit --audit-level=moderate
 
       - name: Run repository QA suite
         env:

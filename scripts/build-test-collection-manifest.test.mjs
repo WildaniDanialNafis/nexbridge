@@ -65,12 +65,11 @@ test("collection manifest binds only canonical selectors present in runner disco
   assert.equal(manifest.discovery_report.sha256.length, 64);
 });
 
-test("a canonical selector absent from discovery remains uncollected", async t => {
+test("a canonical selector absent from discovery fails the owning job", async t => {
   const paths = await fixture(t, "Listing tests/e2e/dashboard-relay.spec.ts\nOther test title\n");
   const result = run(paths);
-  assert.equal(result.status, 0, result.stderr);
-  const manifest = JSON.parse(await readFile(paths.output, "utf8"));
-  assert.deepEqual(manifest.collected_tests, []);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Canonical selector was not found in discovery output/);
 });
 
 test("a mapping cannot claim a different command from the owning CI job", async t => {

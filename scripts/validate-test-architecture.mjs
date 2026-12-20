@@ -47,6 +47,8 @@ for (const term of [
   "a failing owning CI job",
   "a missing required JUnit report",
   "a selector absent from the SHA-bound collection manifest",
+  "TEST-RUN GO accepts only exact-SHA target-host procedure attestations",
+  "stale target-host attestation cannot produce GO",
   "a report without the mapped testcase",
 ]) {
   if (!evaluatorTests.includes(term)) failures.push("TEST-RUN negative/positive control is missing: " + term);

@@ -85,3 +85,211 @@ test("UI-010 Dashboard refresh and primary navigation are keyboard accessible", 
   await expect(refresh).toBeFocused();
   await expect(page.getByRole("button", { name: /projects/i }).first()).toBeVisible();
 });
+
+
+test("UI-005 Dashboard start and stop actions are correlated with Agent process events", async ({ page }) => {
+  const received: Array<{ type?: string; request_id?: string; process_id?: string }> = [];
+  const processId = "ui-process-0000000000000001";
+  await page.routeWebSocket(dashboardSocketUrl, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as { type?: string; request_id?: string; project?: string; process_id?: string };
+      received.push(message);
+      if (message.type === "get_status") {
+        socket.send(JSON.stringify({ type: "agent_status", message: "online", request_id: message.request_id }));
+      } else if (message.type === "list_projects") {
+        socket.send(JSON.stringify({
+          type: "projects_list",
+          request_id: message.request_id,
+          projects: [{
+            name: "sample",
+            package_name: "sample",
+            framework: "Node.js",
+            package_manager: "npm",
+            dependencies_installed: true,
+            scripts: [{ name: "build", command: "echo build" }],
+          }],
+        }));
+      } else if (message.type === "list_processes") {
+        socket.send(JSON.stringify({ type: "processes_list", processes: [], request_id: message.request_id }));
+      } else if (message.type === "run_script") {
+        socket.send(JSON.stringify({
+          type: "process_started",
+          request_id: message.request_id,
+          process_id: processId,
+          project: "sample",
+          script: "build",
+          package_manager: "npm",
+          command: "npm run build",
+          cwd: "/workspace/sample",
+          pid: 4321,
+          started_at: new Date().toISOString(),
+        }));
+      } else if (message.type === "stop_process") {
+        socket.send(JSON.stringify({ type: "process_stopped", request_id: message.request_id, process_id: processId }));
+      }
+    });
+  });
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/");
+  await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: /^Run/ }).click();
+  await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("STOPPED", { exact: true })).toBeVisible();
+  const start = received.find(message => message.type === "run_script");
+  const stop = received.find(message => message.type === "stop_process");
+  expect(start?.request_id).toBeTruthy();
+  expect(stop?.request_id).toBeTruthy();
+  expect(stop?.process_id).toBe(processId);
+});
+
+test("UI-006 Dashboard approval denial does not send an execution request", async ({ page }) => {
+  const received: Array<{ type?: string }> = [];
+  await page.routeWebSocket(dashboardSocketUrl, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as { type?: string; request_id?: string };
+      received.push(message);
+      if (message.type === "get_status") {
+        socket.send(JSON.stringify({ type: "agent_status", message: "online", request_id: message.request_id }));
+      } else if (message.type === "list_projects") {
+        socket.send(JSON.stringify({
+          type: "projects_list",
+          request_id: message.request_id,
+          projects: [{
+            name: "sample",
+            package_name: "sample",
+            framework: "Node.js",
+            package_manager: "npm",
+            dependencies_installed: true,
+            scripts: [{ name: "build", command: "echo build" }],
+          }],
+        }));
+      } else if (message.type === "list_processes") {
+        socket.send(JSON.stringify({ type: "processes_list", processes: [], request_id: message.request_id }));
+      }
+    });
+  });
+  page.on("dialog", dialog => dialog.dismiss());
+  await page.goto("/");
+  await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: /^Run/ }).click();
+  await page.waitForTimeout(200);
+  expect(received.some(message => message.type === "run_script")).toBe(false);
+});
+
+test("UI-007 Git Manager requires confirmation and displays the correlated operation result", async ({ page }) => {
+  const received: Array<{ type?: string; request_id?: string; action?: string }> = [];
+  await page.routeWebSocket(dashboardSocketUrl, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as { type?: string; request_id?: string; action?: string; project?: string };
+      received.push(message);
+      if (message.type === "get_status") {
+        socket.send(JSON.stringify({ type: "agent_status", message: "online", request_id: message.request_id }));
+      } else if (message.type === "list_projects") {
+        socket.send(JSON.stringify({
+          type: "projects_list",
+          request_id: message.request_id,
+          projects: [{
+            name: "sample",
+            package_name: "sample",
+            framework: "Node.js",
+            package_manager: "npm",
+            dependencies_installed: true,
+            scripts: [],
+          }],
+        }));
+      } else if (message.type === "list_processes") {
+        socket.send(JSON.stringify({ type: "processes_list", processes: [], request_id: message.request_id }));
+      } else if (message.type === "git_status") {
+        socket.send(JSON.stringify({
+          type: "git_status",
+          request_id: message.request_id,
+          project: "sample",
+          is_git: true,
+          branch: "main",
+          upstream: "origin/main",
+          ahead: 0,
+          behind: 0,
+          staged: [],
+          modified: [],
+          untracked: [],
+          remotes: [],
+          recent_commits: [],
+        }));
+      } else if (message.type === "git_action") {
+        socket.send(JSON.stringify({
+          type: "git_result",
+          request_id: message.request_id,
+          action: message.action,
+          success: true,
+          exit_code: 0,
+          output: "staged",
+        }));
+      }
+    });
+  });
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/");
+  await page.locator(".project-tools").getByRole("button", { name: /git manager/i }).click();
+  await expect(page.getByText("main", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stage all" }).click();
+  await expect(page.getByText("Git stage_all berhasil.")).toBeVisible();
+  const action = received.find(message => message.type === "git_action");
+  expect(action?.action).toBe("stage_all");
+  expect(action?.request_id).toBeTruthy();
+});
+
+test("UI-008 Dashboard keeps process output within its bounded visible ring buffer", async ({ page }) => {
+  let sendOutput: (() => void) | undefined;
+  const processId = "ui-output-process-0000001";
+  await page.routeWebSocket(dashboardSocketUrl, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw)) as { type?: string; request_id?: string };
+      if (message.type === "get_status") {
+        socket.send(JSON.stringify({ type: "agent_status", message: "online", request_id: message.request_id }));
+      } else if (message.type === "list_projects") {
+        socket.send(JSON.stringify({ type: "projects_list", projects: [], request_id: message.request_id }));
+      } else if (message.type === "list_processes") {
+        socket.send(JSON.stringify({ type: "processes_list", processes: [], request_id: message.request_id }));
+        socket.send(JSON.stringify({
+          type: "process_started",
+          process_id: processId,
+          project: "sample",
+          script: "build",
+          package_manager: "npm",
+          command: "npm run build",
+          cwd: "/workspace/sample",
+          pid: 4322,
+          started_at: new Date().toISOString(),
+        }));
+        sendOutput = () => {
+          for (let index = 0; index < 130; index += 1) {
+            socket.send(JSON.stringify({ type: "process_log", process_id: processId, line: `line-${index}` }));
+          }
+        };
+      }
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("RUNNING", { exact: true })).toBeVisible();
+  sendOutput?.();
+  await expect(page.getByText("120 lines available")).toBeVisible();
+  await expect(page.getByText("line-129", { exact: true })).toBeVisible();
+  await expect(page.getByText("line-0", { exact: true })).toHaveCount(0);
+});
+
+test("UI-009 Dashboard reconnects and restores online state after Relay interruption", async ({ page }) => {
+  test.setTimeout(15_000);
+  let connectionCount = 0;
+  let closeFirstConnection: (() => void) | undefined;
+  await mockDashboardSocket(page, close => {
+    connectionCount += 1;
+    if (connectionCount === 1) closeFirstConnection = close;
+  });
+  await page.goto("/");
+  await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+  closeFirstConnection?.();
+  await expect(page.getByText("OFFLINE", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible({ timeout: 10_000 });
+  expect(connectionCount).toBeGreaterThanOrEqual(2);
+});

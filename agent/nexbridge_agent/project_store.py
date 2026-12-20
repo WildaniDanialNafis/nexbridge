@@ -336,8 +336,10 @@ class ProjectStore:
         snapshot_id = secrets.token_urlsafe(18).replace("-", "_")
         staging = self.staging_root / f"snapshot-{snapshot_id}"
         final = self.snapshots_root / snapshot_id
+        staging_created = False
         try:
             staging.mkdir(mode=0o700)
+            staging_created = True
             before_entries, before_bytes = self._scan(source_fd, device)
             before_manifest = self._manifest(before_entries)
             tree = staging / "tree"
@@ -402,7 +404,7 @@ class ProjectStore:
                 total_bytes=before_bytes,
             )
         except Exception:
-            if staging.exists():
+            if staging_created and staging.exists():
                 self._remove_staging(staging)
             raise
         finally:
@@ -433,8 +435,10 @@ class ProjectStore:
         workspace_id = secrets.token_urlsafe(18).replace("-", "_")
         staging = self.staging_root / f"workspace-{workspace_id}"
         workspace = self.workspaces_root / workspace_id
-        staging.mkdir(mode=0o700)
+        staging_created = False
         try:
+            staging.mkdir(mode=0o700)
+            staging_created = True
             source_fd = os.open(tree, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             destination_fd = os.open(staging, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
             try:
@@ -450,8 +454,8 @@ class ProjectStore:
                 os.close(parent_fd)
             return workspace
         except Exception:
-            if staging.exists():
-                shutil.rmtree(staging, ignore_errors=True)
+            if staging_created and staging.exists():
+                self._remove_staging(staging)
             raise
 
     def _copy_workspace(self, source_fd: int, destination_fd: int, device: int) -> None:

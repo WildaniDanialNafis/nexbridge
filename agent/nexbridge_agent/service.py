@@ -161,7 +161,15 @@ def run_executor(env: dict[str, str] | None = None) -> None:
         granted_projects=config["projects"],
     )
     sandbox.verify(config["project_root"] / sorted(config["projects"])[0])
-    process_table = ExecutorProcessTable(command_builder=sandbox)
+    history_db = Path(values.get(
+        "NEXBRIDGE_EXECUTOR_PROCESS_HISTORY_DB",
+        str(state_dir / "process-history.sqlite3"),
+    ).strip())
+    if not history_db.is_absolute() or history_db.is_symlink() or history_db.parent != state_dir:
+        raise RuntimeError("NEXBRIDGE_EXECUTOR_PROCESS_HISTORY_DB must be a non-symlink file inside the Executor state directory.")
+    if history_db == replay_db:
+        raise RuntimeError("Executor process history and approval replay must use separate databases.")
+    process_table = ExecutorProcessTable(command_builder=sandbox, history_path=history_db)
     controller = ExecutorProcessController(
         granted_root=config["project_root"],
         granted_projects=config["projects"],
@@ -184,7 +192,10 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
     print("NexBridge Executor ready; only the configured owner Broker UID is accepted.")
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        process_table.shutdown()
 
 
 def run_broker(env: dict[str, str] | None = None) -> None:

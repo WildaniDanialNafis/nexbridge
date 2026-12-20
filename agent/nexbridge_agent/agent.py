@@ -632,7 +632,12 @@ class ProcessManager:
         record = RemoteManagedProcess(process_id=process_id, project=project, script=script,
             package_manager=manager, command=f"{manager} run {script}", kind="script",
             argv=argv, cwd=str(path), pid=result.get("pid") if type(result.get("pid")) is int else None,
-            started_at=datetime.now(timezone.utc).isoformat(),
+            started_at=(
+                item_started_at
+                if isinstance((item_started_at := result.get("started_at")), str)
+                and len(item_started_at) <= 64
+                else datetime.now(timezone.utc).isoformat()
+            ),
             status=status, exit_code=exit_code if type(exit_code) is int else None,
             operator_email=operator_email)
         self.remote_processes[process_id] = record
@@ -1333,7 +1338,11 @@ class ProcessManager:
                                     ),
                                     kind="script", argv=[], cwd=str(self.root / project_name),
                                     pid=item.get("pid") if type(item.get("pid")) is int else None,
-                                    started_at=datetime.now(timezone.utc).isoformat(),
+                                    started_at=(
+                                        item.get("started_at")
+                                        if isinstance(item.get("started_at"), str) and len(item.get("started_at")) <= 64
+                                        else datetime.now(timezone.utc).isoformat()
+                                    ),
                                     status=item.get("status", "unknown"), exit_code=item.get("exit_code"),
                                 )
                                 self.remote_processes[process_id] = record

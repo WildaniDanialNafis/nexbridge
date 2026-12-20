@@ -262,8 +262,10 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         extra_project.mkdir()
         (extra_project / "package.json").write_text('{"scripts":{"dev":"blocked"}}')
         websocket = RecordingWebSocket()
+        read_calls = 0
 
         async def broker_rpc(**kwargs):
+            nonlocal read_calls
             if kwargs["action"] == "list":
                 self.assertEqual(kwargs["project"], "sample-app")
                 return {"ok": True, "processes": [{
@@ -272,6 +274,11 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
                     "script": "dev", "package_manager": "npm", "exit_code": None,
                 }]}
             if kwargs["action"] == "read":
+                read_calls += 1
+                if read_calls == 1:
+                    return {"ok": True, "status": "running", "exit_code": None,
+                        "lines": [{"sequence": 1, "line": "retained executor output"}],
+                        "next_sequence": 1, "truncated": False}
                 return {"ok": True, "status": "completed", "exit_code": 0, "lines": []}
             raise AssertionError(kwargs["action"])
 
@@ -283,7 +290,11 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(record.package_manager, "npm")
             await asyncio.wait_for(record.poller, timeout=2)
             self.assertTrue(any(item["type"] == "processes_list" for item in websocket.messages))
-            self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read"])
+            self.assertEqual([call.kwargs["action"] for call in request.await_args_list], ["list", "read", "read"])
+            replayed = [item for item in websocket.messages if item.get("type") == "process_log"]
+            self.assertEqual(len(replayed), 1)
+            self.assertEqual(replayed[0]["line"], "retained executor output")
+            self.assertIs(replayed[0].get("replay"), True)
         await manager.shutdown()
 
     async def test_production_terminal_one_shot_uses_broker_and_can_be_restarted(self):

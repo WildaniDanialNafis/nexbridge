@@ -93,6 +93,10 @@ The test matrix must explicitly distinguish what GitHub Actions can prove from w
 
 ## 6. Test inventory and traceability
 
+`scripts/validate-test-architecture.mjs` is run as part of `qa:local`. It checks that the matrix contains unique IDs across every required application domain, all L0–L6 layers are documented, all required CI jobs are present and wired into the fail-closed gate, all HOST-001…HOST-010 cases exist in the host runbook, and the declared baseline harness paths exist. This is an architecture-inventory consistency check; it does not execute application assertions or certify the full service-graph E2E gap as closed.
+
+
+
 Every production requirement must map to:
 1. A stable Test ID in PRODUCTION_READINESS_TEST_MATRIX.md.
 2. One or more executable tests or a documented host/staging procedure.

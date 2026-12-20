@@ -17,7 +17,7 @@ sudo bash scripts/provision-linux-identities.sh --apply --owner <owner-login>
 bash scripts/provision-linux-identities.sh --check --owner <owner-login>
 ```
 
-It creates only the Agent and Executor non-login users, the three groups described below, owner/Executor group membership, Executor linger, and the base directory skeleton. It does not grant any project, populate the metadata mirror, generate keys, create environment files, or install/enable/start a NexBridge unit. The owner must start a fresh login session after being added to `nexbridge-approval`. A successful bootstrap is not a production readiness result.
+The legacy helper is now check-only; its `--apply` path is intentionally disabled. The replacement must create the dedicated Executor RPC group and narrowly scoped memberships only after a separate host-provisioning review. It does not grant any project, populate the metadata mirror, generate keys, create environment files, or install/enable/start a NexBridge unit. The owner must start a fresh login session after being added to `nexbridge-approval`. A successful bootstrap is not a production readiness result.
 
 ## Intended identities
 
@@ -29,7 +29,7 @@ It creates only the Agent and Executor non-login users, the three groups describ
 
 The Executor system service uses its private primary group `nexbridge-executor`; it is not a member of `nexbridge-approval` or either legacy project ACL group. The dedicated `nexbridge-executor-rpc` group grants only Broker-to-Executor socket traversal and connection. The owner Broker and Executor may join this RPC group; the Agent and Project Store must not. The separate `nexbridge-workspace` group grants access to execution workspaces only. The Executor receives no grant-signing secret. The old direct-source access model is retired.
 
-The Agent must never be a member of nexbridge-approval, nexbridge-project-read, or nexbridge-project-write. The owner login must be in nexbridge-approval so the interactive Broker can read the key and connect to the Executor socket. Group membership changes require a fresh login session.
+The Agent must never be a member of nexbridge-approval, nexbridge-project-read, or nexbridge-project-write. The owner login must be in `nexbridge-approval` for Broker-only approval material and in `nexbridge-executor-rpc` to connect to the Executor socket. Executor belongs to `nexbridge-executor-rpc` and `nexbridge-workspace`, but not `nexbridge-approval`. Group membership changes require a fresh login session.
 
 ## Paths and permissions
 

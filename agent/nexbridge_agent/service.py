@@ -217,7 +217,7 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     validate_account_groups(
         config.service_uid,
         required_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-workspace"},
-        forbidden_groups={"nexbridge-project-write"},
+        forbidden_groups={"nexbridge-project-write", "nexbridge-executor-rpc"},
     )
     # The socket is group-readable/writable; fail startup if the configured
     # Broker identity cannot traverse its parent and connect to the socket.

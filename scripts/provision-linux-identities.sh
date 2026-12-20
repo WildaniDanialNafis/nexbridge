@@ -21,9 +21,9 @@ Usage:
   bash scripts/provision-linux-identities.sh --check --owner <linux-login>
 
 --check  Read-only verification of users, groups, linger, and directory metadata.
---apply  Create the Agent/Executor system users and required groups, add the
-         owner to nexbridge-approval, grant Executor project group membership,
-         enable Executor user-manager linger, and prepare empty directories.
+--apply  DISABLED until the replacement Project Store provisioning workflow
+         has a separately reviewed host implementation. The legacy direct-source
+         provisioning model must not be activated.
 
 The owner login is the interactive Broker identity. No separate Broker account
 is created. No project ACLs, keys, metadata mirror entries, or service units

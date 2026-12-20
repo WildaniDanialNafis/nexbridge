@@ -94,6 +94,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             operation="package_script",
             argv=["/usr/bin/npm", "run", "test"],
             working_directory=self.project,
+            snapshot_id="snapshot_identifier_manifest" ,
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
         )
         grant = self.authority.issue(request)
         package_file.write_text('{"scripts":{"test":"changed"}}')
@@ -103,6 +106,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "operation": request.operation,
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
+            "snapshot_id": request.snapshot_id,
+            "snapshot_digest": request.snapshot_digest,
+            "source_generation": request.source_generation,
         }
         controller = ExecutorProcessController(
             granted_root=self.root,
@@ -122,6 +128,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             "operation": request.operation,
             "argv": ["/usr/bin/npm", "run", "test"],
             "cwd": request.project_path,
+            "snapshot_id": request.snapshot_id,
+            "snapshot_digest": request.snapshot_digest,
+            "source_generation": request.source_generation,
         }
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -141,6 +150,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             operation="package_script",
             argv=["/usr/bin/npm", "run", "test"],
             working_directory=self.project,
+            snapshot_id="snapshot_identifier_oneshot",
+            snapshot_digest="c" * 64,
+            source_generation="d" * 64,
         )
         grant = self.authority.issue(request)
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -152,6 +164,9 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
                     "operation": request.operation,
                     "argv": ["/usr/bin/npm", "run", "test"],
                     "cwd": request.project_path,
+                    "snapshot_id": request.snapshot_id,
+                    "snapshot_digest": request.snapshot_digest,
+                    "source_generation": request.source_generation,
                 },
                 "grant": grant.token,
             })

@@ -23,6 +23,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  architecture-validation:
+    name: Testing architecture and evidence contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Validate test architecture completeness
+        run: node scripts/validate-test-architecture.mjs
+      - name: Test evidence ledger and JUnit parser contracts
+        run: node --test scripts/build-readiness-ledger.test.mjs
+
   python-agent:
     name: Python Agent tests (Linux)
     runs-on: ubuntu-24.04
@@ -237,6 +255,7 @@ jobs:
       - application-qa
       - dashboard-browser
       - worker-runtime
+      - architecture-validation
       - evidence-ledger
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -280,6 +299,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
         run: |
           printf 'Python Agent tests: %s\nApplication QA: %s\n' "$PYTHON_RESULT" "$APP_RESULT"
           test "$PYTHON_RESULT" = success
@@ -287,3 +307,4 @@ jobs:
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success
           test "$LEDGER_RESULT" = success
+          test "$ARCHITECTURE_RESULT" = success

@@ -57,8 +57,13 @@ def _package_script_prompt(
     if (
         not isinstance(snapshot_script, SnapshotScript)
         or snapshot_script.script_name != argv[2]
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", snapshot_script.project_id)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", snapshot_script.snapshot_id)
+        or not re.fullmatch(r"[a-f0-9]{64}", snapshot_script.digest)
+        or not re.fullmatch(r"[a-f0-9]{64}", snapshot_script.source_generation)
         or not isinstance(snapshot_script.script_body, str)
         or len(snapshot_script.script_body) > _MAX_SCRIPT_BODY_CHARS
+        or not isinstance(snapshot_script.package_json_sha256, str)
         or not re.fullmatch(r"[a-f0-9]{64}", snapshot_script.package_json_sha256)
     ):
         raise PermissionError("Snapshot script context tidak valid atau tidak cocok dengan permintaan.")

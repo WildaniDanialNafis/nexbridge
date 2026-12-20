@@ -692,7 +692,9 @@ class ProcessManager:
                 await self.send({"type": "processes_list", "request_id": request_id, "processes": items})
                 # Replay bounded log tails for recent processes, including completed ones,
                 # so refresh/reconnect does not hide output still retained in Agent memory.
-                replayable = records[:MAX_PROCESS_LOG_REPLAY]
+                active_records = [p for p in records if p.status in {"running", "stopping"}]
+                completed_records = [p for p in records if p.status not in {"running", "stopping"}]
+                replayable = (active_records + completed_records)[:MAX_PROCESS_LOG_REPLAY]
                 for record in replayable:
                     for line in list(record.output)[-20:]:
                         await self.send({"type": "process_log", "process_id": record.process_id, "line": line, "replay": True})

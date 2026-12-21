@@ -39,16 +39,16 @@ async function walk(directory) {
 
 test("QUAL-001 Full repository QA passes on the exact candidate SHA", { timeout: 1_200_000 }, () => {
   run("npm", ["run", "qa:ci"]);
-  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
-  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
+  run("python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run("python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
 });
 
 test("QUAL-002 All Python Agent tests pass with warnings treated as errors", { timeout: 600_000 }, () => {
-  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run("python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
 });
 
 test("QUAL-003 Python compileall passes with warnings treated as errors", () => {
-  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
+  run("python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
 });
 
 test("QUAL-004 ESLint completes with zero warnings", { timeout: 300_000 }, () => {
@@ -110,6 +110,6 @@ test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate a
 
 test("BASE-008 Full repository QA passes on the candidate SHA", { timeout: 1_200_000 }, () => {
   run("npm", ["run", "qa:ci"]);
-  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
-  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
+  run("python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run("python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
 });

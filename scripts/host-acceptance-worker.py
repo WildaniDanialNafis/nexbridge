@@ -558,9 +558,10 @@ async def fail_closed(root: Path) -> None:
         await verify_sandbox(project)
     except RuntimeError as exc:
         require("Eksekusi Agent dinonaktifkan" in str(exc), f"Sandbox failure did not fail closed: {exc}")
+        require("PrivateUsers" in str(exc), "The controlled sandbox failure did not deny the mandatory PrivateUsers property.")
     else:
-        raise AssertionError("Sandbox preflight accepted an unavailable systemd security backend.")
-    report("actual-sandbox-preflight-executed", "unavailable-systemd-backend-caused-fail-closed-startup")
+        raise AssertionError("Sandbox preflight accepted an unavailable systemd security property.")
+    report("actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled")
 
 
 def main() -> int:

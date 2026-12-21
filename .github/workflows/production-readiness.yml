@@ -821,3 +821,5 @@ jobs:
           test "$HOST_RESULT" = success
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success
+
+# Trigger controlled host acceptance after administrator bootstrap and preflight.

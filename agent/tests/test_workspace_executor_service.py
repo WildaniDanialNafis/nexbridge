@@ -175,12 +175,20 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
             thread.start()
             try:
                 deadline = time.monotonic() + 3
-                while not socket_path.exists() and time.monotonic() < deadline:
-                    time.sleep(0.01)
-                self.assertTrue(socket_path.exists(), "Executor Unix socket did not become ready.")
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                    connection.settimeout(2)
-                    connection.connect(str(socket_path))
+                connection = None
+                while time.monotonic() < deadline:
+                    candidate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    candidate.settimeout(2)
+                    try:
+                        candidate.connect(str(socket_path))
+                        connection = candidate
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        candidate.close()
+                        time.sleep(0.01)
+                self.assertIsNotNone(connection, "Executor Unix socket did not become connectable.")
+                assert connection is not None
+                with connection:
                     send_json(connection, envelope)
                     return receive_json(connection)
             finally:

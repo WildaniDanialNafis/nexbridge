@@ -69,6 +69,9 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self._run_existing_case(
             ProjectStoreSnapshotTest("test_rejects_symlink_and_hardlink_inputs")
         )
+        self._run_existing_case(
+            ProjectStoreSnapshotTest("test_rejects_symlinked_directory_without_scanning_its_target")
+        )
 
     def test_auth_004_stop_grant_is_bound_to_workspace_and_exact_process(self) -> None:
         """TEST-ID: AUTH-004"""
@@ -113,10 +116,12 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         """TEST-ID: ISO-005"""
         from test_project_store import ProjectStoreSnapshotTest
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_special_files"))
+        self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_socket_files_as_special_entries"))
 
     def test_iso_006_non_normalized_paths_are_rejected(self) -> None:
         """TEST-ID: ISO-006"""
         from test_project_store import ProjectStoreSnapshotTest
+        self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_invalid_project_and_snapshot_identifiers"))
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_non_normalized_unicode_path_names"))
 
     def test_iso_008_snapshot_resource_limits_are_enforced(self) -> None:
@@ -180,6 +185,7 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_workspace_files_are_distinct_and_writable(self) -> None:
         """TEST-ID: ISO-002"""
+        self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_snapshot_and_workspace_files_use_distinct_inodes")
         self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_workspace_is_distinct_and_writable")
 
 

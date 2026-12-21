@@ -535,7 +535,7 @@ def executor_restart(root: Path) -> None:
         return
 
     previous = json.loads(started_file.read_text(encoding="utf-8"))
-    table = ExecutorProcessTable(history_path=history)
+    table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
     recovered = table.read(process_id=previous["process_id"], project=workspace, after_sequence=0)
     require(recovered["status"] == "failed" and recovered["exit_code"] == 255, f"Executor restart did not recover interrupted process history: {recovered}")
     require(any("Executor restarted" in item["line"] for item in recovered["lines"]), "Executor restart recovery event was not persisted.")

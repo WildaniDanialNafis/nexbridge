@@ -47,6 +47,13 @@ source "$ROOT/.env.local"
 source "$ROOT/agent/.env"
 set +a
 
+# This launcher is for the local LAN development workflow. Production mode
+# requires the separately provisioned Broker/Executor system services.
+if [[ "${NEXBRIDGE_EXECUTION_MODE:-development}" != "development" ]]; then
+  fail "npm run start:lan hanya mendukung NEXBRIDGE_EXECUTION_MODE=development. Production harus dijalankan melalui service Broker/Executor."
+fi
+export NEXBRIDGE_EXECUTION_MODE=development
+
 [[ -n "${AGENT_TOKEN:-}" && -n "${DASHBOARD_TOKEN:-}" ]] || fail "AGENT_TOKEN/DASHBOARD_TOKEN kosong di worker/.dev.vars."
 [[ -n "${NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN:-}" ]] || fail "Dashboard token kosong di .env.local."
 [[ -n "${NEXBRIDGE_AGENT_TOKEN:-}" ]] || fail "Agent token kosong di agent/.env."

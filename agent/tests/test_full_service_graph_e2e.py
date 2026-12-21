@@ -603,5 +603,52 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertEqual(observed.get("exit_code"), 0)
 
 
+    def test_run_004_executor_consumes_project_store_descriptor_in_active_runtime(self):
+        """TEST-ID: RUN-004"""
+        project = self.source / "demo"
+        (project / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "fd-check": "node -e \\"const fs=require('fs'); const p=fs.readFileSync('package.json','utf8'); if(!p.includes('nexbridge-e2e')) process.exit(31); fs.writeFileSync('fd-marker','executor-consumed-bound-fd'); console.log('executor-fd-consumed-ok')\\""
+            }}),
+            encoding="utf-8",
+        )
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-fd-start-0001",
+            project="demo",
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "fd-check"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        deadline = time.monotonic() + 20
+        observed = None
+        while time.monotonic() < deadline:
+            observed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name,
+                broker_uid=os.getuid(),
+                action="read",
+                request_id=f"full-service-e2e-fd-read-{int(time.monotonic() * 1000)}",
+                project="demo",
+                process_id=process_id,
+                after_sequence=0,
+            ))
+            if observed.get("status") != "running":
+                break
+            time.sleep(0.05)
+        self.assertIsInstance(observed, dict)
+        self.assertEqual(observed.get("status"), "completed", observed)
+        self.assertEqual(observed.get("exit_code"), 0)
+        output = "\\n".join(item["line"] for item in observed.get("lines", []))
+        self.assertIn("executor-fd-consumed-ok", output)
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_marker = self.store_root / "workspaces" / workspace.workspace_id / "fd-marker"
+        self.assertEqual(workspace_marker.read_text(encoding="utf-8"), "executor-consumed-bound-fd")
+        self.assertFalse((project / "fd-marker").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

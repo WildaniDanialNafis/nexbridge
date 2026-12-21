@@ -5,11 +5,13 @@ const matrixPath = "docs/PRODUCTION_READINESS_TEST_MATRIX.md";
 const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
 const hostRunbookPath = "docs/PRODUCTION_READINESS_HOST_TESTS.md";
 const workflowPath = ".github/workflows/production-readiness.yml";
-const [matrix, architecture, hostRunbook, workflow] = await Promise.all([
+const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
   readFile(workflowPath, "utf8"),
+  readFile(hostVerificationScriptPath, "utf8"),
 ]);
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
@@ -66,9 +68,12 @@ const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
-const hostJobScopedHandoffValid = workflow.includes("HOST_CONCLUSION=") &&
-  workflow.includes('select(.name == "Verify trusted target-host acceptance")') &&
-  !workflow.includes('RUN_CONCLUSION != "success"');
+const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSION=") &&
+  hostVerificationScript.includes('select(.name == "Verify trusted target-host acceptance")') &&
+  hostVerificationScript.includes('".conclusion"') &&
+  hostVerificationScript.includes('"workflow_dispatch"') &&
+  hostVerificationScript.includes('"head_sha"') &&
+  !hostVerificationScript.includes("RUN_CONCLUSION != \"success\"");
 
 // Only explicit IDs in test declarations count as executable coverage.
 // IDs in comments, fixtures, documentation, validators and ledger tests do not.
@@ -123,7 +128,10 @@ const missingGraphCases = ["E2E-003", "E2E-004", "E2E-005", "E2E-006", "E2E-007"
   .filter(testId => !new RegExp("\\b" + testId + "\\b").test(fullGraphText));
 const hostFixtureText = hostFixtureExists ? await readFile(hostFixture, "utf8") : "";
 const missingFixtureCases = hostIds.filter(testId => !new RegExp("\\b" + testId + "\\b").test(hostFixtureText));
-const hostJobWired = workflow.includes("run-host-acceptance-fixture.sh");
+const hostFixtureJob = workflow.match(/  host-fixture-validation:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+const hostJobWired = hostFixtureJob.includes("runs-on: ubuntu-24.04") &&
+  hostFixtureJob.includes("bash scripts/run-host-acceptance-fixture.sh --preflight-only") &&
+  workflow.includes("      - host-fixture-validation");
 const graphJobWired = workflow.includes("test_full_service_graph_e2e.py");
 
 const problems = [];
@@ -146,7 +154,7 @@ if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not
 if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
 if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
 if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
-if (!hostJobScopedHandoffValid) problems.push("PR host evidence handoff must validate the exact push run's host job, not its overall readiness-gate conclusion.");
+if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA owner-dispatched run identity and the dedicated host job conclusion, not the overall readiness-gate conclusion.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));

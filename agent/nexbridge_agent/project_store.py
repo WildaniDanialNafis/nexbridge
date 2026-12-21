@@ -604,9 +604,11 @@ class ProjectStore:
             entries, total = self._scan(tree_fd, device)
             manifest_bytes = self._manifest(entries)
             actual_digest = hashlib.sha256(manifest_bytes).hexdigest()
+            actual_file_count = sum(entry.kind == "file" for entry in entries)
             if (
                 actual_digest != digest
-                or metadata.get("file_count") != len(entries)
+                or metadata.get("entry_count") != len(entries)
+                or metadata.get("file_count") != actual_file_count
                 or metadata.get("total_bytes") != total
             ):
                 raise ProjectStoreError("Snapshot tree does not match its immutable manifest.")

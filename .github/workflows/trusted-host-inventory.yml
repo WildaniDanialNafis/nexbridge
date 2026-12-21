@@ -1,0 +1,46 @@
+name: NexBridge Trusted Host Inventory
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-trusted-host-inventory
+  cancel-in-progress: false
+
+jobs:
+  host-inventory:
+    name: Read-only Ubuntu target host inventory
+    if: github.ref == 'refs/heads/test/go-decision-contract' && github.actor == 'WildaniDanialNafis'
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Check out the explicitly selected trusted candidate
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify repository and candidate identity
+        env:
+          EXPECTED_REPOSITORY: WildaniDanialNafis/nexbridge
+          EXPECTED_REF: refs/heads/test/go-decision-contract
+          EXPECTED_ACTOR: WildaniDanialNafis
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$EXPECTED_REPOSITORY"
+          test "$GITHUB_REF" = "$EXPECTED_REF"
+          test "$GITHUB_ACTOR" = "$EXPECTED_ACTOR"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Run fixture-confined read-only host preflight
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
+      - name: Upload target-host inventory
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nexbridge-target-host-inventory
+          path: host-acceptance-preflight.json
+          if-no-files-found: error

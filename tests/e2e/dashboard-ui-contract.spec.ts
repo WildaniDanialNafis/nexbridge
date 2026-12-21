@@ -76,14 +76,38 @@ test("UI-004 Dashboard renders empty project, process and folder states from Age
   await expect(page.getByText("No folders found")).toBeVisible();
 });
 
-test("UI-010 Dashboard refresh and primary navigation are keyboard accessible", async ({ page }) => {
-  await mockDashboardSocket(page);
+test("UI-010 Dashboard keyboard navigation, accessible names and status announcements work", async ({ page }) => {
+  await page.routeWebSocket(dashboardSocketUrl, socket => {
+    socket.onMessage(raw => {
+      let message: { type?: string; request_id?: string };
+      try { message = JSON.parse(String(raw)); } catch { return; }
+      if (message.type === "get_status") {
+        socket.send(JSON.stringify({ type: "agent_status", message: "online", request_id: message.request_id }));
+      } else if (message.type === "list_projects") {
+        socket.send(JSON.stringify({
+          type: "error",
+          request_id: message.request_id,
+          message: "Accessibility status announcement fixture",
+        }));
+      } else if (message.type === "list_processes") {
+        socket.send(JSON.stringify({ type: "processes_list", processes: [], request_id: message.request_id }));
+      } else if (message.type === "list_folders") {
+        socket.send(JSON.stringify({ type: "folder_list", folders: [], request_id: message.request_id }));
+      }
+    });
+  });
   await page.goto("/");
-  const refresh = page.getByRole("button", { name: /refresh workspace/i });
+  const refresh = page.getByRole("button", { name: "Refresh workspace" });
   await expect(refresh).toBeVisible();
   await refresh.focus();
   await expect(refresh).toBeFocused();
-  await expect(page.getByRole("button", { name: /projects/i }).first()).toBeVisible();
+  const projects = page.getByRole("button", { name: /projects/i }).first();
+  await expect(projects).toBeVisible();
+  await projects.focus();
+  await expect(projects).toBeFocused();
+  await projects.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Accessibility status announcement fixture");
+  await expect(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
 });
 
 

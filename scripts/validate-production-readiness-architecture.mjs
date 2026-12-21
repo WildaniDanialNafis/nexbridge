@@ -24,10 +24,12 @@ const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "RE
 const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(prefix + "-")));
 const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "host-fixture-validation", "evidence-ledger", "readiness-gate"];
+const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "main-trusted-host-dispatch", "host-fixture-validation", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
-const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "host-fixture-validation", "evidence-ledger"];
+const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "main-trusted-host-dispatch", "host-fixture-validation", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
+const evidenceLedgerJob = workflow.match(/  evidence-ledger:\\n([\\s\\S]*?)(?=\\n  [a-z0-9-]+:\\n|$)/)?.[1] ?? "";
+const evidenceLedgerNeedsDispatch = evidenceLedgerJob.includes("      - main-trusted-host-dispatch");
 const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
 const harnesses = [
@@ -170,6 +172,7 @@ if (missingPrefixes.length) problems.push("Missing matrix domains: " + missingPr
 if (missingLayers.length) problems.push("Missing test layers: " + missingLayers.join(", "));
 if (missingJobs.length) problems.push("Missing CI jobs: " + missingJobs.join(", "));
 if (missingGateDependencies.length) problems.push("Readiness gate omits jobs: " + missingGateDependencies.join(", "));
+if (!evidenceLedgerNeedsDispatch) problems.push("Commit-bound evidence ledger does not wait for the main trusted-host dispatch job.");
 if (missingHostCases.length) problems.push("Host runbook cases missing: " + missingHostCases.join(", "));
 if (missingHarnesses.length) problems.push("Harness paths missing: " + missingHarnesses.join(", "));
 if (!fullGraphHarnessExists) problems.push("Full production service-graph E2E harness is not implemented.");

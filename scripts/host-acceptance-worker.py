@@ -23,6 +23,11 @@ import time
 from pathlib import Path
 
 
+def _fixture_command_builder(argv, _project, _environment):
+    """Unconfined launcher for non-sandbox protocol/process fixtures only."""
+    return argv
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -272,7 +277,7 @@ def source_fd(root: Path) -> None:
     )
     authority = HMACGrantAuthority(b"h" * 32, "host-fd-boundary")
     grant = authority.issue(request)
-    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority)
+    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority, command_builder=_fixture_command_builder)
     client, server = socket.socketpair()
     try:
         send_json(client, {
@@ -458,7 +463,7 @@ def process_tree(root: Path) -> None:
     workspace = fixture_path(root, "executor-workspace")
     state = fixture_path(root, "executor-state")
     pid_file = fixture_path(root, "executor-run") / "grandchild.pid"
-    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3")
+    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3", command_builder=_fixture_command_builder)
     child_code = (
         "import os,subprocess,sys,time; "
         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
@@ -516,7 +521,7 @@ def executor_restart(root: Path) -> None:
     history = state / "process-history.sqlite3"
 
     if not started_file.exists():
-        table = ExecutorProcessTable(history_path=history)
+        table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
         started = table.start(
             project=workspace,
             argv=["/usr/bin/sleep", "120"],

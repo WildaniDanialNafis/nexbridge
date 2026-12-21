@@ -94,7 +94,7 @@ class WorkspaceProcessLifecycleControllerTests(unittest.TestCase):
         self.assertEqual(result["status"], "running")
         self.assertEqual(self.table.read_call["after_sequence"], 3)
         self.assertEqual(self.table.list_call["identity"].workspace_id, self.workspace.workspace_id)
-        self.assertEqual(len(self.opened), 2)
+        self.assertEqual(len(self.opened), 3)
         for descriptor in self.opened:
             with self.assertRaises(OSError):
                 os.fstat(descriptor)
@@ -111,7 +111,11 @@ class WorkspaceProcessLifecycleControllerTests(unittest.TestCase):
             process_id=process_id,
         )
         grant = self.signer.issue(request)
-        with patch.object(self.client, "open_workspace", side_effect=self._open_workspace):
+        with (
+            patch.object(self.client, "open_workspace", side_effect=self._open_workspace),
+            patch.object(self.client, "publication_status", return_value={"publication_status": "not_found"}),
+            patch.object(self.client, "publish_workspace", return_value={"publication_status": "published"}),
+        ):
             result = self.controller.stop_process(
                 workspace=self.workspace, process_id=process_id, request=request, grant=grant
             )

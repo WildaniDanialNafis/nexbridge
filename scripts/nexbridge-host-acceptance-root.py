@@ -524,6 +524,7 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             payload = json.loads(payload_lines[-1])
         if test_id == "HOST-001":
             evidence["identity"] = payload
+        if test_id == "HOST-005":
             abi_assertion = next((item for item in payload.get("assertions", []) if item.startswith("landlock-abi=")), None)
             if abi_assertion is None:
                 fail("Landlock worker did not emit its kernel ABI evidence.")

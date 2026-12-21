@@ -33,15 +33,37 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   TRUSTED_HOST_SHA=$(git rev-parse "refs/remotes/origin/${TRUSTED_HOST_BRANCH}")
 
   echo "Dispatching trusted host acceptance for main candidate ${CANDIDATE_SHA}."
-  DISPATCH_RESPONSE=$(gh api --method POST \
+  # workflow_dispatch returns HTTP 204 (no run ID in the response). Snapshot
+  # existing run IDs first, then identify only the new run created by this dispatch.
+  WORKFLOW_RUNS_ENDPOINT="repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/runs?branch=${TRUSTED_HOST_BRANCH}&event=workflow_dispatch&per_page=100"
+  BEFORE_RUN_IDS=$(gh api "$WORKFLOW_RUNS_ENDPOINT" | jq -c '[.workflow_runs[].id]')
+  DISPATCH_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  gh api --method POST \
     "repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/dispatches" \
     -f "ref=${TRUSTED_HOST_BRANCH}" \
-    -f "inputs[candidate_sha]=${CANDIDATE_SHA}")
-  TRUSTED_HOST_RUN_ID=$(jq -r '.workflow_run_id // empty' <<< "$DISPATCH_RESPONSE")
-  if [[ ! "$TRUSTED_HOST_RUN_ID" =~ ^[0-9]+$ ]]; then
-    echo "FAIL: GitHub did not return a trusted host workflow run ID: $DISPATCH_RESPONSE" >&2
-    exit 1
-  fi
+    -f "inputs[candidate_sha]=${CANDIDATE_SHA}" >/dev/null
+
+  dispatch_deadline=$((SECONDS + 180))
+  TRUSTED_HOST_RUN_ID=""
+  while [[ -z "$TRUSTED_HOST_RUN_ID" ]]; do
+    RUNS=$(gh api "$WORKFLOW_RUNS_ENDPOINT")
+    TRUSTED_HOST_RUN_ID=$(jq -r --argjson before "$BEFORE_RUN_IDS" \
+      --arg trusted_sha "$TRUSTED_HOST_SHA" \
+      --arg candidate_sha "$CANDIDATE_SHA" \
+      '[.workflow_runs[]
+        | select((.id as $id | ($before | index($id)) == null)
+          and .head_sha == $trusted_sha
+          and .display_title == ("Trusted host acceptance for " + $candidate_sha))]
+        | sort_by(.created_at) | last | .id // empty' <<< "$RUNS")
+    if [[ -n "$TRUSTED_HOST_RUN_ID" ]]; then
+      break
+    fi
+    if (( SECONDS >= dispatch_deadline )); then
+      echo "FAIL: no new candidate-bound trusted host workflow run appeared after dispatch at $DISPATCH_STARTED_AT." >&2
+      exit 1
+    fi
+    sleep 5
+  done
 
   echo "Trusted host acceptance run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}"
   deadline=$((SECONDS + 1200))

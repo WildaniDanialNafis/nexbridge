@@ -584,7 +584,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
 
     def identity():
         return json.dumps({
-            "assertions": ["distinct-service-uids", "distinct-primary-gids", "non-login-shells", "least-privilege-group-memberships", "broker-runtime-groups-restricted"],
+            "assertions": ["distinct-service-uids", "distinct-primary-gids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups", "broker-runtime-groups-restricted"],
             "uids": env_details["service_uids"],
             "gids": env_details["service_gids"],
             "service_shells": env_details["service_shells"],

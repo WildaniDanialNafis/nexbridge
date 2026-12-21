@@ -10,12 +10,17 @@ from pathlib import Path
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorProcessTableTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.project = Path(self.temp.name).resolve()
         (self.project / "package.json").write_text("{}")
-        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder)
         self.environment = {"PATH": os.defpath, "HOME": str(self.project), "LANG": "C.UTF-8"}
 
     def tearDown(self):
@@ -44,7 +49,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         state = self.project / "executor-state"
         state.mkdir(mode=0o700)
         history = state / "process-history.sqlite3"
-        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
             argv=[sys.executable, "-c", "print('persisted-output')"],
@@ -60,7 +65,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         table.shutdown()
 
-        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         try:
             records = recovered.list(project=self.project)
             self.assertEqual(len(records), 1)

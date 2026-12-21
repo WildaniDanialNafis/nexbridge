@@ -110,6 +110,12 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, pytho
         fail("Checkout HEAD or Git object format does not match the exact candidate.")
     if EXPECTED_REPOSITORY not in remote:
         fail("Checkout origin does not identify the approved NexBridge repository.")
+    helper_source = workspace / "scripts" / "nexbridge-host-acceptance-root.py"
+    helper_info = helper_source.lstat()
+    if not stat.S_ISREG(helper_info.st_mode) or helper_source.is_symlink() or helper_info.st_uid != runner.pw_uid:
+        fail("Candidate root-controller source must be a regular runner-owned file.")
+    if hashlib.sha256(helper_source.read_bytes()).digest() != hashlib.sha256(Path(__file__).read_bytes()).digest():
+        fail("Installed root controller does not match the exact candidate's reviewed source.")
     worker = workspace / WORKER_RELATIVE
     worker_info = worker.lstat()
     if not stat.S_ISREG(worker_info.st_mode) or worker.is_symlink() or worker_info.st_uid != runner.pw_uid:
@@ -336,7 +342,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
         "--property=BindReadOnlyPaths=/home/nafis/actions-runner/_work/_tool",
-        "--property=InaccessiblePaths=/run/user/1000 /run/dbus/system_bus_socket /run/systemd/private",
+        "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
         "--property=RestrictAddressFamilies=AF_UNIX",
         f"--property=ReadWritePaths={root}",
         "--property=PrivateTmp=no",
@@ -473,7 +479,7 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
         }
 
 
-def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
+def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -> list[dict]:
     env_details = {
         "kernel": platform.release(),
         "architecture": platform.machine(),
@@ -487,7 +493,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
             "broker": ids["broker_uid"],
         },
         "systemd_manager": "system",
-        "candidate_sha": os.environ.get("GITHUB_SHA"),
+        "candidate_sha": candidate_sha,
     }
     cases: list[dict] = []
 
@@ -574,7 +580,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
             f"--unit={unit}", "--property=Type=exec", "--property=PrivateMounts=yes",
             "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
             "--property=BindReadOnlyPaths=/home/nafis/actions-runner/_work/_tool",
-            "--property=InaccessiblePaths=/run/user/1000 /run/dbus/system_bus_socket /run/systemd/private",
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
             "--property=RestrictAddressFamilies=AF_UNIX", f"--property=ReadWritePaths={root}",
             f"--property=WorkingDirectory={root}",
             "--", "/usr/bin/bash", "-c", shell, "nexbridge-host-mount",
@@ -656,7 +662,7 @@ def main() -> int:
     listener = None
     try:
         listener = setup_fixture(root, ids, workspace)
-        cases = run_host_cases(workspace, root, ids)
+        cases = run_host_cases(workspace, root, ids, sys.argv[2])
         report = {
             "schema_version": 1,
             "repository": EXPECTED_REPOSITORY,

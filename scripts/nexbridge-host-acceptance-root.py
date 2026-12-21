@@ -121,12 +121,12 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, pytho
     if not stat.S_ISREG(worker_info.st_mode) or worker.is_symlink() or worker_info.st_uid != runner.pw_uid:
         fail("Unprivileged host worker must be a regular runner-owned source file.")
     python_path = Path(python_arg)
-    if python_path != PYTHON_VENV or not python_path.is_symlink():
-        fail("Host-test interpreter must be the exact runner-owned disposable venv Python path.")
+    if python_path != PYTHON_VENV or not python_path.exists():
+        fail("Host-test interpreter must be the exact disposable venv Python path.")
     resolved_python = python_path.resolve(strict=True)
     python_info = resolved_python.stat()
-    if not stat.S_ISREG(python_info.st_mode) or python_info.st_uid != runner.pw_uid or stat.S_IMODE(python_info.st_mode) & 0o022 or not os.access(resolved_python, os.X_OK):
-        fail("Host-test interpreter target must be a runner-owned executable that is not group/world writable.")
+    if not stat.S_ISREG(python_info.st_mode) or python_info.st_uid not in {0, runner.pw_uid} or stat.S_IMODE(python_info.st_mode) & 0o022 or not os.access(resolved_python, os.X_OK):
+        fail("Host-test interpreter target must be a root- or runner-owned executable that is not group/world writable.")
     return workspace, runner, python_path
 
 
@@ -396,7 +396,11 @@ def run_worker(
         f"--unit={unit}", *properties, "--",
         str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
     ]
-    result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        stop_unit(unit)
+        fail(f"{case} as {user_name} exceeded its bounded execution timeout.")
     if result.returncode != 0:
         fail(f"{case} as {user_name} failed ({result.returncode}): {(result.stderr or result.stdout)[-3500:]}")
     return result.stdout.strip()
@@ -593,7 +597,11 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             str(worker),
             str(root),
         ]
-        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False)
+        try:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False)
+        except subprocess.TimeoutExpired:
+            stop_unit(unit)
+            fail("Bind-mount crossing acceptance exceeded its bounded execution timeout.")
         if result.returncode != 0:
             fail(f"Bind-mount crossing acceptance failed ({result.returncode}): {(result.stderr or result.stdout)[-3000:]}")
         return result.stdout

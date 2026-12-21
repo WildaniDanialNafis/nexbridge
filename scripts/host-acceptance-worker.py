@@ -225,7 +225,7 @@ def source_fd(root: Path) -> None:
     project = granted_root / "workspace"
     child_code = (
         "import json,os,sys\n"
-        "targets={os.path.realpath(sys.argv[1]),os.path.realpath(sys.argv[2])}\n"
+        "targets={os.path.abspath(sys.argv[1]),os.path.abspath(sys.argv[2])}\n"
         "leaks=[]\n"
         "for fd in os.listdir('/proc/self/fd'):\n"
         "    try:\n"

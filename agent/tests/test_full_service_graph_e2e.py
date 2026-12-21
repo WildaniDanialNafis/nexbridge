@@ -608,7 +608,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         project = self.source / "demo"
         (project / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "fd-check": "node -e \\"const fs=require('fs'); const p=fs.readFileSync('package.json','utf8'); if(!p.includes('nexbridge-e2e')) process.exit(31); fs.writeFileSync('fd-marker','executor-consumed-bound-fd'); console.log('executor-fd-consumed-ok')\\""
+                "fd-check": "node -e 'const fs=require(`fs`); const p=fs.readFileSync(`package.json`,`utf8`); if(!p.includes(`nexbridge-e2e`)) process.exit(31); fs.writeFileSync(`fd-marker`,`executor-consumed-bound-fd`); console.log(`executor-fd-consumed-ok`)' "
             }}),
             encoding="utf-8",
         )

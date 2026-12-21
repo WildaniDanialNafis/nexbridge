@@ -207,7 +207,7 @@ test("stale host evidence is rejected instead of being reused", async t => {
   }));
   const result = run(paths, ["--host-evidence", hostPath]);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /does not match this exact candidate/);
+  assert.match(result.stderr, /does not match the explicitly expected host source SHA/);
 });
 
 test("host PASS requires evidence, valid timestamp and environment", async t => {

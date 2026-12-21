@@ -10,6 +10,11 @@ from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUni
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorRequestHandlerTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -32,6 +37,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             granted_root=self.root,
             broker_uid=os.getuid(),
             authority=self.authority,
+            command_builder=_test_command_builder,
         )
 
     def tearDown(self):
@@ -115,12 +121,16 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
+            process_table=__import__("nexbridge_agent.executor_processes", fromlist=["ExecutorProcessTable"]).ExecutorProcessTable(
+                command_builder=_test_command_builder
+            ),
         )
         handler = ExecutorRequestHandler(
             granted_root=self.root,
             broker_uid=os.getuid(),
             authority=self.authority,
             process_controller=controller,
+            command_builder=_test_command_builder,
         )
         rpc = {
             "action": "start",

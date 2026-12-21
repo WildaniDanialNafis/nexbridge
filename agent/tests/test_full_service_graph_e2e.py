@@ -101,7 +101,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             peer_uid=self.executor_uid,
             socket_path=self.executor_store_socket,
             store=self.project_store,
-            allowed_projects={"demo"},
+            allowed_projects={"demo", "other"},
             broker_uid=self.broker_uid,
             executor_uid=self.executor_uid,
             socket_gid=os.getgid(),

@@ -478,7 +478,7 @@ HOST_ASSERTIONS = {
     "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
     "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-descendant", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped"],
     "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],
-    "HOST-010": ["actual-sandbox-preflight-executed", "unavailable-security-backend-caused-fail-closed-startup"],
+    "HOST-010": ["actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled"],
 }
 
 

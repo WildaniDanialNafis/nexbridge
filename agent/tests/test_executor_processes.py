@@ -84,7 +84,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 (started["process_id"],),
             )
         after_interruption = ExecutorProcessTable(
-            max_active=2, max_runtime_seconds=10, history_path=history
+            max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history
         )
         try:
             interrupted = after_interruption.read(

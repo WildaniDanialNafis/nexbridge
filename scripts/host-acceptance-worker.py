@@ -200,13 +200,15 @@ def source_fd(root: Path) -> None:
         "/usr/bin/python3",
         "-c",
         (
-            "import json,os,sys; target=os.path.realpath(sys.argv[1]); leaks=[]; "
-            "forbidden=[]; "
-            "for fd in os.listdir('/proc/self/fd'):\n"
-            " try:\n"
-            "  if os.path.realpath('/proc/self/fd/'+fd)==target: leaks.append(fd)\n"
-            " except OSError: pass\n"
-            "print('source_fd_leaks='+json.dumps(leaks)); sys.exit(1 if leaks else 0)"
+            "import json,os,sys\\n"
+            "target=os.path.realpath(sys.argv[1])\\n"
+            "leaks=[]\\n"
+            "for fd in os.listdir('/proc/self/fd'):\\n"
+            "    try:\\n"
+            "        if os.path.realpath('/proc/self/fd/'+fd)==target: leaks.append(fd)\\n"
+            "    except OSError: pass\\n"
+            "print('source_fd_leaks='+json.dumps(leaks))\\n"
+            "sys.exit(1 if leaks else 0)"
         ),
         str(source_path),
     ]

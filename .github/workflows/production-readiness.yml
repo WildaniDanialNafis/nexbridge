@@ -814,7 +814,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-verification.result }}
+          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}

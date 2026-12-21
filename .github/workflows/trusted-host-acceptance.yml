@@ -49,7 +49,7 @@ jobs:
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$CANDIDATE_SHA" FETCH_HEAD
           test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"
-          grep -Fq "HELPER_GIT_BLOB_SHA256="$EXPECTED_ROOT_CONTROLLER_BLOB"" scripts/provision-host-acceptance.sh
+          grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh
           echo "PASS: candidate is reachable from main and uses the pinned root-owned controller."
 
       - name: Set up Python for host acceptance

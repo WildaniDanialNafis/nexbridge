@@ -718,7 +718,7 @@ jobs:
             if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
             console.log("PASS: all ten host cases verified against the exact PR source tree and trusted workflow run.");
-            NODE
+          NODE
             HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"

@@ -266,6 +266,7 @@ def source_fd(root: Path) -> None:
         client.close()
         server.close()
     require(result.get("ok") is True, f"Executor child descriptor-boundary command failed: {result}")
+    require(not source_descriptors(), "Executor retained a source-root or source-file descriptor after request handling.")
     require("source_descriptor_leaks=[]" in result.get("output", ""), "Executor child retained a source-root or source-file descriptor.")
     report(
         "source-root-and-file-fds-absent-from-executor",

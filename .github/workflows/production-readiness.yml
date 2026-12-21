@@ -640,6 +640,26 @@ jobs:
             full-service-graph-e2e-evidence.json
           if-no-files-found: error
 
+  host-fixture-validation:
+    name: Controlled host fixture validation (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Validate controlled host fixture without changing host configuration
+        run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
+      - name: Validate host acceptance scripts
+        run: |
+          bash -n scripts/provision-host-acceptance.sh
+          bash -n scripts/verify-host-acceptance-event.sh
+
   linux-host-verification:
     name: Verify trusted target-host acceptance
     outputs:
@@ -787,6 +807,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
+      - host-fixture-validation
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger

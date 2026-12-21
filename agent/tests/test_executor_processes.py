@@ -34,6 +34,18 @@ class ExecutorProcessTableTest(unittest.TestCase):
             environment=self.environment,
         )
 
+    def test_start_fails_closed_without_command_sandbox(self):
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "sandbox is not configured"):
+                table.start(
+                    project=self.project,
+                    argv=[sys.executable, "-c", "print('must-not-run')"],
+                    environment=self.environment,
+                )
+        finally:
+            table.shutdown()
+
     def test_starts_and_captures_bounded_sequence_output(self):
         started = self.start("print('hello-executor')")
         deadline = time.monotonic() + 3

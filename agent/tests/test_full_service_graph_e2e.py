@@ -48,13 +48,15 @@ class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
 class FullServiceGraphE2ETest(unittest.TestCase):
     def setUp(self):
         self.assertNotEqual(os.geteuid(), 0, "Full service graph E2E requires a non-root runner identity.")
-        # setup-node installs Node under the hosted tool cache, not necessarily
-        # /usr/bin. Resolve tools from the actual job PATH so E2E tests execute
-        # the same Node/npm installation used by the workflow.
-        self.npm_path = shutil.which("npm")
-        self.node_path = shutil.which("node")
-        self.assertIsNotNone(self.npm_path, "npm must be available on PATH for the real package-script service graph.")
-        self.assertIsNotNone(self.node_path, "node must be available on PATH for the real package-script service graph.")
+        # The isolated Executor's Landlock policy deliberately permits system
+        # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
+        # the explicitly installed system runtime for this security-boundary
+        # integration test; the application jobs continue to use setup-node.
+        system_path = "/usr/bin:/bin"
+        self.npm_path = shutil.which("npm", path=system_path)
+        self.node_path = shutil.which("node", path=system_path)
+        self.assertIsNotNone(self.npm_path, "System npm must be installed for the isolated Executor integration test.")
+        self.assertIsNotNone(self.node_path, "System Node.js must be installed for the isolated Executor integration test.")
         self._previous_diagnostics = os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS")
         os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = "1"
         self.temporary = tempfile.TemporaryDirectory()

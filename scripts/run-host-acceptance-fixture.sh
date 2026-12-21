@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+bash -n scripts/provision-project-store-identities.sh
+
 MODE="${1:---preflight-only}"
 HOST_IDS=(
   HOST-001 HOST-002 HOST-003 HOST-004 HOST-005

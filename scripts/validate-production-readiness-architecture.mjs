@@ -48,7 +48,7 @@ try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; 
 try { await access(hostFixture); } catch { hostFixtureExists = false; }
 
 const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
-  workflow.includes("actions/download-artifact@v8.0.2") &&
+  workflow.includes("gh run download") &&
   workflow.includes("actions/upload-artifact@v7.0.2") &&
   workflow.includes('ledger.decision !== "GO"');
 const workflowPolicyValid = workflow.includes("permissions:") &&

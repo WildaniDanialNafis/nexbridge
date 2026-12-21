@@ -30,7 +30,8 @@ from pathlib import Path
 EXPECTED_WORKSPACE = Path("/home/nafis/actions-runner/_work/nexbridge/nexbridge")
 EXPECTED_REPOSITORY = "WildaniDanialNafis/nexbridge"
 RUNNER_NAME = "nafis"
-DEPS_ROOT = Path("/tmp/nexbridge-host-deps")
+PYTHON_VENV = Path("/tmp/nexbridge-host-venv/bin/python")
+PYTHON_BIN: Path | None = None
 INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
 WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
 REPORT_NAME = "host-acceptance-evidence.json"
@@ -74,7 +75,7 @@ def safe_git_env() -> dict[str, str]:
     }
 
 
-def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str) -> tuple[Path, pwd.struct_passwd]:
+def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, python_arg: str) -> tuple[Path, pwd.struct_passwd, Path]:
     if os.geteuid() != 0:
         fail("Host acceptance controller must be invoked through the narrowly scoped root permission.")
     try:
@@ -111,9 +112,14 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str) -> tu
     worker_info = worker.lstat()
     if not stat.S_ISREG(worker_info.st_mode) or worker.is_symlink() or worker_info.st_uid != runner.pw_uid:
         fail("Unprivileged host worker must be a regular runner-owned source file.")
-    if not DEPS_ROOT.is_dir() or DEPS_ROOT.is_symlink() or DEPS_ROOT.stat().st_uid != runner.pw_uid:
-        fail("Pinned host-test Python dependencies are missing or not runner-owned.")
-    return workspace, runner
+    python_path = Path(python_arg)
+    if python_path != PYTHON_VENV or not python_path.is_symlink():
+        fail("Host-test interpreter must be the exact runner-owned disposable venv Python path.")
+    resolved_python = python_path.resolve(strict=True)
+    python_info = resolved_python.stat()
+    if not stat.S_ISREG(python_info.st_mode) or python_info.st_uid != runner.pw_uid or stat.S_IMODE(python_info.st_mode) & 0o022 or not os.access(resolved_python, os.X_OK):
+        fail("Host-test interpreter target must be a runner-owned executable that is not group/world writable.")
+    return workspace, runner, python_path
 
 
 def group_id(name: str) -> int:
@@ -277,7 +283,7 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     worker = workspace / WORKER_RELATIVE
     return {
         "PATH": "/usr/bin:/bin",
-        "PYTHONPATH": f"{workspace / 'agent'}:{DEPS_ROOT}",
+        "PYTHONPATH": str(workspace / "agent"),
         "PYTHONDONTWRITEBYTECODE": "1",
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
@@ -347,7 +353,7 @@ def run_worker(
     command = [
         "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
         f"--unit={unit}", *properties, "--",
-        "/usr/bin/python3", str(workspace / WORKER_RELATIVE), case, str(root),
+        str(PYTHON_BIN), str(workspace / WORKER_RELATIVE), case, str(root),
     ]
     result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
     if result.returncode != 0:
@@ -362,7 +368,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
     unit = "nexbridge-host-" + secrets.token_hex(6) + ".service"
     command = [
         "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
-        *properties, "--", "/usr/bin/python3", str(workspace / WORKER_RELATIVE), case, str(root),
+        *properties, "--", str(PYTHON_BIN), str(workspace / WORKER_RELATIVE), case, str(root),
     ]
     run_checked(command, timeout=20)
     return unit
@@ -469,7 +475,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
                 f"--regid={ids['executor_gid']}",
                 "--init-groups",
                 "--",
-                "/usr/bin/python3",
+                str(PYTHON_BIN),
                 str(workspace / WORKER_RELATIVE),
                 "source-fd",
                 str(root),
@@ -567,9 +573,10 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        fail("Usage: nexbridge-host-acceptance <exact-workspace> <candidate-sha>")
-    workspace, runner = verify_controller_and_checkout(sys.argv[1], sys.argv[2])
+    global PYTHON_BIN
+    if len(sys.argv) != 4:
+        fail("Usage: nexbridge-host-acceptance <exact-workspace> <candidate-sha> <runner-venv-python>")
+    workspace, runner, PYTHON_BIN = verify_controller_and_checkout(sys.argv[1], sys.argv[2], sys.argv[3])
     ids = verify_identities()
     root = Path(tempfile.mkdtemp(prefix="nexbridge-host-acceptance.", dir="/run"))
     os.chmod(root, 0o711)

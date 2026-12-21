@@ -82,6 +82,13 @@ def command_diagnostic(*argv):
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"supported": False, "reason": type(exc).__name__}
 
+def systemd_service_property_probe(property_name, value="yes"):
+    return command_diagnostic(
+        "systemd-run", "--user", "--wait", "--pipe",
+        "--property=Type=exec", "--property=NoNewPrivileges=yes",
+        f"--property={property_name}={value}", "--", "/usr/bin/true",
+    )
+
 def account_details(name):
     try:
         account = pwd.getpwnam(name)
@@ -200,6 +207,29 @@ report = {
             "systemd-run", "--user", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=ProtectSystem=strict", "--", "/usr/bin/true",
+        ),
+        "systemd_service_property_probes": {
+            "PrivateTmp": systemd_service_property_probe("PrivateTmp"),
+            "PrivateDevices": systemd_service_property_probe("PrivateDevices"),
+            "ProtectKernelTunables": systemd_service_property_probe("ProtectKernelTunables"),
+            "ProtectKernelModules": systemd_service_property_probe("ProtectKernelModules"),
+            "ProtectControlGroups": systemd_service_property_probe("ProtectControlGroups"),
+            "RestrictSUIDSGID": systemd_service_property_probe("RestrictSUIDSGID"),
+            "LockPersonality": systemd_service_property_probe("LockPersonality"),
+            "RestrictRealtime": systemd_service_property_probe("RestrictRealtime"),
+            "ReadWritePaths": systemd_service_property_probe("ReadWritePaths", "/tmp"),
+            "UMask": systemd_service_property_probe("UMask", "0077"),
+        },
+        "systemd_service_sandbox_no_collect": command_diagnostic(
+            "systemd-run", "--user", "--wait", "--pipe",
+            "--property=Type=exec", "--property=NoNewPrivileges=yes",
+            "--property=PrivateUsers=yes", "--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=/tmp", "--property=PrivateTmp=yes",
+            "--property=PrivateDevices=yes", "--property=ProtectKernelTunables=yes",
+            "--property=ProtectKernelModules=yes", "--property=ProtectControlGroups=yes",
+            "--property=RestrictSUIDSGID=yes", "--property=LockPersonality=yes",
+            "--property=RestrictRealtime=yes", "--property=UMask=0077",
+            "--", "/usr/bin/true",
         ),
         "systemd_service_sandbox": command_diagnostic(
             "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect",

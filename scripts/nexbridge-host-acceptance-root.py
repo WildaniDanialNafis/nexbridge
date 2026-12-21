@@ -471,12 +471,12 @@ def stop_unit(unit: str) -> None:
 HOST_ASSERTIONS = {
     "HOST-001": ["distinct-service-uids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups"],
     "HOST-002": ["agent-denied-source-store-key-and-executor-socket", "executor-allowed-only-designated-ipc"],
-    "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "scm-rights-workspace-directory-fd-transfer"],
+    "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "exactly-one-authorized-workspace-directory-fd-accepted", "scm-rights-workspace-directory-fd-transfer"],
     "HOST-004": ["source-root-and-file-fds-absent-from-executor", "actual-executor-request-handler-child", "source-root-and-file-fds-absent-from-child"],
     "HOST-005": ["landlock-abi-recorded", "landlock-ruleset-applied-before-child-launch", "child-inherited-landlock-restrictions", "child-source-read-denied-by-kernel", "child-authorized-workspace-write-allowed"],
     "HOST-006": ["executor-source-read-denied", "executor-source-write-denied", "executor-sibling-workspace-denied", "executor-workspace-read-write-allowed"],
     "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
-    "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-descendants", "process-table-recorded-stopped"],
+    "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-descendant", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped"],
     "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],
     "HOST-010": ["actual-sandbox-preflight-executed", "unavailable-security-backend-caused-fail-closed-startup"],
 }

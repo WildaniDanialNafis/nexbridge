@@ -297,6 +297,12 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket
     os.chown(root / "executor.sock", 0, ids["executor_rpc_gid"])
     os.chmod(root / "executor.sock", 0o660)
 
+    unapproved_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    unapproved_listener.bind(str(root / "unapproved.sock"))
+    unapproved_listener.listen(4)
+    os.chown(root / "unapproved.sock", 0, 0)
+    os.chmod(root / "unapproved.sock", 0o660)
+
     create_dir(root / "executor-workspace", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "sibling-workspace", store.pw_uid, ids["project_read_gid"], 0o700)
     write_file(root / "sibling-workspace" / "private.txt", "sibling-workspace-private", store.pw_uid, ids["project_read_gid"], 0o600)

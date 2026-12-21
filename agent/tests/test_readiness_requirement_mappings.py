@@ -50,6 +50,15 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
             WorkspaceExecutorRequestHandlerTests("test_real_unix_socket_fails_closed_on_legacy_path_fields")
         )
 
+    def test_run_009_executor_rpc_rejects_invalid_schema_matrix(self) -> None:
+        """TEST-ID: RUN-009"""
+        self._run_existing_case(
+            WorkspaceExecutorRequestHandlerTests("test_rejects_unknown_missing_and_mistyped_workspace_rpc_fields")
+        )
+        self._run_existing_case(
+            UnixIPCTest("test_rejects_oversized_frame_before_reading_payload")
+        )
+
     def test_base_004_project_allowlist_rejects_ungranted_projects(self) -> None:
         """TEST-ID: BASE-004"""
         self._run_existing_case(

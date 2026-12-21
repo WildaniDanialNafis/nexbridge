@@ -58,10 +58,10 @@ const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&
   workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"') &&
-  /linux-host-verification:\\s*\\n[\\s\\S]*?permissions:\\s*\\n\\s+actions:\\s*read\\s*\\n\\s+contents:\\s*read/.test(workflow) &&
-  /main-trusted-host-dispatch:\\s*\\n\\s+name: Dispatch candidate-bound trusted host acceptance\\s*\\n\\s+if: \\$\\{\\{ github\\.event_name == 'push' && github\\.ref == 'refs\\/heads\\/main' && github\\.actor == 'WildaniDanialNafis' \\}\\}\\s*\\n\\s+permissions:\\s*\\n\\s+actions:\\s*write\\s*\\n\\s+contents:\\s*read/.test(workflow) &&
-  (workflow.match(/^\\s+actions:\\s*write\\s*$/gm) ?? []).length === 1 &&
-  !/contents:\\s*write|pull-requests:\\s*write|id-token:\\s*write/.test(workflow);
+  /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/.test(workflow) &&
+  /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/.test(workflow) &&
+  (workflow.match(/^\s+actions:\s*write\s*$/gm) ?? []).length === 1 &&
+  !/contents:\s*write|pull-requests:\s*write|id-token:\s*write/.test(workflow);
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
   workflow.includes("test-results/dashboard-junit.xml") &&
   workflow.includes("test-results/worker-runtime-junit.xml") &&
@@ -83,6 +83,10 @@ const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSI
 const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORKFLOW="trusted-host-acceptance.yml"') &&
   hostVerificationScript.includes('inputs[candidate_sha]') &&
   hostVerificationScript.includes("RUN_STATUS") &&
+  hostVerificationScript.includes("BEFORE_RUN_IDS") &&
+  hostVerificationScript.includes("event=workflow_dispatch") &&
+  hostVerificationScript.includes(".display_title") &&
+  !hostVerificationScript.includes(".workflow_run_id") &&
   hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "8a1aec100997af5fe89949dc5bb3127509369a8b7cadbe4e36a62d153eaec24b",
+  "matrix_blob_sha": "a1faaca02ba02e62fa381306596ee31b4aa18edb716582b93a96e7d8c5fb5ae3",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -480,7 +480,7 @@
           "mapping_id": "run-009-reject-legacy-path-fields",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
-          "test_selector": "ReadinessRequirementMappingTests::test_run_009_executor_rpc_rejects_legacy_path_fields",
+          "test_selector": "ReadinessRequirementMappingTests::test_run_009_executor_rpc_rejects_invalid_schema_matrix",
           "assertion_id": "RUN-009-behavioral-assertion",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "layer": "L2",
@@ -490,7 +490,7 @@
           "requires_real_services": false,
           "requires_target_host": false,
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_009_executor_rpc_rejects_legacy_path_fields"
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_009_executor_rpc_rejects_invalid_schema_matrix"
         }
       ],
       "required_for_test_go": true
@@ -3166,11 +3166,11 @@
           "mapping_id": "ui-010-keyboard-accessibility",
           "kind": "automated",
           "test_path": "e2e/dashboard-ui-contract.spec.ts",
-          "test_selector": "UI-010 Dashboard refresh and primary navigation are keyboard accessible",
+          "test_selector": "UI-010 Dashboard keyboard navigation, accessible names and status announcements work",
           "command": "npm run test:dashboard:browser",
           "ci_job": "dashboard-browser",
           "report_path": "test-results/dashboard-junit.xml",
-          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-010 Dashboard refresh and primary navigation are keyboard accessible",
+          "report_identity": "e2e/dashboard-ui-contract.spec.ts UI-010 Dashboard keyboard navigation, accessible names and status announcements work",
           "layer": "L4",
           "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker and Playwright Chromium",
           "evidence_format": "junit",

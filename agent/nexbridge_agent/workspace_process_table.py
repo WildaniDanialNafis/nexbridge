@@ -493,3 +493,14 @@ class WorkspaceProcessTable:
                 record.status = "interrupted"
                 record.exit_code = process.returncode
             self._persist_record(record)
+
+        # A watcher publishes its terminal in-memory state immediately before
+        # its final durable write. shutdown() must also join already-terminal
+        # records so callers can safely close the history directory/database.
+        with self._lock:
+            records = list(self._records.values())
+        current_thread = threading.current_thread()
+        for record in records:
+            for worker in (record.reader, record.watcher):
+                if worker is not None and worker is not current_thread:
+                    worker.join(timeout=5)

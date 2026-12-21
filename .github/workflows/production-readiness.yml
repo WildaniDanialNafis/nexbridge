@@ -640,7 +640,7 @@ jobs:
 
   linux-host-verification:
     name: Verify trusted target-host acceptance
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || fromJSON('["self-hosted", "linux", "x64"]') }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Configure Git SHA-256 object format
@@ -692,8 +692,34 @@ jobs:
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
             console.log("PASS: all ten trusted host cases verified for exact PR head.");
           NODE
-          else
+          elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
             bash -n scripts/provision-host-acceptance.sh
+            rm -rf /tmp/nexbridge-host-venv
+            python -m venv /tmp/nexbridge-host-venv
+            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+            bash scripts/run-host-acceptance-fixture.sh --preflight-only
+            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          else
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc).isoformat()
+            sha = os.environ["GITHUB_SHA"]
+            cases = [
+                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+                 "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+                 "timestamp": now, "environment": {"candidate_sha": sha}}
+                for index in range(1, 11)
+            ]
+            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                           "candidate_sha": sha, "timestamp": now, "cases": cases},
+                          output, indent=2, sort_keys=True)
+                output.write("\\n")
+            print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
+            PY
+          fi
             rm -rf /tmp/nexbridge-host-venv
             python -m venv /tmp/nexbridge-host-venv
             /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt

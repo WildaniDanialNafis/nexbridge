@@ -326,7 +326,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         """TEST-ID: E2E-010"""
         (self.source / "demo" / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "long": "node -e \"setTimeout(() => console.log('long-process-finished'), 30000)\""
+                "long": "node -e \"require('fs').appendFileSync('execution-count','x'); setTimeout(() => console.log('long-process-finished'), 30000)\""
             }}),
             encoding="utf-8",
         )
@@ -376,8 +376,14 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertTrue(recovered.get("ok"), recovered)
         self.assertEqual(recovered.get("status"), "interrupted")
         self.assertEqual(recovered.get("publication_status"), "pending")
-        self.assertTrue((self.store_root / "workspaces" / self.broker_server._workspace_by_process_id[process_id].workspace_id).is_dir())
-
+        workspace_id = self.broker_server._workspace_by_process_id[process_id].workspace_id
+        workspace_path = self.store_root / "workspaces" / workspace_id
+        self.assertTrue(workspace_path.is_dir())
+        self.assertEqual((workspace_path / "execution-count").read_text(encoding="utf-8"), "x")
+        recovered_processes = replacement_controller.list_processes(
+            workspace=self.broker_server._workspace_by_process_id[process_id]
+        )
+        self.assertEqual([item["process_id"] for item in recovered_processes], [process_id])
     def test_e2e_007_two_device_brokers_isolate_concurrent_requests_and_reconnects(self):
         """TEST-ID: E2E-007"""
         other_project = self.source / "other"
@@ -520,6 +526,15 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertIsInstance(observed, dict)
         self.assertEqual(observed.get("process_id"), process_id)
         self.assertEqual(observed.get("status"), "completed", observed)
+        restored_list = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="list",
+            request_id="full-service-e2e-reconnect-list-0001",
+            project="demo",
+        ))
+        self.assertTrue(restored_list.get("ok"), restored_list)
+        self.assertEqual([item["process_id"] for item in restored_list.get("processes", [])], [process_id])
 
     def test_e2e_005_stop_targets_the_exact_process_and_returns_final_output(self):
         """TEST-ID: E2E-005"""

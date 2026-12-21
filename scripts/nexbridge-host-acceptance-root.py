@@ -274,7 +274,7 @@ def copy_candidate_code(workspace: Path, root: Path) -> None:
     os.chmod(worker_target, 0o444)
 
 
-def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
+def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket, socket.socket]:
     copy_candidate_code(workspace, root)
     agent = account("nexbridge-agent")
     executor = account("nexbridge-executor")
@@ -344,7 +344,7 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
     create_dir(root / "fakebin", 0, 0, 0o755)
     write_file(root / "fakebin" / "systemd-run", "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--property=PrivateUsers=yes\" ]; then\n    echo \"PrivateUsers unavailable\" >&2\n    exit 1\n  fi\ndone\nexit 0\n", 0, 0, 0o755)
 
-    return listener
+    return listener, unapproved_listener
 
 
 def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
@@ -589,6 +589,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
     def boundaries():
         outputs = [
             run_worker(workspace, root, ids, "nexbridge-agent", "access-agent"),
+            run_worker(workspace, root, ids, "nexbridge-executor", "approved-ipc"),
             run_worker(workspace, root, ids, "nexbridge-executor", "access-executor"),
         ]
         return "\n".join(outputs)
@@ -738,9 +739,9 @@ def main() -> int:
     ids = verify_identities()
     root = Path(tempfile.mkdtemp(prefix="nexbridge-host-acceptance.", dir="/run"))
     os.chmod(root, 0o711)
-    listener = None
+    listeners = []
     try:
-        listener = setup_fixture(root, ids, workspace)
+        listeners = setup_fixture(root, ids, workspace)
         cases = run_host_cases(workspace, root, ids, sys.argv[2])
         report = {
             "schema_version": 1,
@@ -791,7 +792,7 @@ def main() -> int:
         }, indent=2, sort_keys=True))
         return 1 if failures else 0
     finally:
-        if listener is not None:
+        for listener in listeners:
             listener.close()
         # Fixture contents are synthetic and confined to this unique /run path.
         shutil.rmtree(root, ignore_errors=True)

@@ -718,14 +718,7 @@ jobs:
                           output, indent=2, sort_keys=True)
                 output.write("\\n")
             print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
-            PY
-          fi
-            rm -rf /tmp/nexbridge-host-venv
-            python -m venv /tmp/nexbridge-host-venv
-            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
-            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
-            bash scripts/run-host-acceptance-fixture.sh --preflight-only
-            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          PY
           fi
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@v7.0.2

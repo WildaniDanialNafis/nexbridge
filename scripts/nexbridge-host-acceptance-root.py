@@ -339,6 +339,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=User={user.pw_name}",
         f"--property=Group={primary_group}",
         "--property=NoNewPrivileges=yes",
+        "--property=KillMode=control-group",
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
         "--property=BindReadOnlyPaths=/home/nafis/actions-runner/_work/_tool",

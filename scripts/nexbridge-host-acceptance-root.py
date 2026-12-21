@@ -749,7 +749,7 @@ def main() -> int:
             temporary.unlink()
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o444)
         try:
-            os.write(fd, (json.dumps(report, indent=2, sort_keys=True) + "\\n").encode("utf-8"))
+            os.write(fd, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
             os.fsync(fd)
             os.fchown(fd, 0, 0)
             os.fchmod(fd, 0o444)

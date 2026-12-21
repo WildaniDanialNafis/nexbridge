@@ -337,14 +337,14 @@ class WorkspaceProcessTable:
                 if not chunk:
                     break
                 if discarding_oversized_line:
-                    _, separator, remainder = chunk.partition(b"\\n")
+                    _, separator, remainder = chunk.partition(b"\n")
                     if not separator:
                         continue
                     discarding_oversized_line = False
                     chunk = remainder
                 pending.extend(chunk)
-                while b"\\n" in pending:
-                    raw, _, remainder = pending.partition(b"\\n")
+                while b"\n" in pending:
+                    raw, _, remainder = pending.partition(b"\n")
                     pending = bytearray(remainder)
                     self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:

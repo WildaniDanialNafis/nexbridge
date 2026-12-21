@@ -131,7 +131,7 @@ test("a passing JUnit testcase cannot override a failed owning CI job", async t 
   const ledger = JSON.parse(await readFile(paths.output, "utf8"));
   const entry = ledger.entries.find(item => item.test_id === "E2E-001");
   assert.equal(entry.status, "FAIL");
-  assert.match(entry.reason, /owning.*CI job.*did not succeed/);
+  assert.match(entry.reason, /CI job owning.*did not succeed/);
   assert.equal(ledger.decision, "NO-GO");
 });
 

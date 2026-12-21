@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
+      # Pushes to security branches run the controlled host-acceptance job on the pinned self-hosted runner.
       - "security/**"
       - "test/**"
   pull_request:
@@ -16,7 +17,11 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
+
+env:
+  NODE_OPTIONS: --throw-deprecation
 
 concurrency:
   group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
@@ -31,9 +36,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Validate TEST-RUN architecture contract
@@ -57,9 +62,11 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
+      - name: Validate privileged host bootstrap shell syntax
+        run: bash -n scripts/provision-host-acceptance.sh
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Validate canonical registry schema
@@ -82,7 +89,7 @@ jobs:
           exit "$result"
       - name: Upload coverage diagnostics
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: production-coverage-diagnostics
           path: |
@@ -101,19 +108,27 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: agent/requirements.txt
       - name: Install Python Agent test dependencies
         run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
+      - name: Install system Node.js and npm required by isolated executor tests
+        run: sudo apt-get install --yes nodejs npm
+      - name: Verify system Node.js and npm test prerequisites
+        run: |
+          test -x /usr/bin/node
+          test -x /usr/bin/npm
+          /usr/bin/node --version
+          /usr/bin/npm --version
       - name: Discover Python Agent test selectors
         id: discovery
         run: |
@@ -179,7 +194,7 @@ jobs:
           NODE
       - name: Upload Python test report and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-agent-results
           path: |
@@ -202,14 +217,14 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -290,7 +305,7 @@ jobs:
           NODE
       - name: Upload quality reports and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: application-quality-results
           path: |
@@ -318,14 +333,14 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
       - name: Set up Python runtime
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -355,9 +370,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -432,7 +447,7 @@ jobs:
           NODE
       - name: Upload Dashboard browser reports, traces, screenshots and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: dashboard-browser-results
           path: |
@@ -451,9 +466,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -520,7 +535,7 @@ jobs:
           NODE
       - name: Upload Worker runtime report and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: worker-runtime-results
           path: |
@@ -537,15 +552,15 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Python test runtime
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: agent/requirements.txt
       - name: Set up Node test runtime
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Install Python Agent test dependencies
@@ -613,7 +628,7 @@ jobs:
           NODE
       - name: Upload full service graph reports and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: full-service-graph-e2e-results
           path: |
@@ -623,83 +638,97 @@ jobs:
             full-service-graph-e2e-evidence.json
           if-no-files-found: error
 
-  linux-host-contract:
-    name: Controlled Ubuntu target-host acceptance
-    if: >-
-      (github.event_name == 'push' &&
-       github.ref == 'refs/heads/test/go-decision-contract' &&
-       github.actor == 'WildaniDanialNafis') ||
-      (github.event_name == 'workflow_dispatch' &&
-       github.ref == 'refs/heads/test/go-decision-contract' &&
-       github.actor == 'WildaniDanialNafis')
-    runs-on: [self-hosted, linux, x64]
+  linux-host-verification:
+    name: Verify trusted target-host acceptance
+    runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
-      - name: Check out exact candidate
-        uses: actions/checkout@v5
-      - name: Validate host bootstrap shell syntax
-        run: bash -n scripts/provision-host-acceptance.sh
-      - name: Set up Python for isolated host workers
-        uses: actions/setup-python@v6
+      - name: Check out exact candidate commit with complete history
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Node.js for evidence verification
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Set up Python for host acceptance
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-      - name: Create disposable host-test virtual environment
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/nexbridge-host-venv
-          python -m venv /tmp/nexbridge-host-venv
-          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
-          /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
-      - name: Apply reviewed host bootstrap on trusted branch runs
-        if: >-
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-          github.ref == 'refs/heads/test/go-decision-contract' &&
-          github.actor == 'WildaniDanialNafis'
-        run: |
-          set -euo pipefail
-          sudo -n bash scripts/provision-host-acceptance.sh --apply --owner nafis
-      - name: Capture read-only target-host preflight
+      - name: Verify host acceptance for this event
         env:
-          GITHUB_SHA: \${{ github.sha }}
-        run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
-      - name: Execute isolated multi-identity host acceptance
-        env:
-          GITHUB_SHA: \${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ ! -x /usr/local/libexec/nexbridge-host-acceptance ]; then
-            /tmp/nexbridge-host-venv/bin/python - <<'PY'
-          import json, os
-          from datetime import datetime, timezone
-          candidate_sha = os.environ["GITHUB_SHA"]
-          cases = [
-              {"test_id": "HOST-%03d" % number, "status": "BLOCKED",
-               "reason": "Root-owned scoped host acceptance controller is not installed; install the reviewed helper and narrow sudoers entry.",
-               "timestamp": datetime.now(timezone.utc).isoformat(),
-               "environment": {"candidate_sha": candidate_sha}}
-              for number in range(1, 11)
-          ]
-          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
-              json.dump({"schema_version": 1, "repository": "WildaniDanialNafis/nexbridge",
-                         "candidate_sha": candidate_sha, "timestamp": datetime.now(timezone.utc).isoformat(),
-                         "cases": cases}, output, indent=2, sort_keys=True)
-              output.write("\n")
-          PY
-          else
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+            PR_HEAD_REF=$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")
+            export PR_HEAD_SHA
+            OWNER="${GITHUB_REPOSITORY%%/*}"
+            DEADLINE=$((SECONDS + 900))
+            RUN_ID=""
+            while (( SECONDS < DEADLINE )); do
+              RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
+              RUN_ID=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" --arg owner "$OWNER" '.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .actor.login == $owner and .status == "completed") | select(.conclusion == "success") | .id' <<< "$RUNS" | head -n1)
+              [[ -n "$RUN_ID" ]] && break
+              sleep 15
+            done
+            test -n "$RUN_ID" || { echo "No successful trusted push acceptance for exact PR head $PR_HEAD_SHA" >&2; exit 1; }
+            mkdir -p host-attestation
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            node --input-type=module <<'NODE'
+            import { readFileSync, copyFileSync } from "node:fs";
+            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
+            const expectedSha = process.env.PR_HEAD_SHA;
+            if (evidence.candidate_sha !== expectedSha) throw new Error("Host evidence is not bound to exact PR head SHA.");
+            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
+            const seen = new Set();
+            for (const item of evidence.cases ?? []) {
+              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
+              seen.add(item.test_id);
+              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+            }
+            if (seen.size !== 10) throw new Error("Expected all ten HOST cases.");
+            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
+            console.log("PASS: all ten trusted host cases verified for exact PR head.");
+          NODE
+          elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
+            bash -n scripts/provision-host-acceptance.sh
+            rm -rf /tmp/nexbridge-host-venv
+            python -m venv /tmp/nexbridge-host-venv
+            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+            bash scripts/run-host-acceptance-fixture.sh --preflight-only
             sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          else
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc).isoformat()
+            sha = os.environ["GITHUB_SHA"]
+            cases = [
+                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+                 "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+                 "timestamp": now, "environment": {"candidate_sha": sha}}
+                for index in range(1, 11)
+            ]
+            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                           "candidate_sha": sha, "timestamp": now, "cases": cases},
+                          output, indent=2, sort_keys=True)
+                output.write("\n")
+            print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
+          PY
           fi
-      - name: Upload target-host evidence and preflight
-        if: always()
-        uses: actions/upload-artifact@v6
+      - name: Upload verified target-host acceptance evidence
+        uses: actions/upload-artifact@v7.0.2
         with:
-          name: linux-host-contract-results
-          path: |
-            host-acceptance-evidence.json
-            host-acceptance-preflight.json
-          if-no-files-found: warn
-
+          name: linux-host-verification-results
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger
     if: always()
@@ -710,29 +739,82 @@ jobs:
       - dashboard-browser
       - worker-runtime
       - full-service-graph-e2e
-      - linux-host-contract
+      - linux-host-verification
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
-      - name: Download reports from all test jobs
-        uses: actions/download-artifact@v6
-        with:
-          pattern: "*-results"
-          path: readiness-reports
-          merge-multiple: true
+      - name: Download and flatten reports from all test jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("readiness-reports")
+          nested_files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and len(path.relative_to(root).parts) > 1
+          )
+          for source in nested_files:
+              relative = Path(*source.relative_to(root).parts[1:])
+              destination = root / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              if destination.exists():
+                  raise SystemExit(f"Duplicate artifact path while merging: {relative.as_posix()}")
+              source.replace(destination)
+
+          directories = sorted(
+              (path for path in root.rglob("*") if path.is_dir()),
+              key=lambda path: len(path.parts),
+              reverse=True,
+          )
+          for directory in directories:
+              try:
+                  directory.rmdir()
+              except OSError:
+                  pass
+          print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
+          PY
+      - name: Require zero skipped tests across every JUnit report
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path("readiness-reports").rglob("*.xml"))
+          if not reports:
+              raise SystemExit("FAIL: no JUnit reports were downloaded.")
+          skipped = []
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped.append(f"{report}:{case.attrib.get('classname', '')}::{case.attrib.get('name', '')}")
+          if skipped:
+              print("Skipped test cases:")
+              for item in skipped:
+                  print(" - " + item)
+              raise SystemExit(f"FAIL: {len(skipped)} skipped test case(s); zero are permitted.")
+          print(f"PASS: {len(reports)} JUnit report(s) inspected; zero skipped test cases.")
+          PY
       - name: Build per-Test-ID evidence ledger
         env:
           GITHUB_SHA: ${{ github.sha }}
           READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
           HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
+          HOST_EVIDENCE_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ -f readiness-reports/host-acceptance-evidence.json ]; then
             node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json
@@ -744,7 +826,7 @@ jobs:
           fi
       - name: Upload commit-bound evidence ledger
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: production-readiness-ledger
           path: production-readiness-ledger.json
@@ -760,7 +842,7 @@ jobs:
       - dashboard-browser
       - worker-runtime
       - full-service-graph-e2e
-      - linux-host-contract
+      - linux-host-verification
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger
@@ -768,10 +850,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download commit-bound evidence ledger
-        uses: actions/download-artifact@v6
-        with:
-          name: production-readiness-ledger
-          path: readiness-ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-readiness-ledger --dir readiness-ledger
+          ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
+          test -n "$ledger_file"
+          if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then
+            mv "$ledger_file" readiness-ledger/production-readiness-ledger.json
+          fi
       - name: Require every mandatory Test ID to have PASS evidence for this exact candidate
         env:
           CANDIDATE_SHA: ${{ github.sha }}
@@ -808,7 +897,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-contract.result }}
+          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
@@ -823,6 +912,10 @@ jobs:
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success
           test "$E2E_RESULT" = success
-          test "$HOST_RESULT" = success
+          test "$HOST_RESULT" = true
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success
+
+# Trigger controlled host acceptance after administrator bootstrap and preflight.
+# Keep the fixture runtime loader path covered by the pinned root controller.
+# Revalidate host fixture prerequisites and restart diagnostics.

@@ -20,9 +20,9 @@ const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "RE
 const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(prefix + "-")));
 const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger", "readiness-gate"];
+const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
-const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-contract", "evidence-ledger"];
+const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
 const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
@@ -48,8 +48,8 @@ try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; 
 try { await access(hostFixture); } catch { hostFixtureExists = false; }
 
 const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
-  workflow.includes("actions/download-artifact@v6") &&
-  workflow.includes("actions/upload-artifact@v6") &&
+  workflow.includes("gh run download") &&
+  workflow.includes("actions/upload-artifact@v7.0.2") &&
   workflow.includes('ledger.decision !== "GO"');
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&

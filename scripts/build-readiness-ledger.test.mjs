@@ -56,7 +56,7 @@ async function fixture(t, xml = "", mapped = {}) {
 function run(paths, extra = [], jobResults = {
   "application-qa": { result: "success", outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
   "python-agent": { result: "success", outputs: { pytest_result: "success", compile_result: "success" } },
-}) {
+}, hostEvidenceCandidateSha = sha) {
   return spawnSync(process.execPath, [
     "scripts/build-readiness-ledger.mjs",
     "--matrix", paths.matrixPath,
@@ -65,7 +65,7 @@ function run(paths, extra = [], jobResults = {
     "--output", paths.output,
     "--sha", sha,
     ...extra,
-  ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, READINESS_JOB_RESULTS: JSON.stringify(jobResults),
+  ], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: sha, HOST_EVIDENCE_CANDIDATE_SHA: hostEvidenceCandidateSha, READINESS_JOB_RESULTS: JSON.stringify(jobResults),
     GITHUB_REPOSITORY: "WildaniDanialNafis/nexbridge",
     GITHUB_WORKFLOW: "NexBridge Production Readiness",
     GITHUB_WORKFLOW_SHA: sha,
@@ -175,6 +175,29 @@ test("skipped tagged tests remain NOT RUN", async t => {
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
 });
 
+test("PR integration ledger accepts host evidence only for its explicitly verified head SHA", async t => {
+  const paths = await fixture(t);
+  const hostHeadSha = "b".repeat(64);
+  const hostPath = path.join(paths.root, "host.json");
+  await writeFile(hostPath, JSON.stringify({
+    candidate_sha: hostHeadSha,
+    cases: [{
+      test_id: "HOST-001",
+      status: "PASS",
+      evidence: "host-acceptance-report.json",
+      timestamp: "2026-12-21T06:19:13Z",
+      environment: { runner: "self-hosted-linux-x64", candidate_sha: hostHeadSha },
+    }],
+  }));
+  const result = run(paths, ["--host-evidence", hostPath], undefined, hostHeadSha);
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.candidate_sha, sha);
+  assert.equal(ledger.host_evidence_candidate_sha, hostHeadSha);
+  assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "PASS");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
 test("stale host evidence is rejected instead of being reused", async t => {
   const paths = await fixture(t);
   const hostPath = path.join(paths.root, "host.json");
@@ -184,7 +207,7 @@ test("stale host evidence is rejected instead of being reused", async t => {
   }));
   const result = run(paths, ["--host-evidence", hostPath]);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /does not match this exact candidate/);
+  assert.match(result.stderr, /does not match the explicitly expected host source SHA/);
 });
 
 test("host PASS requires evidence, valid timestamp and environment", async t => {

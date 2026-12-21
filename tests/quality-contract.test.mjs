@@ -93,7 +93,7 @@ test("QUAL-008 CI workflow is configured for feature pushes and pull requests", 
 
 test("QUAL-009 CI token permissions are read-only and do not permit repository writes", async () => {
   const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
-  assert.match(all, /permissions:\s*\n\s*contents:\s*read/);
+  assert.match(all, /permissions:\s*\n(?:\s+[a-z-]+:\s*read\s*\n)*\s*contents:\s*read/);
   assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|actions:\s*write|id-token:\s*write/);
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });

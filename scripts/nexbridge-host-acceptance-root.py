@@ -31,7 +31,11 @@ EXPECTED_WORKSPACE = Path("/home/nafis/actions-runner/_work/nexbridge/nexbridge"
 EXPECTED_REPOSITORY = "WildaniDanialNafis/nexbridge"
 RUNNER_NAME = "nafis"
 PYTHON_VENV = Path("/tmp/nexbridge-host-venv/bin/python")
+RUNNER_TOOL_CACHE = Path("/home/nafis/actions-runner/_work/_tool")
 PYTHON_BIN: Path | None = None
+PYTHON_RUNTIME_SOURCE: Path | None = None
+PYTHON_RUNTIME_HOME: Path | None = None
+PYTHON_SITE_PACKAGES: Path | None = None
 INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
 WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
 REPORT_NAME = "host-acceptance-evidence.json"
@@ -134,7 +138,32 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, pytho
     python_info = resolved_python.stat()
     if not stat.S_ISREG(python_info.st_mode) or python_info.st_uid not in {0, runner.pw_uid} or stat.S_IMODE(python_info.st_mode) & 0o022 or not os.access(resolved_python, os.X_OK):
         fail("Host-test interpreter target must be a root- or runner-owned executable that is not group/world writable.")
+    try:
+        resolved_python.relative_to(RUNNER_TOOL_CACHE)
+    except ValueError:
+        fail("Host-test interpreter must resolve inside the approved runner tool cache.")
     return workspace, runner, python_path
+
+
+def configure_worker_python(root: Path) -> None:
+    global PYTHON_BIN, PYTHON_RUNTIME_SOURCE, PYTHON_RUNTIME_HOME, PYTHON_SITE_PACKAGES
+    resolved_python = PYTHON_VENV.resolve(strict=True)
+    runtime_source = resolved_python.parent.parent
+    try:
+        runtime_source.relative_to(RUNNER_TOOL_CACHE)
+    except ValueError:
+        fail("Python runtime source escaped the approved runner tool cache.")
+    relative_executable = resolved_python.relative_to(runtime_source)
+    runtime_home = root / "python-runtime"
+    runtime_home.mkdir(mode=0o755)
+    os.chown(runtime_home, 0, 0)
+    site_package_candidates = sorted((PYTHON_VENV.parent.parent / "lib").glob("python*/site-packages"))
+    if len(site_package_candidates) != 1 or not site_package_candidates[0].is_dir() or site_package_candidates[0].is_symlink():
+        fail("Host-test venv must contain exactly one real Python site-packages directory.")
+    PYTHON_RUNTIME_SOURCE = runtime_source
+    PYTHON_RUNTIME_HOME = runtime_home
+    PYTHON_BIN = runtime_home / relative_executable
+    PYTHON_SITE_PACKAGES = site_package_candidates[0]
 
 
 def group_id(name: str) -> int:
@@ -322,6 +351,7 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket
     # descriptors open while Executor and its real request-handler child run.
     create_dir(root / "descriptor-grants", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "descriptor-grants" / "workspace", executor.pw_uid, executor.pw_gid, 0o700)
+    write_file(root / "descriptor-grants" / "workspace" / "package.json", '{"name":"host-fd-boundary"}', executor.pw_uid, executor.pw_gid, 0o600)
 
     # Project Store snapshot fixture and the workspace-FD transfer fixture.
     create_dir(root / "project-store-source", store.pw_uid, ids["project_write_gid"], 0o700)
@@ -357,7 +387,11 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     worker = workspace / WORKER_RELATIVE
     return {
         "PATH": "/usr/bin:/bin",
-        "PYTHONPATH": str(root / "agent"),
+        "PYTHONPATH": os.pathsep.join((str(root / "agent"), str(PYTHON_SITE_PACKAGES))),
+        "PYTHONHOME": str(PYTHON_RUNTIME_HOME),
+        # setup-python's shared libpython is outside the system loader cache.
+        # The runtime is bind-mounted read-only at PYTHON_RUNTIME_HOME.
+        "LD_LIBRARY_PATH": str(PYTHON_RUNTIME_HOME / "lib"),
         "PYTHONDONTWRITEBYTECODE": "1",
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
@@ -386,7 +420,8 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
         "--property=PrivateTmp=yes",
-        "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv /home/nafis/actions-runner/_work/_tool",
+        "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv",
+        f"--property=BindReadOnlyPaths={PYTHON_RUNTIME_SOURCE}:{PYTHON_RUNTIME_HOME}",
         "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
         "--property=RestrictAddressFamilies=AF_UNIX",
         f"--property=ReadWritePaths={root}",
@@ -401,7 +436,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=WorkingDirectory={root}",
     ]
     for key, value in env.items():
-        if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     home = home_override or (root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}"))
     if not home.exists():
@@ -431,13 +466,16 @@ def run_worker(
         env["PATH"] = path_override
     properties = systemd_properties(user, root, workspace, env)
     for key, value in env.items():
-        if key not in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key not in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     unit = "nexbridge-host-" + secrets.token_hex(6)
     command = [
         "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
         f"--unit={unit}", *properties, "--",
-        str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+        # systemd resolves ExecStart before entering the service mount namespace.
+        # /usr/bin/env is host-visible; it execs the mapped interpreter after
+        # ProtectHome and BindReadOnlyPaths have established the sandbox.
+        "/usr/bin/env", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
     ]
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
@@ -459,6 +497,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
         root_user = account("root")
         properties = systemd_properties(root_user, root, workspace, env, home_override=root / "home-nafis")
         properties.append("--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID")
+        properties.append("--property=AmbientCapabilities=CAP_SETUID CAP_SETGID")
         command = [
             "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
             *properties, "--", "/usr/bin/setpriv",
@@ -470,13 +509,13 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
         properties = systemd_properties(user, root, workspace, env)
         command = [
             "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
-            *properties, "--", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+            *properties, "--", "/usr/bin/env", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
         ]
     run_checked(command, timeout=20)
     return unit
 
 
-def wait_for_file(path: Path, timeout: float = 20.0) -> None:
+def wait_for_file(path: Path, timeout: float = 20.0, *, unit: str | None = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -486,7 +525,19 @@ def wait_for_file(path: Path, timeout: float = 20.0) -> None:
         except FileNotFoundError:
             pass
         time.sleep(0.1)
-    fail(f"Timed out waiting for host fixture marker: {path.name}")
+    detail = ""
+    if unit:
+        status = subprocess.run(
+            ["/usr/bin/systemctl", "show", unit, "--property=ActiveState", "--property=SubState", "--property=Result", "--property=ExecMainCode", "--property=ExecMainStatus", "--no-pager"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False,
+        )
+        journal = subprocess.run(
+            ["/usr/bin/journalctl", "--no-pager", "-u", unit, "-n", "30", "--output=short-precise"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False,
+        )
+        detail = " | unit=" + " ".join((status.stdout or status.stderr).split())
+        detail += " | journal=" + " ".join((journal.stdout or journal.stderr).split())[-2400:]
+    fail(f"Timed out waiting for host fixture marker: {path.name}{detail}")
 
 
 def stop_unit(unit: str) -> None:
@@ -524,6 +575,7 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             payload = json.loads(payload_lines[-1])
         if test_id == "HOST-001":
             evidence["identity"] = payload
+        if test_id == "HOST-005":
             abi_assertion = next((item for item in payload.get("assertions", []) if item.startswith("landlock-abi=")), None)
             if abi_assertion is None:
                 fail("Landlock worker did not emit its kernel ABI evidence.")
@@ -541,7 +593,13 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "reason": "Every declared host acceptance assertion executed successfully in the disposable target-host fixture.",
         }
     except Exception as exc:
-        error_text = f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace")
+        # Preserve actionable diagnostics for the reviewed host acceptance
+        # run. The worker operates only on synthetic fixtures; redact host
+        # checkout and ephemeral fixture paths before publishing the report.
+        detail = str(exc).replace(str(environment.get("fixture", "")), "<fixture>")
+        detail = detail.replace(str(EXPECTED_WORKSPACE), "<checkout>")
+        detail = " ".join(detail.split())[:1600]
+        error_text = f"{type(exc).__name__}:{detail}".encode("utf-8", errors="replace")
         return {
             "test_id": test_id,
             "status": "FAIL",
@@ -550,9 +608,10 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "evidence": {
                 "error_type": type(exc).__name__,
                 "error_sha256": hashlib.sha256(error_text).hexdigest(),
+                "failure_detail": detail or "No exception detail was provided.",
                 "exit_code": 1,
             },
-            "reason": f"{type(exc).__name__} in the controlled host acceptance assertion; raw host output was withheld.",
+            "reason": f"{type(exc).__name__} in the controlled host acceptance assertion; sanitized diagnostic detail is included.",
         }
 
 
@@ -649,7 +708,8 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "--property=CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE",
             "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
             "--property=PrivateTmp=yes",
-            "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv /home/nafis/actions-runner/_work/_tool",
+            "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv",
+            f"--property=BindReadOnlyPaths={PYTHON_RUNTIME_SOURCE}:{PYTHON_RUNTIME_HOME}",
             "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
             "--property=RestrictAddressFamilies=AF_UNIX", "--property=PrivateDevices=yes",
             "--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes",
@@ -657,7 +717,9 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "--property=LockPersonality=yes", "--property=RestrictRealtime=yes",
             "--property=KillMode=control-group", "--property=UMask=0077",
             f"--property=ReadWritePaths={root}", f"--property=WorkingDirectory={root}",
-            f"--property=Environment=PYTHONPATH={root / 'agent'}",
+            f"--property=Environment=PYTHONPATH={os.pathsep.join((str(root / 'agent'), str(PYTHON_SITE_PACKAGES)))}",
+            f"--property=Environment=PYTHONHOME={PYTHON_RUNTIME_HOME}",
+            f"--property=Environment=LD_LIBRARY_PATH={PYTHON_RUNTIME_HOME / 'lib'}",
             "--property=Environment=PYTHONDONTWRITEBYTECODE=1",
             f"--property=Environment=HOME={root / 'home-nexbridge-project-store'}",
             f"--property=Environment=NEXBRIDGE_WORKSPACE_GID={ids['workspace_gid']}",
@@ -691,9 +753,9 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         executor_started = root / "executor-restart-run" / "started.json"
         executor_recovered = root / "executor-restart-run" / "recovered.json"
         try:
-            wait_for_file(executor_started)
+            wait_for_file(executor_started, unit=executor_unit)
             run_checked(["/usr/bin/systemctl", "restart", executor_unit], timeout=30)
-            wait_for_file(executor_recovered)
+            wait_for_file(executor_recovered, unit=executor_unit)
             executor_result = json.loads(executor_recovered.read_text(encoding="utf-8"))
         finally:
             stop_unit(executor_unit)
@@ -702,9 +764,9 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         broker_started = root / "broker-restart-run" / "first-started"
         broker_recovered = root / "broker-restart-run" / "replay-blocked"
         try:
-            wait_for_file(broker_started)
+            wait_for_file(broker_started, unit=broker_unit)
             run_checked(["/usr/bin/systemctl", "restart", broker_unit], timeout=30)
-            wait_for_file(broker_recovered)
+            wait_for_file(broker_recovered, unit=broker_unit)
         finally:
             stop_unit(broker_unit)
 
@@ -745,6 +807,7 @@ def main() -> int:
     ids = verify_identities()
     root = Path(tempfile.mkdtemp(prefix="nexbridge-host-acceptance.", dir="/run"))
     os.chmod(root, 0o711)
+    configure_worker_python(root)
     listeners = []
     try:
         listeners = setup_fixture(root, ids, workspace)

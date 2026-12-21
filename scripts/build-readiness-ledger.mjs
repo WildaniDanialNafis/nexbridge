@@ -358,12 +358,12 @@ const entries = rows.map((row) => {
     const unknownJobs = mapped.filter(item => !ciJobResults[item.mapping.ci_job]);
     evidence = [...new Set(mapped.filter(item => item.testcase).map(item => item.testcase.file))];
     if (failures.length || failedJobs.length) {
-      status = "FAIL";
+    status = "FAIL";
       reason = failures.length
         ? "At least one exact canonical mapping produced a JUnit failure or error."
         : "The CI job owning at least one canonical mapping did not succeed.";
     } else if (missing.length || skipped.length || uncollected.length || nonExecutedJobs.length) {
-      status = "NOT RUN";
+    status = "NOT RUN";
       reason = nonExecutedJobs.length
         ? "The CI job owning at least one canonical mapping was cancelled or skipped."
         : uncollected.length
@@ -378,16 +378,16 @@ const entries = rows.map((row) => {
     }
 
   }
-    const declaredCoverage = coverage.trim();
-    const explicitlyFailed = /\\b(?:remains|currently)\\s+(?:a\\s+)?FAIL(?:S|ED)?\\b/i.test(declaredCoverage);
-    const explicitlyUnverified = /\\b(?:NOT\\s+RUN|awaiting\\s+CI|CI\\s+pending|pending\\s+CI|still\\s+required|manual\\s+review\\s+required|harness\\s+required|matrix\\s+still\\s+required|cross-device\\s+matrix\\s+required|integration\\s+still\\s+required|assertions\\s+still\\s+required)\\b/i.test(declaredCoverage);
-    if (explicitlyFailed) {
+  const declaredCoverage = coverage.trim();
+  const explicitlyFailed = /\b(?:remains|currently)\s+(?:a\s+)?FAIL(?:S|ED)?\b/i.test(declaredCoverage);
+  const explicitlyUnverified = /\b(?:NOT\s+RUN|awaiting\s+CI|CI\s+pending|pending\s+CI|still\s+required|manual\s+review\s+required|harness\s+required|matrix\s+still\s+required|cross-device\s+matrix\s+required|integration\s+still\s+required|assertions\s+still\s+required)\b/i.test(declaredCoverage);
+  if (explicitlyFailed) {
       status = "FAIL";
-      reason = "The canonical coverage declaration explicitly records this requirement as failing; a passing unrelated or stale JUnit mapping cannot override that declaration.";
-    } else if (explicitlyUnverified && status === "PASS") {
+    reason = "The canonical coverage declaration explicitly records this requirement as failing; a passing unrelated or stale JUnit mapping cannot override that declaration.";
+  } else if (explicitlyUnverified && status === "PASS") {
       status = "NOT RUN";
-      reason = "The canonical coverage declaration explicitly records outstanding or unverified coverage; JUnit file presence cannot override that gap.";
-    }
+    reason = "The canonical coverage declaration explicitly records outstanding or unverified coverage; JUnit file presence cannot override that gap.";
+  }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });
 

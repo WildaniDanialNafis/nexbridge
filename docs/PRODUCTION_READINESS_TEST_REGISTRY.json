@@ -3714,7 +3714,7 @@
       "requirement": "Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated real Unix-socket service graph test exercises the named Agent/Broker/Project Store/Executor boundary and records its actual assertion outcome.",
+      "lifecycle_reason": "The full service-graph test proves Executor restart preserves a single interrupted process and does not rerun its side effect; additional Project Store recovery tests cover interrupted execution, atomic publication recovery, and lost-ack idempotency without duplicate publication.",
       "mappings": [
         {
           "mapping_id": "e2e-010-full-service-graph",
@@ -3731,6 +3731,22 @@
           "evidence_format": "junit",
           "requires_real_services": true,
           "requires_target_host": false
+        },
+        {
+          "mapping_id": "e2e-010-publication-crash-recovery",
+          "kind": "automated",
+          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
+          "test_selector": "ReadinessRequirementMappingTests::test_e2e_010_publication_crash_recovery_boundaries",
+          "assertion_id": "e2e-010.publication-crash-recovery-idempotency",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real Project Store transaction journals and crash-recovery fixtures",
+          "ci_job": "python-agent",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false,
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_e2e_010_publication_crash_recovery_boundaries"
         }
       ],
       "required_for_test_go": true

@@ -624,25 +624,71 @@ jobs:
           if-no-files-found: error
 
   linux-host-contract:
-    name: Controlled target-host acceptance fixture preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    name: Controlled Ubuntu target-host acceptance
+    if: >-
+      (github.event_name == 'push' &&
+       github.ref == 'refs/heads/test/go-decision-contract' &&
+       github.actor == 'WildaniDanialNafis') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.ref == 'test/go-decision-contract' &&
+       github.event.pull_request.head.repo.full_name == 'WildaniDanialNafis/nexbridge' &&
+       github.actor == 'WildaniDanialNafis')
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 25
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
         uses: actions/checkout@v5
-      - name: Run fixture-confined host preflight only
+      - name: Set up Python for isolated host workers
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Create disposable host-test virtual environment
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nexbridge-host-venv
+          python -m venv /tmp/nexbridge-host-venv
+          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+          /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+      - name: Capture read-only target-host preflight
         env:
-          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_SHA: \${{ github.sha }}
         run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
-      - name: Upload host preflight evidence (does not satisfy HOST Test IDs)
+      - name: Execute isolated multi-identity host acceptance
+        env:
+          GITHUB_SHA: \${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/local/libexec/nexbridge-host-acceptance ]; then
+            /tmp/nexbridge-host-venv/bin/python - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          cases = [
+              {"test_id": "HOST-%03d" % number, "status": "BLOCKED",
+               "reason": "Root-owned scoped host acceptance controller is not installed; install the reviewed helper and narrow sudoers entry.",
+               "timestamp": datetime.now(timezone.utc).isoformat(),
+               "environment": {"candidate_sha": "\${{ github.sha }}"}}
+              for number in range(1, 11)
+          ]
+          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+              json.dump({"schema_version": 1, "repository": "WildaniDanialNafis/nexbridge",
+                         "candidate_sha": "\${{ github.sha }}", "timestamp": datetime.now(timezone.utc).isoformat(),
+                         "cases": cases}, output, indent=2, sort_keys=True)
+              output.write("\\n")
+          PY
+          else
+            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          fi
+      - name: Upload target-host evidence and preflight
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: linux-host-contract-preflight-results
-          path: host-acceptance-preflight.json
-          if-no-files-found: error
+          name: linux-host-contract-results
+          path: |
+            host-acceptance-evidence.json
+            host-acceptance-preflight.json
+          if-no-files-found: warn
 
   evidence-ledger:
     name: Commit-bound production evidence ledger
@@ -678,7 +724,9 @@ jobs:
           READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
           HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
         run: |
-          if [ -n "$HOST_EVIDENCE_JSON" ]; then
+          if [ -f readiness-reports/host-acceptance-evidence.json ]; then
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json
+          elif [ -n "$HOST_EVIDENCE_JSON" ]; then
             printf '%s' "$HOST_EVIDENCE_JSON" > host-acceptance-evidence.json
             node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
           else

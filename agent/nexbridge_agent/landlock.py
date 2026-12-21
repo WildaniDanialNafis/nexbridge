@@ -31,7 +31,7 @@ _REFER = 1 << 13
 _TRUNCATE = 1 << 14
 _IOCTL_DEV = 1 << 15
 
-_DEFAULT_RUNTIME_PATHS: Final = ("/usr", "/usr/local", "/bin", "/lib", "/lib64")
+_DEFAULT_RUNTIME_PATHS: Final = ("/usr", "/usr/local", "/bin", "/lib", "/lib64", "/etc/ssl")
 
 _SAFE_WORKSPACE_RIGHTS: Final = (
     _EXECUTE

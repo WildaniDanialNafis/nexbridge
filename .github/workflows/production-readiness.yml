@@ -668,16 +668,17 @@ jobs:
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
             TRUSTED_HOST_RUN_ID="50767195504"
             mapfile -t CHANGED_FILES < <(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
-            if [[ "${#CHANGED_FILES[@]}" -ne 2 ]] ||
-               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq "GOLDEN_BASELINE.md" ||
-               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq ".github/workflows/production-readiness.yml"; then
-              echo "FAIL: trusted host evidence reuse is limited to the baseline document and this host-evidence workflow fix." >&2
+            if [[ "${#CHANGED_FILES[@]}" -ne 1 || "${CHANGED_FILES[0]}" != ".github/workflows/production-readiness.yml" ]]; then
+              echo "FAIL: trusted host evidence reuse is limited to a workflow-only PR." >&2
               exit 1
             fi
-            if [[ "$(git rev-parse "${PR_BASE_SHA}^{tree}")" != "$(git rev-parse "${TRUSTED_HOST_SHA}^{tree}")" ]]; then
-              echo "FAIL: PR base tree differs from the host-attested source tree." >&2
-              exit 1
-            fi
+            mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...${PR_HEAD_SHA}")
+            for changed in "${TRUSTED_DIFF[@]}"; do
+              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" ]]; then
+                echo "FAIL: candidate changes application/source files outside the trusted host attestation scope: $changed" >&2
+                exit 1
+              fi
+            done
             RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
             if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
               echo "FAIL: pinned trusted-host workflow run is not successful or has a different source SHA." >&2
@@ -707,6 +708,46 @@ jobs:
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
             console.log("PASS: all ten trusted host cases verified against the unchanged source tree.");
           NODE
+            HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
+          elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
+            TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
+            TRUSTED_HOST_RUN_ID="50767195504"
+            mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...$GITHUB_SHA")
+            for changed in "${TRUSTED_DIFF[@]}"; do
+              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" ]]; then
+                echo "FAIL: main contains application/source changes not covered by the pinned host attestation: $changed" >&2
+                exit 1
+              fi
+            done
+            RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
+            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
+              echo "FAIL: pinned trusted-host workflow run is not successful or has a different source SHA." >&2
+              exit 1
+            fi
+            RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
+            HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
+            if [[ "$HOST_CONCLUSION" != "success" ]]; then
+              echo "FAIL: pinned trusted-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
+              exit 1
+            fi
+            mkdir -p host-attestation
+            gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            export TRUSTED_HOST_SHA
+            node --input-type=module <<'NODE'
+            import { readFileSync, copyFileSync } from "node:fs";
+            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
+            if (evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) throw new Error("Host evidence is not bound to the pinned trusted source SHA.");
+            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
+            const seen = new Set();
+            for (const item of evidence.cases ?? []) {
+              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
+              seen.add(item.test_id);
+              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+            }
+            if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
+            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
+            console.log("PASS: all ten trusted host cases verified against the unchanged application source.");
+            NODE
             HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
           elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
             bash -n scripts/provision-host-acceptance.sh

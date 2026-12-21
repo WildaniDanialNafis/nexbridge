@@ -553,7 +553,7 @@ class HMACGrantAuthority:
         if not isinstance(request, (ApprovalRequest, WorkspaceApprovalRequest)):
             raise TypeError("Approval request tidak valid.")
         if isinstance(request, WorkspaceApprovalRequest):
-            if request.operation not in {"package_script", "stop_process"}:
+            if request.operation not in {"package_script", "stop_process", "git_operation"}:
                 raise ValueError("Workspace approval operation is not supported.")
             if (
                 not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", request.project_id)

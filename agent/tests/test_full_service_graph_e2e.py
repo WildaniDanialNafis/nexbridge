@@ -464,18 +464,25 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             state_dir=self.root / "broker-state",
         )
         self.broker_thread = self._start(self.broker_server, bind=True)
-        observed = asyncio.run(request_process_rpc(
-            socket_name=self.broker_socket_name,
-            broker_uid=os.getuid(),
-            action="read",
-            request_id="full-service-e2e-reconnect-read-0001",
-            project="demo",
-            process_id=process_id,
-            after_sequence=0,
-        ))
-        self.assertTrue(observed.get("ok"), observed)
+        deadline = time.monotonic() + 10
+        observed = None
+        while time.monotonic() < deadline:
+            observed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name,
+                broker_uid=os.getuid(),
+                action="read",
+                request_id=f"full-service-e2e-reconnect-read-{int(time.monotonic() * 1000)}",
+                project="demo",
+                process_id=process_id,
+                after_sequence=0,
+            ))
+            self.assertTrue(observed.get("ok"), observed)
+            if observed.get("status") != "running":
+                break
+            time.sleep(0.05)
+        self.assertIsInstance(observed, dict)
         self.assertEqual(observed.get("process_id"), process_id)
-        self.assertEqual(observed.get("status"), "completed")
+        self.assertEqual(observed.get("status"), "completed", observed)
 
     def test_e2e_005_stop_targets_the_exact_process_and_returns_final_output(self):
         """TEST-ID: E2E-005"""

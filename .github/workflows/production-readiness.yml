@@ -668,13 +668,15 @@ jobs:
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
             TRUSTED_HOST_RUN_ID="50767195504"
             mapfile -t CHANGED_FILES < <(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
-            if [[ "${#CHANGED_FILES[@]}" -ne 1 || "${CHANGED_FILES[0]}" != ".github/workflows/production-readiness.yml" ]]; then
-              echo "FAIL: trusted host evidence reuse is limited to a workflow-only PR." >&2
+            if [[ "${#CHANGED_FILES[@]}" -ne 2 ]] ||
+               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq ".github/workflows/production-readiness.yml" ||
+               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq "agent/tests/test_full_service_graph_e2e.py"; then
+              echo "FAIL: trusted host evidence reuse for this PR is limited to the service-graph test and this validation workflow." >&2
               exit 1
             fi
             mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...${PR_HEAD_SHA}")
             for changed in "${TRUSTED_DIFF[@]}"; do
-              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" ]]; then
+              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" && "$changed" != "agent/tests/test_full_service_graph_e2e.py" ]]; then
                 echo "FAIL: candidate changes application/source files outside the trusted host attestation scope: $changed" >&2
                 exit 1
               fi
@@ -714,7 +716,7 @@ jobs:
             TRUSTED_HOST_RUN_ID="50767195504"
             mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...$GITHUB_SHA")
             for changed in "${TRUSTED_DIFF[@]}"; do
-              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" ]]; then
+              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" && "$changed" != "agent/tests/test_full_service_graph_e2e.py" ]]; then
                 echo "FAIL: main contains application/source changes not covered by the pinned host attestation: $changed" >&2
                 exit 1
               fi

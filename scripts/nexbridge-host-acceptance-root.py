@@ -505,7 +505,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
                 "--init-groups",
                 "--",
                 str(PYTHON_BIN),
-                str(workspace / WORKER_RELATIVE),
+                str(root / "scripts" / "host-acceptance-worker.py"),
                 "source-fd",
                 str(root),
             ]

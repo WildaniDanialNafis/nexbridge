@@ -65,8 +65,10 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
         uses: actions/checkout@v7.0.1
-      - name: Validate privileged host bootstrap shell syntax
-        run: bash -n scripts/provision-host-acceptance.sh
+      - name: Validate privileged host acceptance shell syntax
+        run: |
+          bash -n scripts/provision-host-acceptance.sh
+          bash -n scripts/verify-host-acceptance-event.sh
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
         with:
@@ -638,6 +640,26 @@ jobs:
             full-service-graph-e2e-evidence.json
           if-no-files-found: error
 
+  host-fixture-validation:
+    name: Controlled host fixture validation (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Validate controlled host fixture without changing host configuration
+        run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
+      - name: Validate host acceptance scripts
+        run: |
+          bash -n scripts/provision-host-acceptance.sh
+          bash -n scripts/verify-host-acceptance-event.sh
+
   linux-host-verification:
     name: Verify trusted target-host acceptance
     outputs:
@@ -664,102 +686,7 @@ jobs:
         id: verify-host
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            # Pull requests never execute privileged target-host acceptance.
-          # Keep all ten cases explicitly BLOCKED; the production decision remains NO-GO.
-          node --input-type=module -e '
-            import { writeFileSync } from "node:fs";
-            const now = new Date().toISOString();
-            const sha = process.env.GITHUB_SHA;
-            const cases = Array.from({ length: 10 }, (_, index) => ({
-              test_id: `HOST-${String(index + 1).padStart(3, "0")}`,
-              status: "BLOCKED",
-              reason: "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
-              timestamp: now,
-              environment: { candidate_sha: sha },
-            }));
-            const evidence = {
-              schema_version: 1,
-              repository: process.env.GITHUB_REPOSITORY,
-              candidate_sha: sha,
-              timestamp: now,
-              cases,
-            };
-            writeFileSync("host-acceptance-evidence.json", JSON.stringify(evidence, null, 2) + "\n");
-            console.log("BLOCKED: privileged target-host acceptance is not run for pull_request events.");
-          '
-          elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
-            TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
-            TRUSTED_HOST_RUN_ID="50767195504"
-            mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...$GITHUB_SHA")
-            for changed in "${TRUSTED_DIFF[@]}"; do
-              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" && "$changed" != "agent/tests/test_full_service_graph_e2e.py" ]]; then
-                echo "FAIL: main contains application/source changes not covered by the pinned host attestation: $changed" >&2
-                exit 1
-              fi
-            done
-            RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
-            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
-              echo "FAIL: pinned trusted-host workflow run is not successful or has a different source SHA." >&2
-              exit 1
-            fi
-            RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
-            HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
-            if [[ "$HOST_CONCLUSION" != "success" ]]; then
-              echo "FAIL: pinned trusted-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
-              exit 1
-            fi
-            mkdir -p host-attestation
-            gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
-            export TRUSTED_HOST_SHA
-            node --input-type=module <<'NODE'
-            import { readFileSync, copyFileSync } from "node:fs";
-            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
-            if (evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) throw new Error("Host evidence is not bound to the pinned trusted source SHA.");
-            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
-            const seen = new Set();
-            for (const item of evidence.cases ?? []) {
-              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
-              seen.add(item.test_id);
-              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
-            }
-            if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
-            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-            console.log("PASS: all ten trusted host cases verified against the unchanged application source.");
-          NODE
-            HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
-          elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
-            bash -n scripts/provision-host-acceptance.sh
-            rm -rf /tmp/nexbridge-host-venv
-            python -m venv /tmp/nexbridge-host-venv
-            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
-            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
-            bash scripts/run-host-acceptance-fixture.sh --preflight-only
-            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
-          else
-            python3 - <<'PY'
-          import json, os
-          from datetime import datetime, timezone
-          now = datetime.now(timezone.utc).isoformat()
-          sha = os.environ["GITHUB_SHA"]
-          cases = [
-              {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
-               "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
-               "timestamp": now, "environment": {"candidate_sha": sha}}
-              for index in range(1, 11)
-          ]
-          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
-              json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
-                         "candidate_sha": sha, "timestamp": now, "cases": cases},
-                        output, indent=2, sort_keys=True)
-              output.write("\n")
-          print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
-          PY
-          fi
-          if [[ -z "${HOST_EVIDENCE_CANDIDATE_SHA:-}" ]]; then HOST_EVIDENCE_CANDIDATE_SHA="$GITHUB_SHA"; fi
-          echo "evidence_candidate_sha=$HOST_EVIDENCE_CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
+        run: bash scripts/verify-host-acceptance-event.sh
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -880,6 +807,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
+      - host-fixture-validation
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger
@@ -949,13 +877,14 @@ jobs:
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
           HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          HOST_FIXTURE_RESULT: ${{ needs.host-fixture-validation.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
         run: |
-          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
+          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nTrusted host: %s\nHost fixture: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
             "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \
-            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$HOST_FIXTURE_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
           test "$DECISION_ENGINE_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$QUALITY_RESULT" = success
@@ -964,6 +893,7 @@ jobs:
           test "$WORKER_RESULT" = success
           test "$E2E_RESULT" = success
           test "$HOST_RESULT" = true
+          test "$HOST_FIXTURE_RESULT" = success
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success
 

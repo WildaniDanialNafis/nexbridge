@@ -114,7 +114,7 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(hostDispatch, /BEFORE_RUN_IDS/);
   assert.match(hostDispatch, /event=workflow_dispatch/);
   assert.match(hostDispatch, /\.display_title/);
-  assert.doesNotMatch(hostDispatch, /\.workflow_run_id/);
+  assert.match(hostDispatch, /\.workflow_run_id/);
   assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|id-token:\s*write/);
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });

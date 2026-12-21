@@ -100,7 +100,7 @@ const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORK
   hostVerificationScript.includes(".display_title") &&
   hostVerificationScript.includes(".workflow_run_id") &&
   hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
-const trustedHostInventoryValid = trustedHostInventory.includes("branches:\\n      - main") &&
+const trustedHostInventoryValid = trustedHostInventory.includes("branches:\n      - main") &&
   trustedHostInventory.includes("if: github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis'") &&
   trustedHostInventory.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09") &&
   trustedHostInventory.includes("actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f") &&

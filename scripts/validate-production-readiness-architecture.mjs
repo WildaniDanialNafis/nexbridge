@@ -84,6 +84,7 @@ const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSI
 const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORKFLOW="trusted-host-acceptance.yml"') &&
   hostVerificationScript.includes('inputs[candidate_sha]') &&
   hostVerificationScript.includes("RUN_STATUS") &&
+  hostVerificationScript.includes("return_run_details=true") &&
   hostVerificationScript.includes("BEFORE_RUN_IDS") &&
   hostVerificationScript.includes("event=workflow_dispatch") &&
   hostVerificationScript.includes(".display_title") &&

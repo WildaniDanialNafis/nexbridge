@@ -259,7 +259,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
                     operator_email="untrusted@example.test",
                 ))
-                self.assertTrue(result["ok"])
+                self.assertTrue(result["ok"], result)
                 self.assertIn("broker-to-executor-ok", result["output"])
                 self.assertEqual(result["request_id"], "broker-flow-1")
                 self.assertNotIn("grant", result)

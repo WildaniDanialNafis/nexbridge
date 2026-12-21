@@ -182,7 +182,6 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
 
     def test_agent_legacy_execution_is_rejected_without_exposing_grant(self) -> None:
-        """TEST-ID: AUTH-008"""
         self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_agent_legacy_execution_is_rejected_without_exposing_grant")
 
 

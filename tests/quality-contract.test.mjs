@@ -102,10 +102,13 @@ test("QUAL-008 CI workflow is configured for feature pushes and pull requests", 
   assert.match(workflow, /"test\/\*\*"/);
 });
 
-test("QUAL-009 CI token permissions are read-only and do not permit repository writes", async () => {
+test("QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job", async () => {
   const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
-  assert.match(all, /permissions:\s*\n(?:\s+[a-z-]+:\s*read\s*\n)*\s*contents:\s*read/);
-  assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|actions:\s*write|id-token:\s*write/);
+  assert.match(all, /permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
+  assert.match(all, /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
+  assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
+  assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
+  assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|id-token:\s*write/);
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });
 

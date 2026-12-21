@@ -297,7 +297,7 @@ class BrokerRestartRecoveryTest(unittest.TestCase):
                 "executor_socket_name": str(Path(temp) / "executor.sock"),
                 "executor_uid": os.getuid(),
                 "granted_root": root,
-                "granted_projects": set(),
+                "granted_projects": {"restart-fixture"},
                 "prompt": AutoApprovePrompt(),
                 "authority": HMACGrantAuthority(b"r" * 32, f"restart-{suffix}"),
                 "state_dir": state_dir,

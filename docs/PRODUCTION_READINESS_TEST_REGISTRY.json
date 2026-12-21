@@ -3546,7 +3546,7 @@
         {
           "mapping_id": "e2e-003-dashboard-result-delivery",
           "kind": "automated",
-          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_path": "e2e/dashboard-relay.spec.ts",
           "test_selector": "E2E-003 Dashboard receives package execution status and output through authenticated Relay",
           "assertion_id": "e2e-003.dashboard-process-output-status",
           "command": "npm run test:dashboard:browser",
@@ -3627,7 +3627,7 @@
         {
           "mapping_id": "e2e-006-dashboard-agent-reconnect",
           "kind": "automated",
-          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_path": "e2e/dashboard-relay.spec.ts",
           "test_selector": "E2E-006 Dashboard restores Agent status and process state after reconnect without duplicate events",
           "assertion_id": "e2e-006.dashboard-agent-reconnect-deduplication",
           "command": "npm run test:dashboard:browser",

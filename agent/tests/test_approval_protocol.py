@@ -466,6 +466,48 @@ class WorkspaceApprovalRequestTest(unittest.TestCase):
         self.assertTrue(verifier.consume(grant, self.request))
         self.assertFalse(verifier.consume(grant, self.request))
 
+    def test_git_operation_grant_is_workspace_bound_and_one_time(self):
+        request = WorkspaceApprovalRequest.create_git_operation(
+            request_id="workspace-git-approval-001",
+            argv=["/usr/bin/git", "add", "--", "README.md"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="workspace_identifier_123",
+            process_id="process_identifier_123",
+        )
+        authority = HMACGrantAuthority(b"g" * 32, "workspace-git-instance")
+        grant = authority.issue(request)
+        self.assertTrue(authority.consume(grant, request))
+        self.assertFalse(authority.consume(grant, request))
+
+    def test_git_operation_grant_rejects_changed_path_and_process_identity(self):
+        request = WorkspaceApprovalRequest.create_git_operation(
+            request_id="workspace-git-approval-002",
+            argv=["/usr/bin/git", "add", "--", "README.md"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="workspace_identifier_123",
+            process_id="process_identifier_123",
+        )
+        authority = HMACGrantAuthority(b"h" * 32, "workspace-git-instance")
+        grant = authority.issue(request)
+        changed = WorkspaceApprovalRequest.create_git_operation(
+            request_id="workspace-git-approval-002",
+            argv=["/usr/bin/git", "add", "--", "other.txt"],
+            project_id="sample-app",
+            snapshot_id="snapshot_identifier_123",
+            snapshot_digest="a" * 64,
+            source_generation="b" * 64,
+            workspace_id="workspace_identifier_123",
+            process_id="process_identifier_123",
+        )
+        self.assertFalse(authority.consume(grant, changed))
+        self.assertTrue(authority.consume(grant, request))
+
     def test_workspace_grant_rejects_different_workspace(self):
         authority = HMACGrantAuthority(b"w" * 32, "workspace-grant-instance")
         grant = authority.issue(self.request)

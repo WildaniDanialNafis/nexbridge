@@ -338,6 +338,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=Type=exec",
         f"--property=User={user.pw_name}",
         f"--property=Group={primary_group}",
+        *([f"--property=SupplementaryGroups={' '.join(grp.getgrgid(gid).gr_name for gid in sorted(groups_for(user)) if gid != user.pw_gid)}"] if any(gid != user.pw_gid for gid in groups_for(user)) else []),
         "--property=NoNewPrivileges=yes",
         "--property=KillMode=control-group",
         "--property=ProtectSystem=strict",

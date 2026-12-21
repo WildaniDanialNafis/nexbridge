@@ -147,7 +147,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | QUAL-006 | High | npm audit has no unresolved moderate/high/critical vulnerabilities | dependency audit |
 | QUAL-007 | High | No secrets appear in test artifacts or logs | secret-safe CI review |
 | QUAL-008 | High | CI is triggered on feature branch pushes and pull requests | workflow trigger test |
-| QUAL-009 | High | CI token is read-only and workflow cannot push code | workflow permission review |
+| QUAL-009 | High | Workflow dispatch write permission is isolated to the owner-only main job; PR and host-verification jobs remain read-only | scoped workflow permission contract |
 | QUAL-010 | High | Test evidence is attached to exact commit and reproducible | CI evidence review |
 
 ## J. Target Ubuntu host acceptance

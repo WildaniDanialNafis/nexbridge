@@ -644,6 +644,10 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
         uses: actions/checkout@v7.0.1
+      - name: Set up Node.js for evidence verification
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
       - name: Set up Python for host acceptance
         uses: actions/setup-python@v7.1.0
         with:
@@ -656,6 +660,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
             PR_HEAD_REF=$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")
+            export PR_HEAD_SHA
             OWNER="${GITHUB_REPOSITORY%%/*}"
             DEADLINE=$((SECONDS + 900))
             RUN_ID=""
@@ -709,7 +714,6 @@ jobs:
       - dashboard-browser
       - worker-runtime
       - full-service-graph-e2e
-      - linux-host-verification
       - linux-host-verification
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -810,7 +814,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' || needs.linux-host-verification.result == 'success' }}
+          HOST_RESULT: ${{ needs.linux-host-verification.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}

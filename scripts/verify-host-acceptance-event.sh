@@ -88,10 +88,11 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     sleep 10
   done
 
+  RUN_ACTOR=$(jq -r '.actor.login // empty' <<< "$RUN_INFO")
   if [[ "$(jq -r '.event' <<< "$RUN_INFO")" != "workflow_dispatch" ||
         "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "main" ||
         "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$CANDIDATE_SHA" ||
-        ! [[ "$(jq -r '.actor.login' <<< "$RUN_INFO")" == "WildaniDanialNafis" || "$(jq -r '.actor.login' <<< "$RUN_INFO")" == "github-actions[bot]" ]]; then
+        ( "$RUN_ACTOR" != "WildaniDanialNafis" && "$RUN_ACTOR" != "github-actions[bot]" ) ]]; then
     echo "FAIL: trusted host workflow identity or conclusion is invalid (status=$RUN_STATUS, conclusion=${RUN_CONCLUSION:-missing})." >&2
     exit 1
   fi

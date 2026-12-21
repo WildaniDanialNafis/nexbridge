@@ -200,7 +200,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: python-agent-results
+          name: python-agent-results-attempt-${{ github.run_attempt }}
           path: |
             agent-pytest-results.xml
             agent-test-discovery.txt
@@ -313,7 +313,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: application-quality-results
+          name: application-quality-results-attempt-${{ github.run_attempt }}
           path: |
             test-results/quality-contract-junit.xml
             quality-contract-discovery.txt
@@ -451,7 +451,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: dashboard-browser-results
+          name: dashboard-browser-results-attempt-${{ github.run_attempt }}
           path: |
             test-results/
             dashboard-discovery.txt
@@ -539,7 +539,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: worker-runtime-results
+          name: worker-runtime-results-attempt-${{ github.run_attempt }}
           path: |
             test-results/worker-runtime-junit.xml
             worker-runtime-discovery.txt
@@ -632,7 +632,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: full-service-graph-e2e-results
+          name: full-service-graph-e2e-results-attempt-${{ github.run_attempt }}
           path: |
             agent-e2e-junit.xml
             full-service-graph-e2e-discovery.txt
@@ -690,7 +690,7 @@ jobs:
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: linux-host-verification-results
+          name: linux-host-verification-results-attempt-${{ github.run_attempt }}
           path: host-acceptance-evidence.json
           if-no-files-found: error
   evidence-ledger:
@@ -721,7 +721,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-reports
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results-attempt-${GITHUB_RUN_ATTEMPT}" --dir readiness-reports
           python3 - <<'PY'
           from pathlib import Path
 
@@ -792,7 +792,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: production-readiness-ledger
+          name: production-readiness-ledger-attempt-${{ github.run_attempt }}
           path: production-readiness-ledger.json
           if-no-files-found: error
 
@@ -820,7 +820,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-ledger
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-readiness-ledger --dir readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "production-readiness-ledger-attempt-${GITHUB_RUN_ATTEMPT}" --dir readiness-ledger
           ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
           test -n "$ledger_file"
           if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then

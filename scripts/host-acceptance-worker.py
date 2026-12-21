@@ -493,7 +493,7 @@ def process_tree(root: Path) -> None:
     parent_proc = Path(f"/proc/{parent_pid}")
     require(not parent_proc.exists(), "Executor left its managed process unreaped after process-group stop.")
     table.shutdown()
-    report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "process-table-recorded-stopped")
+    report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped")
 
 
 def executor_restart(root: Path) -> None:

@@ -52,15 +52,19 @@ ensure_group nexbridge-executor-rpc
 ensure_group nexbridge-project-store
 
 require_service_user() {
-  local name="$1"
+  local name="$1" expected_primary_group="$2"
   getent passwd "$name" >/dev/null || fail "Required service account $name is missing."
-  local shell
+  local shell primary_group
   shell="$(getent passwd "$name" | cut -d: -f7)"
+  primary_group="$(id -gn "$name")"
   [[ "$shell" == /usr/sbin/nologin || "$shell" == /sbin/nologin || "$shell" == /bin/false ]] || fail "$name must have a non-login shell."
+  [[ "$primary_group" == "$expected_primary_group" ]] || fail "$name must use its private primary group $expected_primary_group."
 }
 
-require_service_user nexbridge-agent
-require_service_user nexbridge-executor
+getent group nexbridge-agent >/dev/null || fail "Private primary group nexbridge-agent is missing."
+getent group nexbridge-executor >/dev/null || fail "Private primary group nexbridge-executor is missing."
+require_service_user nexbridge-agent nexbridge-agent
+require_service_user nexbridge-executor nexbridge-executor
 
 if ! getent passwd nexbridge-project-store >/dev/null; then
   [[ "$MODE" == "apply" ]] || fail "Account nexbridge-project-store is missing; rerun with --apply."
@@ -68,7 +72,7 @@ if ! getent passwd nexbridge-project-store >/dev/null; then
     --shell /usr/sbin/nologin --gid nexbridge-project-store nexbridge-project-store
   info "Created non-login service account nexbridge-project-store."
 fi
-require_service_user nexbridge-project-store
+require_service_user nexbridge-project-store nexbridge-project-store
 
 ensure_member() {
   local user="$1" group="$2"

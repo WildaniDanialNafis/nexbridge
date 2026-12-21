@@ -37,6 +37,11 @@ PYTHON_BIN: Path | None = None
 INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
 WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
 REPORT_NAME = "host-acceptance-evidence.json"
+SUPPLEMENTARY_GROUPS = {
+    "nexbridge-agent": [],
+    "nexbridge-executor": ["nexbridge-executor-rpc", "nexbridge-workspace"],
+    "nexbridge-project-store": ["nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write", "nexbridge-workspace"],
+}
 
 
 def fail(message: str) -> None:
@@ -303,6 +308,7 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
 
     # Broker systemd restart fixture. It uses an ephemeral HMAC key in worker
     # memory and a disposable durable state database under the fixture root.
+    create_dir(root / "home-nafis", owner.pw_uid, owner.pw_gid, 0o700)
     create_dir(root / "broker-restart-state", owner.pw_uid, owner.pw_gid, 0o700)
     create_dir(root / "broker-restart-grants", owner.pw_uid, owner.pw_gid, 0o700)
     create_dir(root / "broker-restart-run", owner.pw_uid, owner.pw_gid, 0o700)
@@ -332,13 +338,13 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     }
 
 
-def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env: dict[str, str], *, private_mounts: bool = False) -> list[str]:
+def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env: dict[str, str], *, private_mounts: bool = False, home_override: Path | None = None) -> list[str]:
     primary_group = grp.getgrgid(user.pw_gid).gr_name
     properties = [
         "--property=Type=exec",
         f"--property=User={user.pw_name}",
         f"--property=Group={primary_group}",
-        *([f"--property=SupplementaryGroups={' '.join(grp.getgrgid(gid).gr_name for gid in sorted(groups_for(user)) if gid != user.pw_gid)}"] if any(gid != user.pw_gid for gid in groups_for(user)) else []),
+        *([f"--property=SupplementaryGroups={' '.join(SUPPLEMENTARY_GROUPS[user.pw_name])}"] if SUPPLEMENTARY_GROUPS.get(user.pw_name) else []),
         "--property=NoNewPrivileges=yes",
         "--property=KillMode=control-group",
         "--property=ProtectSystem=strict",
@@ -361,7 +367,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
     for key, value in env.items():
         if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
-    home = root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}")
+    home = home_override or (root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}"))
     if not home.exists():
         create_dir(home, user.pw_uid, user.pw_gid, 0o700)
     properties.append(f"--property=Environment=HOME={home}")
@@ -410,12 +416,26 @@ def run_worker(
 def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, case: str) -> str:
     user = account(user_name)
     env = base_environment(workspace, root, ids)
-    properties = systemd_properties(user, root, workspace, env)
     unit = "nexbridge-host-" + secrets.token_hex(6) + ".service"
-    command = [
-        "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
-        *properties, "--", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
-    ]
+    if user_name == RUNNER_NAME:
+        # Broker restart fixture uses the real owner UID but deliberately
+        # excludes the owner's unrelated sudo/ollama and other host groups.
+        root_user = account("root")
+        properties = systemd_properties(root_user, root, workspace, env, home_override=root / "home-nafis")
+        properties.append("--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID")
+        command = [
+            "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
+            *properties, "--", "/usr/bin/setpriv",
+            f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}",
+            f"--groups={ids['approval_gid']},{ids['executor_rpc_gid']}", "--",
+            str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+        ]
+    else:
+        properties = systemd_properties(user, root, workspace, env)
+        command = [
+            "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
+            *properties, "--", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+        ]
     run_checked(command, timeout=20)
     return unit
 

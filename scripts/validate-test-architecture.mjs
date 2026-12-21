@@ -59,7 +59,7 @@ if (!architectureJob.includes("node scripts/validate-production-readiness-archit
 if (/continue-on-error:\s*true/.test(architectureJob) || /exit 0/.test(architectureJob)) {
   failures.push("Architecture completeness and requirement mapping failures must block the architecture-validation job.");
 }
-if (!architectureJob.includes("if: always()") || !architectureJob.includes("actions/upload-artifact@v6")) {
+if (!architectureJob.includes("if: always()") || !architectureJob.includes("actions/upload-artifact@v7.0.2")) {
   failures.push("Architecture diagnostics must still be uploaded when blocking validation fails.");
 }
 

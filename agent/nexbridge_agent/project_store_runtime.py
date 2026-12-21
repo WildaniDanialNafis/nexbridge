@@ -26,6 +26,7 @@ class ProjectStoreRuntimeConfig:
     store_root: Path
     socket_path: Path
     executor_socket_path: Path
+    ready_marker: Path
 
 
 def _required(env: dict[str, str], name: str) -> str:
@@ -88,11 +89,20 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
         raise ValueError("Project Store storage and source roots must not contain one another.")
     socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_SOCKET")
     executor_socket_path = _absolute_socket_path(env, "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET")
-    if socket_path == executor_socket_path:
-        raise ValueError("Broker and Executor Project Store sockets must be distinct.")
-    for candidate in (socket_path, executor_socket_path):
+    if socket_path == executor_socket_path or socket_path.parent == executor_socket_path.parent:
+        raise ValueError("Broker and Executor Project Store sockets require distinct paths and parent directories.")
+    ready_marker = Path(_required(env, "NEXBRIDGE_PROJECT_STORE_READY_MARKER"))
+    if (
+        not ready_marker.is_absolute()
+        or ready_marker.is_symlink()
+        or ready_marker.parent != socket_path.parent
+        or not ready_marker.parent.is_dir()
+        or len(os.fsencode(ready_marker)) >= 4096
+    ):
+        raise ValueError("Project Store readiness marker must be a non-symlink file in the Broker socket runtime directory.")
+    for candidate in (socket_path, executor_socket_path, ready_marker):
         if candidate.is_relative_to(source_root) or candidate.is_relative_to(store_root):
-            raise ValueError("Project Store sockets must be outside source and storage roots.")
+            raise ValueError("Project Store sockets and readiness marker must be outside source and storage roots.")
 
     return ProjectStoreRuntimeConfig(
         service_uid=service_uid,
@@ -107,4 +117,5 @@ def load_project_store_config(env: dict[str, str]) -> ProjectStoreRuntimeConfig:
         store_root=store_root,
         socket_path=socket_path,
         executor_socket_path=executor_socket_path,
+        ready_marker=ready_marker,
     )

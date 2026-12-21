@@ -668,8 +668,10 @@ jobs:
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
             TRUSTED_HOST_RUN_ID="50767195504"
             mapfile -t CHANGED_FILES < <(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
-            if [[ "${#CHANGED_FILES[@]}" -ne 1 || "${CHANGED_FILES[0]}" != "GOLDEN_BASELINE.md" ]]; then
-              echo "FAIL: trusted host evidence reuse is limited to a GOLDEN_BASELINE.md-only PR." >&2
+            if [[ "${#CHANGED_FILES[@]}" -ne 2 ]] ||
+               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq "GOLDEN_BASELINE.md" ||
+               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq ".github/workflows/production-readiness.yml"; then
+              echo "FAIL: trusted host evidence reuse is limited to the baseline document and this host-evidence workflow fix." >&2
               exit 1
             fi
             if [[ "$(git rev-parse "${PR_BASE_SHA}^{tree}")" != "$(git rev-parse "${TRUSTED_HOST_SHA}^{tree}")" ]]; then

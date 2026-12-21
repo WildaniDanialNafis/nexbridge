@@ -31,7 +31,11 @@ EXPECTED_WORKSPACE = Path("/home/nafis/actions-runner/_work/nexbridge/nexbridge"
 EXPECTED_REPOSITORY = "WildaniDanialNafis/nexbridge"
 RUNNER_NAME = "nafis"
 PYTHON_VENV = Path("/tmp/nexbridge-host-venv/bin/python")
+RUNNER_TOOL_CACHE = Path("/home/nafis/actions-runner/_work/_tool")
 PYTHON_BIN: Path | None = None
+PYTHON_RUNTIME_SOURCE: Path | None = None
+PYTHON_RUNTIME_HOME: Path | None = None
+PYTHON_SITE_PACKAGES: Path | None = None
 INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
 WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
 REPORT_NAME = "host-acceptance-evidence.json"
@@ -134,7 +138,32 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, pytho
     python_info = resolved_python.stat()
     if not stat.S_ISREG(python_info.st_mode) or python_info.st_uid not in {0, runner.pw_uid} or stat.S_IMODE(python_info.st_mode) & 0o022 or not os.access(resolved_python, os.X_OK):
         fail("Host-test interpreter target must be a root- or runner-owned executable that is not group/world writable.")
+    try:
+        resolved_python.relative_to(RUNNER_TOOL_CACHE)
+    except ValueError:
+        fail("Host-test interpreter must resolve inside the approved runner tool cache.")
     return workspace, runner, python_path
+
+
+def configure_worker_python(root: Path) -> None:
+    global PYTHON_BIN, PYTHON_RUNTIME_SOURCE, PYTHON_RUNTIME_HOME, PYTHON_SITE_PACKAGES
+    resolved_python = PYTHON_VENV.resolve(strict=True)
+    runtime_source = resolved_python.parent.parent
+    try:
+        runtime_source.relative_to(RUNNER_TOOL_CACHE)
+    except ValueError:
+        fail("Python runtime source escaped the approved runner tool cache.")
+    relative_executable = resolved_python.relative_to(runtime_source)
+    runtime_home = root / "python-runtime"
+    runtime_home.mkdir(mode=0o755)
+    os.chown(runtime_home, 0, 0)
+    site_package_candidates = sorted((PYTHON_VENV.parent.parent / "lib").glob("python*/site-packages"))
+    if len(site_package_candidates) != 1 or not site_package_candidates[0].is_dir() or site_package_candidates[0].is_symlink():
+        fail("Host-test venv must contain exactly one real Python site-packages directory.")
+    PYTHON_RUNTIME_SOURCE = runtime_source
+    PYTHON_RUNTIME_HOME = runtime_home
+    PYTHON_BIN = runtime_home / relative_executable
+    PYTHON_SITE_PACKAGES = site_package_candidates[0]
 
 
 def group_id(name: str) -> int:
@@ -357,7 +386,8 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     worker = workspace / WORKER_RELATIVE
     return {
         "PATH": "/usr/bin:/bin",
-        "PYTHONPATH": str(root / "agent"),
+        "PYTHONPATH": os.pathsep.join((str(root / "agent"), str(PYTHON_SITE_PACKAGES))),
+        "PYTHONHOME": str(PYTHON_RUNTIME_HOME),
         "PYTHONDONTWRITEBYTECODE": "1",
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
@@ -386,7 +416,8 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
         "--property=PrivateTmp=yes",
-        "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv /home/nafis/actions-runner/_work/_tool",
+        "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv",
+        f"--property=BindReadOnlyPaths={PYTHON_RUNTIME_SOURCE}:{PYTHON_RUNTIME_HOME}",
         "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
         "--property=RestrictAddressFamilies=AF_UNIX",
         f"--property=ReadWritePaths={root}",
@@ -401,7 +432,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=WorkingDirectory={root}",
     ]
     for key, value in env.items():
-        if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     home = home_override or (root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}"))
     if not home.exists():
@@ -431,7 +462,7 @@ def run_worker(
         env["PATH"] = path_override
     properties = systemd_properties(user, root, workspace, env)
     for key, value in env.items():
-        if key not in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key not in {"PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     unit = "nexbridge-host-" + secrets.token_hex(6)
     command = [
@@ -657,7 +688,8 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "--property=CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE",
             "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
             "--property=PrivateTmp=yes",
-            "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv /home/nafis/actions-runner/_work/_tool",
+            "--property=BindReadOnlyPaths=/tmp/nexbridge-host-venv",
+        f"--property=BindReadOnlyPaths={PYTHON_RUNTIME_SOURCE}:{PYTHON_RUNTIME_HOME}",
             "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
             "--property=RestrictAddressFamilies=AF_UNIX", "--property=PrivateDevices=yes",
             "--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes",
@@ -665,7 +697,8 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "--property=LockPersonality=yes", "--property=RestrictRealtime=yes",
             "--property=KillMode=control-group", "--property=UMask=0077",
             f"--property=ReadWritePaths={root}", f"--property=WorkingDirectory={root}",
-            f"--property=Environment=PYTHONPATH={root / 'agent'}",
+            f"--property=Environment=PYTHONPATH={os.pathsep.join((str(root / \"agent\"), str(PYTHON_SITE_PACKAGES)))}",
+            f"--property=Environment=PYTHONHOME={PYTHON_RUNTIME_HOME}",
             "--property=Environment=PYTHONDONTWRITEBYTECODE=1",
             f"--property=Environment=HOME={root / 'home-nexbridge-project-store'}",
             f"--property=Environment=NEXBRIDGE_WORKSPACE_GID={ids['workspace_gid']}",
@@ -753,6 +786,7 @@ def main() -> int:
     ids = verify_identities()
     root = Path(tempfile.mkdtemp(prefix="nexbridge-host-acceptance.", dir="/run"))
     os.chmod(root, 0o711)
+    configure_worker_python(root)
     listeners = []
     try:
         listeners = setup_fixture(root, ids, workspace)

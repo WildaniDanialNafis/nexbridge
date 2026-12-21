@@ -110,6 +110,7 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
   assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
   const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");
+  assert.match(hostDispatch, /return_run_details=true/);
   assert.match(hostDispatch, /BEFORE_RUN_IDS/);
   assert.match(hostDispatch, /event=workflow_dispatch/);
   assert.match(hostDispatch, /\.display_title/);

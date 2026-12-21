@@ -115,6 +115,10 @@ def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str, pytho
         fail("Checkout HEAD or Git object format does not match the exact candidate.")
     if EXPECTED_REPOSITORY not in remote:
         fail("Checkout origin does not identify the approved NexBridge repository.")
+    for source_directory in (workspace / "scripts", workspace / "agent"):
+        directory_info = source_directory.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode) or source_directory.is_symlink() or directory_info.st_uid != runner.pw_uid:
+            fail("Candidate scripts and Agent source directories must be runner-owned real directories.")
     helper_source = workspace / "scripts" / "nexbridge-host-acceptance-root.py"
     helper_info = helper_source.lstat()
     if not stat.S_ISREG(helper_info.st_mode) or helper_source.is_symlink() or helper_info.st_uid != runner.pw_uid:

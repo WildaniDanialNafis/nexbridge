@@ -25,12 +25,16 @@ if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
     console.log("BLOCKED: privileged target-host acceptance is not run for pull_request events.");
   '
 elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
-  TRUSTED_HOST_BRANCH="security/pinned-root-host-bootstrap"
+  TRUSTED_HOST_BRANCH="main"
   TRUSTED_WORKFLOW="trusted-host-acceptance.yml"
   CANDIDATE_SHA="$GITHUB_SHA"
 
-  git fetch --no-tags origin "refs/heads/${TRUSTED_HOST_BRANCH}:refs/remotes/origin/${TRUSTED_HOST_BRANCH}"
-  TRUSTED_HOST_SHA=$(git rev-parse "refs/remotes/origin/${TRUSTED_HOST_BRANCH}")
+  git fetch --no-tags origin main
+  TRUSTED_HOST_SHA=$(git rev-parse FETCH_HEAD)
+  if [[ "$TRUSTED_HOST_SHA" != "$CANDIDATE_SHA" ]]; then
+    echo "FAIL: main advanced or no longer points to this exact candidate before trusted dispatch." >&2
+    exit 1
+  fi
 
   echo "Dispatching trusted host acceptance for main candidate ${CANDIDATE_SHA}."
   # workflow_dispatch returns HTTP 204 (no run ID in the response). Snapshot
@@ -40,7 +44,7 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   DISPATCH_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   DISPATCH_RESPONSE=$(gh api --method POST \
     "repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/dispatches" \
-    -f "ref=${TRUSTED_HOST_BRANCH}" \
+    -f "ref=main" \
     -f "inputs[candidate_sha]=${CANDIDATE_SHA}" \
     -F "return_run_details=true")
   TRUSTED_HOST_RUN_ID=$(jq -r '.workflow_run_id // empty' <<< "$DISPATCH_RESPONSE" 2>/dev/null || true)
@@ -85,8 +89,9 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   done
 
   if [[ "$(jq -r '.event' <<< "$RUN_INFO")" != "workflow_dispatch" ||
-        "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "$TRUSTED_HOST_BRANCH" ||
-        "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
+        "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "main" ||
+        "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$CANDIDATE_SHA" ||
+        ! [[ "$(jq -r '.actor.login' <<< "$RUN_INFO")" == "WildaniDanialNafis" || "$(jq -r '.actor.login' <<< "$RUN_INFO")" == "github-actions[bot]" ]]; then
     echo "FAIL: trusted host workflow identity or conclusion is invalid (status=$RUN_STATUS, conclusion=${RUN_CONCLUSION:-missing})." >&2
     exit 1
   fi
@@ -123,14 +128,6 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     console.log("PASS: all ten trusted host cases verified for the exact main candidate.");
   '
   HOST_EVIDENCE_CANDIDATE_SHA="$CANDIDATE_SHA"
-elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
-  bash -n scripts/provision-host-acceptance.sh
-  rm -rf /tmp/nexbridge-host-venv
-  python -m venv /tmp/nexbridge-host-venv
-  /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
-  /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
-  bash scripts/run-host-acceptance-fixture.sh --preflight-only
-  sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
 else
   python3 - <<'PY'
 import json
@@ -143,7 +140,7 @@ cases = [
     {
         "test_id": f"HOST-{index:03d}",
         "status": "BLOCKED",
-        "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+        "reason": "Trusted target-host acceptance runs only from the main branch through the owner-gated dispatch workflow; all other events remain unprivileged and BLOCKED.",
         "timestamp": now,
         "environment": {"candidate_sha": sha},
     }

@@ -712,12 +712,12 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact main candidate
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Set up Node.js for evidence verification
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Dispatch and verify trusted host acceptance for this exact candidate
@@ -726,7 +726,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-host-acceptance-event.sh
       - name: Upload verified target-host acceptance evidence
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
           path: host-acceptance-evidence.json

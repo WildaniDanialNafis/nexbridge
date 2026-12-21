@@ -167,6 +167,27 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
         self.assertIsNone(self.controller.received)
 
 
+    def test_rejects_unknown_missing_and_mistyped_workspace_rpc_fields(self) -> None:
+        invalid_requests = []
+        unknown = dict(self.rpc, unexpected_field="must-be-rejected")
+        invalid_requests.append(unknown)
+        missing = dict(self.rpc)
+        missing.pop("package_manifest_sha256")
+        invalid_requests.append(missing)
+        mistyped_uid = dict(self.rpc, executor_uid="1002")
+        invalid_requests.append(mistyped_uid)
+        mistyped_argv = dict(self.rpc, argv="/usr/bin/npm run build")
+        invalid_requests.append(mistyped_argv)
+        mistyped_digest = dict(self.rpc, snapshot_digest=123)
+        invalid_requests.append(mistyped_digest)
+
+        for rpc in invalid_requests:
+            with self.subTest(rpc=rpc):
+                with self.assertRaises((ValueError, PermissionError)):
+                    self._handle(rpc=rpc)
+                self.assertIsNone(self.controller.received)
+
+
     def _round_trip_through_unix_server(self, envelope: dict) -> dict:
         with tempfile.TemporaryDirectory() as directory:
             socket_path = Path(directory) / "executor.sock"

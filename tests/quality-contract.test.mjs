@@ -109,6 +109,12 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(all, /linux-host-verification:\s*\n\s+name: Verify trusted target-host acceptance\s*\n\s+if: \$\{\{ !\(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis'\) \}\}/);
   assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
   assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
+  const privilegedDispatch = all.match(/  main-trusted-host-dispatch:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+  assert.ok(privilegedDispatch.length > 0, "Missing trusted main-only dispatch job");
+  assert.match(privilegedDispatch, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+  assert.match(privilegedDispatch, /actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/);
+  assert.match(privilegedDispatch, /actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
+  assert.doesNotMatch(privilegedDispatch, /uses: actions\/[^@\s]+@v[0-9]/);
   const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");
   const trustedWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
   assert.match(all, /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/);

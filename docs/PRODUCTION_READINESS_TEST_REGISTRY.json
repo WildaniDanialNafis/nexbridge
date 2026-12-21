@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "7061c3aae66f44e0272e5d5a2c7300d6be8c2be479ca6ba1d7bd83d0c4e802d8",
+  "matrix_blob_sha": "0929a39bcc15ef9eb96b34feb705fdc40d0a46e48e444d8abd5980bc662eae20",
   "tests": [
     {
       "test_id": "BASE-001",

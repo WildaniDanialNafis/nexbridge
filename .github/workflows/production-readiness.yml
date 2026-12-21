@@ -824,3 +824,4 @@ jobs:
 
 # Trigger controlled host acceptance after administrator bootstrap and preflight.
 # Keep the fixture runtime loader path covered by the pinned root controller.
+# Revalidate host fixture prerequisites and restart diagnostics.

@@ -224,15 +224,15 @@ def source_fd(root: Path) -> None:
     granted_root = fixture_path(root, "descriptor-grants")
     project = granted_root / "workspace"
     child_code = (
-        "import json,os,sys\\n"
-        "targets={os.path.realpath(sys.argv[1]),os.path.realpath(sys.argv[2])}\\n"
-        "leaks=[]\\n"
-        "for fd in os.listdir('/proc/self/fd'):\\n"
-        "    try:\\n"
-        "        target=os.path.realpath('/proc/self/fd/'+fd)\\n"
-        "        if target in targets: leaks.append(target)\\n"
-        "    except OSError: pass\\n"
-        "print('source_descriptor_leaks='+json.dumps(leaks))\\n"
+        "import json,os,sys\n"
+        "targets={os.path.realpath(sys.argv[1]),os.path.realpath(sys.argv[2])}\n"
+        "leaks=[]\n"
+        "for fd in os.listdir('/proc/self/fd'):\n"
+        "    try:\n"
+        "        target=os.path.realpath('/proc/self/fd/'+fd)\n"
+        "        if target in targets: leaks.append(target)\n"
+        "    except OSError: pass\n"
+        "print('source_descriptor_leaks='+json.dumps(leaks))\n"
         "sys.exit(1 if leaks else 0)"
     )
     argv = ["/usr/bin/python3", "-c", child_code, source_root, source_file]

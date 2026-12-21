@@ -75,6 +75,13 @@ class ExecutorRequestHandler:
                 raise ValueError("Executor handler and process controller must share one grant authority.")
             if process_controller.granted_root != resolved_root:
                 raise ValueError("Executor handler and process controller must share one grant root.")
+            if (
+                command_builder is None
+                or process_controller.process_table.command_builder is not command_builder
+            ):
+                raise ValueError(
+                    "Executor handler and process controller must share one configured command sandbox."
+                )
         self.granted_root = resolved_root
         self.broker_uid = broker_uid
         self.authority = authority

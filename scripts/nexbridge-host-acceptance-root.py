@@ -749,6 +749,8 @@ def main() -> int:
     try:
         listeners = setup_fixture(root, ids, workspace)
         cases = run_host_cases(workspace, root, ids, sys.argv[2])
+        landlock_case = next((item for item in cases if item["test_id"] == "HOST-005"), None)
+        landlock_abi = landlock_case.get("evidence", {}).get("landlock_abi") if landlock_case and landlock_case["status"] == "PASS" else None
         report = {
             "schema_version": 1,
             "repository": EXPECTED_REPOSITORY,
@@ -757,7 +759,7 @@ def main() -> int:
             "host": {
                 "kernel": platform.release(),
                 "architecture": platform.machine(),
-                "landlock_abi": None,
+                "landlock_abi": landlock_abi,
                 "root_helper_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             },
             "cases": cases,

@@ -468,7 +468,10 @@ def run_worker(
     command = [
         "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
         f"--unit={unit}", *properties, "--",
-        str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+        # systemd resolves ExecStart before entering the service mount namespace.
+        # /usr/bin/env is host-visible; it execs the mapped interpreter after
+        # ProtectHome and BindReadOnlyPaths have established the sandbox.
+        "/usr/bin/env", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
     ]
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
@@ -501,7 +504,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
         properties = systemd_properties(user, root, workspace, env)
         command = [
             "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
-            *properties, "--", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+            *properties, "--", "/usr/bin/env", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
         ]
     run_checked(command, timeout=20)
     return unit

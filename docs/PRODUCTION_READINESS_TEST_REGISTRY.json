@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "c0e265561d2490cd9ef52abf2c925c8a0542325032b21f2444f0a1022d925db6",
+  "matrix_blob_sha": "4d43313e7879b0f81b631b540d91f520bbbda322f89563dafc3639cf06930161",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -2652,7 +2652,7 @@
     {
       "test_id": "QUAL-009",
       "priority": "High",
-      "requirement": "CI token is read-only and workflow cannot push code",
+      "requirement": "Workflow dispatch write permission is isolated to the owner-only main job; PR and host-verification jobs remain read-only",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
@@ -2661,12 +2661,12 @@
           "mapping_id": "qual-009-quality-contract",
           "kind": "automated",
           "test_path": "tests/quality-contract.test.mjs",
-          "test_selector": "QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "test_selector": "QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job",
           "assertion_id": "qual-009.assertion",
           "command": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
           "ci_job": "application-quality",
           "report_path": "test-results/quality-contract-junit.xml",
-          "report_identity": "test QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "report_identity": "test QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job",
           "layer": "L4",
           "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
           "evidence_format": "junit",

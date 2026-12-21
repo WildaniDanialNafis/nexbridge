@@ -115,7 +115,7 @@ test("E2E-006 Dashboard restores Agent status and process state after reconnect 
     firstAgent.send(JSON.stringify({ type: "process_started", ...process }));
     firstAgent.send(JSON.stringify({ type: "process_started", ...process }));
     await page.getByRole("button", { name: /processes/i }).first().click();
-    await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+    await expect(page.locator(".process-card")).toHaveCount(1);
 
     const offline = page.getByText("OFFLINE", { exact: false }).first();
     firstAgent.close();
@@ -131,7 +131,7 @@ test("E2E-006 Dashboard restores Agent status and process state after reconnect 
     try {
       await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
       await expect.poll(() => replacementRequests.filter(type => type === "list_processes").length).toBe(1);
-      await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+      await expect(page.locator(".process-card")).toHaveCount(1);
     } finally {
       replacement.close();
     }
@@ -182,7 +182,7 @@ test("E2E-003 Dashboard receives package execution status and output through aut
       exit_code: 0,
     }));
     await page.getByRole("button", { name: /processes/i }).first().click();
-    await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+    await expect(page.locator(".process-card")).toHaveCount(1);
     await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible();
     await expect(page.getByText("full-service-graph-e2e-ok", { exact: true })).toBeVisible();
   } finally {

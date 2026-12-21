@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Unprivileged worker for the controlled NexBridge Ubuntu host acceptance fixture.
+
+This file is always launched as the specific service identity under test. The
+root-owned host controller creates the fixture and never executes this module
+with UID 0.
+"""
+from __future__ import annotations
+
+import argparse
+import array
+import asyncio
+import ctypes
+import errno
+import json
+import os
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def fixture_path(root: Path, name: str) -> Path:
+    path = root / name
+    require(path.exists() or path.is_symlink(), f"fixture path missing: {name}")
+    return path
+
+
+def report(*assertions: str) -> None:
+    print(json.dumps({"assertions": list(assertions), "uid": os.getuid(), "gid": os.getgid()}, sort_keys=True))
+
+
+def access_agent(root: Path) -> None:
+    source = fixture_path(root, "source")
+    store = fixture_path(root, "store-private")
+    key = fixture_path(root, "approval-key")
+    socket_path = fixture_path(root, "executor.sock")
+    denied = []
+
+    try:
+        os.open(source / "secret.txt", os.O_RDONLY)
+    except PermissionError:
+        denied.append("source-read-denied")
+    else:
+        raise AssertionError("Agent unexpectedly read the source project.")
+
+    try:
+        os.listdir(store)
+    except PermissionError:
+        denied.append("project-store-internals-denied")
+    else:
+        raise AssertionError("Agent unexpectedly listed Project Store internals.")
+
+    try:
+        os.open(key, os.O_RDONLY)
+    except PermissionError:
+        denied.append("broker-signing-key-denied")
+    else:
+        raise AssertionError("Agent unexpectedly read Broker signing material.")
+
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        try:
+            connection.connect(str(socket_path))
+        except PermissionError:
+            denied.append("executor-socket-denied")
+        else:
+            raise AssertionError("Agent unexpectedly connected to Executor IPC.")
+    finally:
+        connection.close()
+
+    require(len(denied) == 4, "Not all Agent access boundaries were denied.")
+    report(*denied)
+
+
+def access_executor(root: Path) -> None:
+    source = fixture_path(root, "source")
+    key = fixture_path(root, "approval-key")
+    workspace = fixture_path(root, "executor-workspace")
+    socket_path = fixture_path(root, "executor.sock")
+    denied = []
+
+    try:
+        os.open(source / "secret.txt", os.O_RDONLY)
+    except PermissionError:
+        denied.append("source-read-denied")
+    else:
+        raise AssertionError("Executor unexpectedly read the mutable source project.")
+
+    try:
+        os.open(key, os.O_RDONLY)
+    except PermissionError:
+        denied.append("broker-signing-key-denied")
+    else:
+        raise AssertionError("Executor unexpectedly read Broker signing material.")
+
+    probe = workspace / "executor-write-probe"
+    probe.write_text("workspace-write-ok", encoding="utf-8")
+    require(probe.read_text(encoding="utf-8") == "workspace-write-ok", "Executor workspace read/write failed.")
+
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        connection.connect(str(socket_path))
+    finally:
+        connection.close()
+
+    require(len(denied) == 2, "Executor source/key boundary checks did not run.")
+    report(*denied, "authorized-executor-ipc-connect", "workspace-read-write")
+
+
+def fd_server(root: Path) -> None:
+    socket_path = fixture_path(root, "fd-transfer.sock")
+    workspace = fixture_path(root, "fd-transfer-workspace")
+    expected_executor_uid = int(os.environ["NEXBRIDGE_EXPECTED_EXECUTOR_UID"])
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(str(socket_path))
+        os.chmod(socket_path, 0o600)
+        server.listen(1)
+        connection, _ = server.accept()
+        with connection:
+            peer = _peer_uid(connection)
+            require(peer == expected_executor_uid, f"SCM_RIGHTS peer UID mismatch: {peer}")
+            descriptor = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                payload = array.array("i", [descriptor])
+                sent = connection.sendmsg([b"nexbridge-workspace-fd"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, payload)])
+                require(sent > 0, "SCM_RIGHTS descriptor transfer sent no payload.")
+            finally:
+                os.close(descriptor)
+    finally:
+        server.close()
+        try:
+            socket_path.unlink()
+        except FileNotFoundError:
+            pass
+    report("executor-peer-uid-verified", "workspace-directory-fd-transferred-with-scm-rights")
+
+
+def _peer_uid(connection: socket.socket) -> int:
+    raw = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    return int.from_bytes(raw[4:8], byteorder=sys.byteorder, signed=False)
+
+
+def fd_client(root: Path) -> None:
+    socket_path = fixture_path(root, "fd-transfer.sock")
+    expected_store_uid = int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"])
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    descriptor = -1
+    try:
+        connection.connect(str(socket_path))
+        peer = _peer_uid(connection)
+        require(peer == expected_store_uid, f"Project Store peer UID mismatch: {peer}")
+        message, ancillary, _flags, _address = connection.recvmsg(256, socket.CMSG_SPACE(array.array("i").itemsize))
+        require(message == b"nexbridge-workspace-fd", "Unexpected SCM_RIGHTS response payload.")
+        for level, kind, data in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                received = array.array("i")
+                received.frombytes(data[: received.itemsize])
+                if received:
+                    descriptor = received[0]
+                    break
+        require(descriptor >= 0, "Executor did not receive a workspace directory descriptor.")
+        info = os.fstat(descriptor)
+        require(stat.S_ISDIR(info.st_mode), "Transferred workspace descriptor is not a directory.")
+        marker = os.open("workspace-marker.txt", os.O_RDONLY, dir_fd=descriptor)
+        try:
+            value = os.read(marker, 128).decode("utf-8")
+        finally:
+            os.close(marker)
+        require(value == "workspace-fd-transfer-ok", "Transferred workspace descriptor did not expose the expected file.")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        connection.close()
+    report("project-store-peer-uid-verified", "executor-received-directory-fd", "workspace-accessed-through-received-fd")
+
+
+def source_fd(root: Path) -> None:
+    from nexbridge_agent.approval_protocol import ApprovalRequest, HMACGrantAuthority
+    from nexbridge_agent.executor_service import ExecutorRequestHandler
+    from nexbridge_agent.unix_ipc import receive_json, send_json
+
+    source_path = fixture_path(root, "source-fd-secret.txt").resolve()
+    source_fd_number = int(os.environ["NEXBRIDGE_SOURCE_FD"])
+    require(os.path.realpath(f"/proc/self/fd/{source_fd_number}") == str(source_path), "Source descriptor was not deliberately present in the Executor parent fixture.")
+    require(os.read(source_fd_number, 64) == b"descriptor-boundary-secret", "Could not read the controlled source descriptor.")
+
+    granted_root = fixture_path(root, "descriptor-grants")
+    project = fixture_path(root, "descriptor-workspace")
+    argv = [
+        "/usr/bin/python3",
+        "-c",
+        (
+            "import json,os,sys; target=os.path.realpath(sys.argv[1]); leaks=[]; "
+            "forbidden=[]; "
+            "for fd in os.listdir('/proc/self/fd'):\n"
+            " try:\n"
+            "  if os.path.realpath('/proc/self/fd/'+fd)==target: leaks.append(fd)\n"
+            " except OSError: pass\n"
+            "print('source_fd_leaks='+json.dumps(leaks)); sys.exit(1 if leaks else 0)"
+        ),
+        str(source_path),
+    ]
+    request = ApprovalRequest.create(
+        request_id="host-fd-boundary-0001",
+        project_path=project,
+        granted_root=granted_root,
+        operation="command_console",
+        argv=argv,
+        working_directory=project,
+    )
+    authority = HMACGrantAuthority(b"h" * 32, "host-fd-boundary")
+    grant = authority.issue(request)
+    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority)
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        send_json(client, {
+            "request": {
+                "request_id": request.request_id,
+                "project_path": request.project_path,
+                "operation": request.operation,
+                "argv": argv,
+                "cwd": request.project_path,
+            },
+            "grant": grant.token,
+        })
+        result = handler.handle(server)
+        require(result.get("ok") is True and result.get("exit_code") == 0, f"Executor child inherited a source descriptor or failed: {result}")
+        require("source_fd_leaks=[]" in result.get("output", ""), "Executor child descriptor table still exposes the source descriptor.")
+    finally:
+        client.close()
+        server.close()
+    report("source-fd-present-only-in-controlled-executor-parent", "actual-executor-request-handler-used", "executor-child-close-fds-verified")
+
+
+def landlock(root: Path) -> None:
+    source = fixture_path(root, "landlock-source")
+    workspace = fixture_path(root, "landlock-workspace")
+    source_file = source / "secret.txt"
+    workspace_file = workspace / "allowed.txt"
+    require(source_file.read_text(encoding="utf-8") == "landlock-source-secret", "Landlock source fixture is not readable before restriction.")
+
+    class RulesetAttr(ctypes.Structure):
+        _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+
+    class PathBeneathAttr(ctypes.Structure):
+        _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int)]
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    handled = (1 << 16) - 1
+    attr = RulesetAttr(handled)
+    ruleset_fd = libc.syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if ruleset_fd < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), "landlock_create_ruleset")
+    workspace_fd = os.open(workspace, getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY)
+    try:
+        rule = PathBeneathAttr(handled, workspace_fd)
+        added = libc.syscall(445, ruleset_fd, 1, ctypes.byref(rule), 0)
+        if added < 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), "landlock_add_rule")
+        if libc.prctl(38, 1, 0, 0, 0) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), "PR_SET_NO_NEW_PRIVS")
+        restricted = libc.syscall(446, ruleset_fd, 0)
+        if restricted < 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), "landlock_restrict_self")
+    finally:
+        os.close(workspace_fd)
+        os.close(ruleset_fd)
+
+    try:
+        os.open(source_file, os.O_RDONLY)
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("Landlock did not deny source-file reads.")
+    descriptor = os.open(workspace_file, os.O_WRONLY | os.O_TRUNC)
+    try:
+        os.write(descriptor, b"landlock-workspace-write-ok")
+    finally:
+        os.close(descriptor)
+    require(workspace_file.read_text(encoding="utf-8") == "landlock-workspace-write-ok", "Landlock did not preserve authorized workspace access.")
+    report("landlock-ruleset-applied-to-current-process", "source-read-denied-by-kernel", "authorized-workspace-write-allowed")
+
+
+def _project_store(root: Path):
+    from nexbridge_agent.project_store import ProjectStore
+
+    workspace_gid = int(os.environ["NEXBRIDGE_WORKSPACE_GID"])
+    project_write_gid = int(os.environ["NEXBRIDGE_PROJECT_WRITE_GID"])
+    return ProjectStore(
+        source_root=fixture_path(root, "project-store-source"),
+        store_root=fixture_path(root, "project-store-store"),
+        workspace_gid=workspace_gid,
+        project_write_gid=project_write_gid,
+    )
+
+
+def project_store_links(root: Path) -> None:
+    source = fixture_path(root, "project-store-source") / "fixture"
+    external = fixture_path(root, "project-store-external.txt")
+    store = _project_store(root)
+    symlink = source / "unsafe-link"
+    symlink.symlink_to(external)
+    try:
+        try:
+            store.create_snapshot("fixture")
+        except Exception:
+            pass
+        else:
+            raise AssertionError("Project Store accepted a symlink entry.")
+    finally:
+        symlink.unlink(missing_ok=True)
+
+    hardlink = source / "unsafe-hardlink"
+    os.link(source / "package.json", hardlink)
+    try:
+        try:
+            store.create_snapshot("fixture")
+        except Exception:
+            pass
+        else:
+            raise AssertionError("Project Store accepted a hard-linked file.")
+    finally:
+        hardlink.unlink(missing_ok=True)
+    report("project-store-rejected-symlink-entry", "project-store-rejected-hardlink-alias")
+
+
+def project_store_mount(root: Path) -> None:
+    store = _project_store(root)
+    try:
+        store.create_snapshot("fixture")
+    except Exception as exc:
+        require("bind mounts and mount crossings" in str(exc), f"Unexpected mount-crossing rejection: {type(exc).__name__}: {exc}")
+    else:
+        raise AssertionError("Project Store accepted a bind-mount crossing.")
+    report("project-store-statx-mount-id-detected-bind-mount", "project-store-rejected-mount-crossing")
+
+
+def process_tree(root: Path) -> None:
+    from nexbridge_agent.executor_processes import ExecutorProcessTable
+
+    workspace = fixture_path(root, "executor-workspace")
+    state = fixture_path(root, "executor-state")
+    pid_file = fixture_path(root, "executor-run") / "grandchild.pid"
+    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3")
+    child_code = (
+        "import subprocess,sys,time; "
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        "open(sys.argv[1],'w').write(str(child.pid)); time.sleep(60)"
+    )
+    started = table.start(
+        project=workspace,
+        argv=["/usr/bin/python3", "-c", child_code, str(pid_file)],
+        environment={"PATH": "/usr/bin:/bin", "HOME": str(fixture_path(root, "home-executor"))},
+        script="host-process-tree",
+        package_manager="python",
+    )
+    deadline = time.monotonic() + 5
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    require(pid_file.exists(), "Executor child process did not create its grandchild PID.")
+    grandchild_pid = int(pid_file.read_text(encoding="utf-8"))
+    stopped = table.stop(process_id=started["process_id"], project=workspace, grace_seconds=0.2)
+    require(stopped["status"] == "stopped", "Executor process controller did not record stopped state.")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        proc_stat = Path(f"/proc/{grandchild_pid}/stat")
+        if not proc_stat.exists():
+            break
+        try:
+            state_value = proc_stat.read_text(encoding="utf-8").split()[2]
+        except (OSError, IndexError):
+            break
+        if state_value == "Z":
+            break
+        time.sleep(0.05)
+    proc_stat = Path(f"/proc/{grandchild_pid}/stat")
+    if proc_stat.exists():
+        try:
+            state_value = proc_stat.read_text(encoding="utf-8").split()[2]
+        except (OSError, IndexError):
+            state_value = "gone"
+        require(state_value in {"Z", "gone"}, "Executor left a live descendant after process-group stop.")
+    table.shutdown()
+    report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "process-table-recorded-stopped")
+
+
+def executor_restart(root: Path) -> None:
+    from nexbridge_agent.executor_processes import ExecutorProcessTable
+
+    state = fixture_path(root, "executor-restart-state")
+    run_dir = fixture_path(root, "executor-restart-run")
+    workspace = fixture_path(root, "executor-workspace")
+    started_file = run_dir / "started.json"
+    recovered_file = run_dir / "recovered.json"
+    history = state / "process-history.sqlite3"
+
+    if not started_file.exists():
+        table = ExecutorProcessTable(history_path=history)
+        started = table.start(
+            project=workspace,
+            argv=["/usr/bin/sleep", "120"],
+            environment={"PATH": "/usr/bin:/bin", "HOME": str(fixture_path(root, "home-executor"))},
+            script="host-restart",
+            package_manager="systemd-fixture",
+        )
+        started_file.write_text(json.dumps({"process_id": started["process_id"]}), encoding="utf-8")
+        report("executor-systemd-service-started", "durable-process-history-record-created")
+        time.sleep(600)
+        return
+
+    previous = json.loads(started_file.read_text(encoding="utf-8"))
+    table = ExecutorProcessTable(history_path=history)
+    recovered = table.read(process_id=previous["process_id"], project=workspace, after_sequence=0)
+    require(recovered["status"] == "failed" and recovered["exit_code"] == 255, f"Executor restart did not recover interrupted process history: {recovered}")
+    require(any("Executor restarted" in item["line"] for item in recovered["lines"]), "Executor restart recovery event was not persisted.")
+    recovered_file.write_text(json.dumps({"process_id": previous["process_id"], "status": recovered["status"], "exit_code": recovered["exit_code"]}), encoding="utf-8")
+    table.shutdown()
+    report("executor-systemd-service-restarted", "interrupted-process-recovered-as-failed", "durable-history-survived-service-restart")
+    time.sleep(600)
+
+
+def broker_restart(root: Path) -> None:
+    from nexbridge_agent.approval_protocol import HMACGrantAuthority
+    from nexbridge_agent.broker_service import OwnerBrokerServer
+
+    state = fixture_path(root, "broker-restart-state")
+    grants = fixture_path(root, "broker-restart-grants")
+    marker = fixture_path(root, "broker-restart-run") / "first-started"
+    recovered = fixture_path(root, "broker-restart-run") / "replay-blocked"
+
+    class Prompt:
+        async def approve(self, **_kwargs):
+            return False
+
+    server = OwnerBrokerServer(
+        socket_name="@nexbridge-host-restart-fixture",
+        agent_uid=int(os.environ["NEXBRIDGE_EXPECTED_AGENT_UID"]),
+        executor_socket_name=str(root / "executor.sock"),
+        executor_uid=int(os.environ["NEXBRIDGE_EXPECTED_EXECUTOR_UID"]),
+        granted_root=grants,
+        granted_projects={"fixture"},
+        prompt=Prompt(),
+        authority=HMACGrantAuthority(b"b" * 32, "host-broker-systemd-restart"),
+        state_dir=state,
+    )
+    if not marker.exists():
+        server._claim_request_id("host-broker-replay-guard-0001")
+        marker.write_text("claimed", encoding="utf-8")
+        report("broker-systemd-service-started", "durable-request-claim-created")
+        time.sleep(600)
+        return
+
+    try:
+        server._claim_request_id("host-broker-replay-guard-0001")
+    except PermissionError as exc:
+        require("sudah pernah diproses" in str(exc), f"Broker rejected replay for an unexpected reason: {exc}")
+    else:
+        raise AssertionError("Broker accepted a request ID already claimed before systemd restart.")
+    recovered.write_text("replay-blocked", encoding="utf-8")
+    report("broker-systemd-service-restarted", "previous-request-replay-denied-after-restart")
+    time.sleep(600)
+
+
+async def fail_closed(root: Path) -> None:
+    from nexbridge_agent.sandbox import verify_sandbox
+
+    project = fixture_path(root, "fail-closed-project")
+    try:
+        await verify_sandbox(project)
+    except RuntimeError as exc:
+        require("Eksekusi Agent dinonaktifkan" in str(exc), f"Sandbox failure did not fail closed: {exc}")
+    else:
+        raise AssertionError("Sandbox preflight accepted an unavailable systemd security backend.")
+    report("actual-sandbox-preflight-executed", "unavailable-systemd-backend-caused-fail-closed-startup")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("case", choices=[
+        "access-agent", "access-executor", "fd-server", "fd-client", "source-fd",
+        "landlock", "project-store-links", "project-store-mount", "process-tree",
+        "executor-restart", "broker-restart", "fail-closed",
+    ])
+    parser.add_argument("fixture", type=Path)
+    args = parser.parse_args()
+    root = args.fixture.resolve(strict=True)
+    require(os.geteuid() != 0, "Host acceptance worker must never run as root.")
+
+    dispatch = {
+        "access-agent": access_agent,
+        "access-executor": access_executor,
+        "fd-server": fd_server,
+        "fd-client": fd_client,
+        "source-fd": source_fd,
+        "landlock": landlock,
+        "project-store-links": project_store_links,
+        "project-store-mount": project_store_mount,
+        "process-tree": process_tree,
+        "executor-restart": executor_restart,
+        "broker-restart": broker_restart,
+    }
+    if args.case == "fail-closed":
+        asyncio.run(fail_closed(root))
+    else:
+        dispatch[args.case](root)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(json.dumps({"error": type(exc).__name__, "message": str(exc), "uid": os.getuid()}), file=sys.stderr)
+        raise

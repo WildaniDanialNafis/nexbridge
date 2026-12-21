@@ -80,3 +80,63 @@ test("E2E-002 Dashboard folder refresh handles a simulated Agent peer through th
     agent.close();
   }
 });
+
+
+test("E2E-006 Dashboard restores Agent status and process state after reconnect without duplicate events", async ({ page }) => {
+  const process = {
+    process_id: "e2e-reconnect-process-00000001",
+    project: "demo",
+    script: "e2e",
+    package_manager: "npm",
+    command: "npm run e2e",
+    cwd: "/workspace/demo",
+    pid: 4312,
+    started_at: "2026-12-21T00:00:00.000Z",
+    status: "running" as const,
+    exit_code: null,
+    kind: "script" as const,
+  };
+  const respond = (socket: WebSocket, event: MessageEvent) => {
+    let message: { type?: string; request_id?: string };
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (message.type === "list_projects") {
+      socket.send(JSON.stringify({ type: "projects_list", request_id: message.request_id, projects: [] }));
+    } else if (message.type === "list_processes") {
+      socket.send(JSON.stringify({ type: "processes_list", request_id: message.request_id, processes: [process] }));
+    } else if (message.type === "list_folders") {
+      socket.send(JSON.stringify({ type: "folder_list", request_id: message.request_id, folders: [] }));
+    }
+  };
+
+  await page.goto("/");
+  const firstAgent = await connectAgent();
+  firstAgent.addEventListener("message", event => respond(firstAgent, event));
+  try {
+    await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+    firstAgent.send(JSON.stringify({ type: "process_started", ...process }));
+    firstAgent.send(JSON.stringify({ type: "process_started", ...process }));
+    await page.getByRole("button", { name: /processes/i }).first().click();
+    await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+
+    const offline = page.getByText("OFFLINE", { exact: false }).first();
+    firstAgent.close();
+    await expect(offline).toBeVisible();
+
+    const replacementRequests: string[] = [];
+    const replacement = await connectAgent(event => {
+      let message: { type?: string; request_id?: string };
+      try { message = JSON.parse(String(event.data)); } catch { return; }
+      if (typeof message.type === "string") replacementRequests.push(message.type);
+      respond(replacement, event);
+    });
+    try {
+      await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+      await expect.poll(() => replacementRequests.filter(type => type === "list_processes").length).toBe(1);
+      await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+    } finally {
+      replacement.close();
+    }
+  } finally {
+    if (firstAgent.readyState === WebSocket.OPEN) firstAgent.close();
+  }
+});

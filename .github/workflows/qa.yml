@@ -51,9 +51,6 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
 
-      - name: Install pinned Playwright test types required by the TypeScript build
-        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
-
       - name: Report dependency audit findings
         run: |
           npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true

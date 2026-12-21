@@ -110,6 +110,17 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
   assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
   const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");
+  const trustedWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
+  assert.match(all, /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/);
+  assert.match(hostDispatch, /TRUSTED_HOST_BRANCH="main"/);
+  assert.match(hostDispatch, /-f "ref=main"/);
+  assert.doesNotMatch(hostDispatch, /sudo -n|security\/pinned-root-host-bootstrap/);
+  assert.match(trustedWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(trustedWorkflow, /GITHUB_WORKFLOW_SHA" = "\$CANDIDATE_SHA/);
+  assert.match(trustedWorkflow, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+  assert.match(trustedWorkflow, /uses: actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
+  assert.match(trustedWorkflow, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
+  assert.doesNotMatch(trustedWorkflow, /security\/pinned-root-host-bootstrap/);
   assert.match(hostDispatch, /return_run_details=true/);
   assert.match(hostDispatch, /BEFORE_RUN_IDS/);
   assert.match(hostDispatch, /event=workflow_dispatch/);

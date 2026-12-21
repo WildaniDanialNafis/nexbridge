@@ -9,6 +9,8 @@ on:
       - "security/**"
       - "test/**"
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       host_evidence_json:
@@ -24,7 +26,7 @@ env:
   NODE_OPTIONS: --throw-deprecation
 
 concurrency:
-  group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -661,16 +663,26 @@ jobs:
             PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
             PR_HEAD_REF=$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")
             export PR_HEAD_SHA
-            OWNER="${GITHUB_REPOSITORY%%/*}"
-            DEADLINE=$((SECONDS + 900))
+            DEADLINE=$((SECONDS + 300))
             RUN_ID=""
+            RUN_CONCLUSION=""
             while (( SECONDS < DEADLINE )); do
               RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
-              RUN_ID=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" --arg owner "$OWNER" '.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .actor.login == $owner and .status == "completed") | select(.conclusion == "success") | .id' <<< "$RUNS" | head -n1)
-              [[ -n "$RUN_ID" ]] && break
-              sleep 15
+              RUN_INFO=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .status == "completed") | {id, conclusion}] | first // empty | [.id, .conclusion] | @tsv' <<< "$RUNS")
+              if [[ -n "$RUN_INFO" ]]; then
+                IFS=$'\\t' read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
+                if [[ "$RUN_CONCLUSION" != "success" ]]; then
+                  echo "Exact candidate push workflow $RUN_ID completed with conclusion=$RUN_CONCLUSION; refusing to wait for a success that cannot occur." >&2
+                  exit 1
+                fi
+                break
+              fi
+              sleep 10
             done
-            test -n "$RUN_ID" || { echo "No successful trusted push acceptance for exact PR head $PR_HEAD_SHA" >&2; exit 1; }
+            if [[ -z "$RUN_ID" ]]; then
+              echo "Timed out after 5 minutes waiting for the exact candidate push workflow for $PR_HEAD_SHA." >&2
+              exit 1
+            fi
             mkdir -p host-attestation
             gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
             node --input-type=module <<'NODE'

@@ -283,7 +283,7 @@ def source_fd(root: Path) -> None:
                 "argv": argv,
                 "cwd": request.project_path,
             },
-            "grant": grant,
+            "grant": grant.token,
         })
         result = handler.handle(server)
     finally:

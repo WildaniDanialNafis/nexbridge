@@ -59,7 +59,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
 | OS-001 | Critical | Agent, Broker, Project Store and Executor identities are distinct as designed | Host identity acceptance |
-| OS-002 | Critical | Unix socket peer credentials enforce the expected UID | `test_access_identity.py`, `test_unix_ipc.py` (`SO_PEERCRED`, wrong UID); runtime multi-identity integration still required |
+| OS-002 | Critical | Unix socket peer credentials enforce the expected UID | `test_readiness_requirement_mappings.py::test_os_002_peer_credentials_are_kernel_derived` verifies kernel-derived credentials and uses a real Executor Unix socket to reject a connection whose kernel UID differs from the configured Broker UID. |
 | OS-003 | Critical | Socket owner, group and mode reject unauthorized peers | IPC tests + host |
 | OS-004 | Critical | Executor privilege drop occurs before untrusted child execution | launcher integration |
 | OS-005 | Critical | Landlock rules are applied before child exec and failure is fail-closed | `test_landlock.py` + runtime integration |

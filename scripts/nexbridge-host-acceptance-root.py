@@ -731,16 +731,24 @@ def main() -> int:
         except FileNotFoundError:
             existing = None
         if existing is not None:
-            if not stat.S_ISREG(existing.st_mode) or existing.st_uid != runner.pw_uid:
-                fail("Existing host evidence output is not a runner-owned regular file.")
+            if not stat.S_ISREG(existing.st_mode):
+                fail("Existing host evidence output is not a regular file.")
             report_path.unlink()
         temporary = workspace / (REPORT_NAME + ".tmp")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
         try:
-            os.write(fd, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            temporary_info = temporary.lstat()
+        except FileNotFoundError:
+            temporary_info = None
+        if temporary_info is not None:
+            if not stat.S_ISREG(temporary_info.st_mode):
+                fail("Temporary host evidence output is not a regular file.")
+            temporary.unlink()
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o444)
+        try:
+            os.write(fd, (json.dumps(report, indent=2, sort_keys=True) + "\\n").encode("utf-8"))
             os.fsync(fd)
-            os.fchown(fd, runner.pw_uid, runner.pw_gid)
-            os.fchmod(fd, 0o644)
+            os.fchown(fd, 0, 0)
+            os.fchmod(fd, 0o444)
         finally:
             os.close(fd)
         os.replace(temporary, report_path)

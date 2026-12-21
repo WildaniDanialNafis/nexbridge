@@ -517,6 +517,15 @@ def broker_restart(root: Path) -> None:
     grants = fixture_path(root, "broker-restart-grants")
     marker = fixture_path(root, "broker-restart-run") / "first-started"
     recovered = fixture_path(root, "broker-restart-run") / "replay-blocked"
+    expected_uid = int(os.environ["NEXBRIDGE_EXPECTED_BROKER_UID"])
+    expected_gid = int(os.environ["NEXBRIDGE_EXPECTED_BROKER_GID"])
+    expected_groups = {
+        int(os.environ["NEXBRIDGE_APPROVAL_GID"]),
+        int(os.environ["NEXBRIDGE_EXECUTOR_RPC_GID"]),
+    }
+    require(os.getuid() == expected_uid, "Broker runtime effective UID does not match the approved owner identity.")
+    require(os.getgid() == expected_gid, "Broker runtime effective GID does not match the approved owner identity.")
+    require(set(os.getgroups()) == expected_groups, "Broker runtime supplementary groups are not restricted to approval and Executor IPC.")
 
     class Prompt:
         async def approve(self, **_kwargs):
@@ -536,7 +545,7 @@ def broker_restart(root: Path) -> None:
     if not marker.exists():
         server._claim_request_id("host-broker-replay-guard-0001")
         marker.write_text("claimed", encoding="utf-8")
-        report("broker-systemd-service-started", "durable-request-claim-created")
+        report("broker-owner-uid-gid-verified", "broker-runtime-supplementary-groups-exact", "broker-systemd-service-started", "durable-request-claim-created")
         time.sleep(600)
         return
 
@@ -547,7 +556,7 @@ def broker_restart(root: Path) -> None:
     else:
         raise AssertionError("Broker accepted a request ID already claimed before systemd restart.")
     recovered.write_text("replay-blocked", encoding="utf-8")
-    report("broker-systemd-service-restarted", "previous-request-replay-denied-after-restart")
+    report("broker-owner-uid-gid-verified", "broker-runtime-supplementary-groups-exact", "broker-systemd-service-restarted", "previous-request-replay-denied-after-restart")
     time.sleep(600)
 
 

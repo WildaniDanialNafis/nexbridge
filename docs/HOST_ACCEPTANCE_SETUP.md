@@ -13,7 +13,7 @@ The trusted target is the Ubuntu machine running the self-hosted GitHub Actions 
 After this bootstrap change is reviewed and merged into `test/go-decision-contract`, let the runner check out that candidate. Then run the following once from the checkout:
 
 ```bash
-cd ~/Downloads/nexbridge
+cd /home/nafis/actions-runner/_work/nexbridge/nexbridge
 git fetch origin test/go-decision-contract
 git switch test/go-decision-contract
 git pull --ff-only origin test/go-decision-contract
@@ -38,7 +38,6 @@ After the one-time apply, run:
 
 ```bash
 sudo bash scripts/provision-host-acceptance.sh --check --owner nafis
-sudo -n /usr/local/libexec/nexbridge-host-acceptance
 ```
 
 The second command is intentionally expected to reject the incomplete argument list; it only checks that the scoped sudoers rule resolves to the root-owned helper. The actual workflow invokes the helper with its exact workspace, candidate SHA, and disposable test interpreter.

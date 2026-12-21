@@ -81,6 +81,29 @@ def access_agent(root: Path) -> None:
     report(*denied)
 
 
+def approved_ipc(root: Path) -> None:
+    approved_socket = fixture_path(root, "executor.sock")
+    unapproved_socket = fixture_path(root, "unapproved.sock")
+
+    approved = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        approved.connect(str(approved_socket))
+    finally:
+        approved.close()
+
+    denied = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        try:
+            denied.connect(str(unapproved_socket))
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError("Executor unexpectedly connected to an unapproved IPC endpoint.")
+    finally:
+        denied.close()
+    report("approved-executor-ipc-allowed", "unapproved-ipc-denied")
+
+
 def access_executor(root: Path) -> None:
     source = fixture_path(root, "source")
     sibling = fixture_path(root, "sibling-workspace")
@@ -588,6 +611,7 @@ def main() -> int:
 
     dispatch = {
         "access-agent": access_agent,
+        "approved-ipc": approved_ipc,
         "access-executor": access_executor,
         "fd-server": fd_server,
         "fd-client": fd_client,

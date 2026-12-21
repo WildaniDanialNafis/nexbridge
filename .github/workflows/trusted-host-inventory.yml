@@ -34,13 +34,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Pin checkout to the exact event candidate
-        env:
-          CANDIDATE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$CANDIDATE_SHA"
-          git checkout --detach "$CANDIDATE_SHA"
       - name: Verify repository and candidate identity
         env:
           EXPECTED_REPOSITORY: WildaniDanialNafis/nexbridge
@@ -52,6 +45,7 @@ jobs:
           test "$GITHUB_REF" = "$EXPECTED_REF"
           test "$GITHUB_ACTOR" = "$EXPECTED_ACTOR"
           test "$(git rev-parse --show-object-format)" = "sha256"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Run fixture-confined read-only host preflight
         env:

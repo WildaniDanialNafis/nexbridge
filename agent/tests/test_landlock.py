@@ -81,9 +81,9 @@ class LandlockTest(unittest.TestCase):
                         "assert not tls.exists() or tls.read_text(encoding='utf-8'); "
                         "Path('/dev/null').write_text('discarded'); "
                         "denied = False; "
-                        "\\ntry: Path('/dev/zero').read_bytes()"
-                        "\\nexcept PermissionError: denied = True"
-                        "\\nassert denied, 'unapproved device remained accessible'; "
+                        "\ntry: Path('/dev/zero').read_bytes()"
+                        "\nexcept PermissionError: denied = True"
+                        "\nassert denied, 'unapproved device remained accessible'; "
                         "Path('exec-created').write_text('ok')"
                     )
                     result = subprocess.run(

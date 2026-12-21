@@ -6,12 +6,14 @@ const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
 const hostRunbookPath = "docs/PRODUCTION_READINESS_HOST_TESTS.md";
 const workflowPath = ".github/workflows/production-readiness.yml";
 const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
-const [matrix, architecture, hostRunbook, workflow, hostVerificationScript] = await Promise.all([
+const trustedHostWorkflowPath = ".github/workflows/trusted-host-acceptance.yml";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
   readFile(workflowPath, "utf8"),
   readFile(hostVerificationScriptPath, "utf8"),
+  readFile(trustedHostWorkflowPath, "utf8"),
 ]);
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
@@ -74,6 +76,18 @@ const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSI
   hostVerificationScript.includes('"workflow_dispatch"') &&
   hostVerificationScript.includes(".head_sha") &&
   !hostVerificationScript.includes("RUN_CONCLUSION != \"success\"");
+const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORKFLOW="trusted-host-acceptance.yml"') &&
+  hostVerificationScript.includes('inputs[candidate_sha]') &&
+  hostVerificationScript.includes("RUN_STATUS") &&
+  hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
+const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
+  trustedHostWorkflow.includes("candidate_sha:") &&
+  trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
+  trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
+  trustedHostWorkflow.includes("git merge-base --is-ancestor") &&
+  trustedHostWorkflow.includes("1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399") &&
+  trustedHostWorkflow.includes("sudo -n /usr/local/libexec/nexbridge-host-acceptance") &&
+  trustedHostWorkflow.includes("linux-host-verification-${{ inputs.candidate_sha }}");
 
 // Only explicit IDs in test declarations count as executable coverage.
 // IDs in comments, fixtures, documentation, validators and ledger tests do not.
@@ -154,7 +168,9 @@ if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not
 if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
 if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
 if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
-if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA owner-dispatched run identity and the dedicated host job conclusion, not the overall readiness-gate conclusion.");
+if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA dispatched run identity and dedicated host job conclusion.");
+if (!automatedHostDispatchValid) problems.push("Main readiness workflow does not automatically dispatch and await candidate-bound trusted host acceptance.");
+if (!trustedHostWorkflowValid) problems.push("Trusted host workflow is missing exact-candidate checkout, pinned root-controller verification, or candidate-bound evidence upload.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));

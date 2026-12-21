@@ -198,7 +198,8 @@ def fd_client(root: Path) -> None:
         connection.connect(str(socket_path))
         peer = _peer_uid(connection)
         require(peer == expected_store_uid, f"Project Store peer UID mismatch: {peer}")
-        message, ancillary, _flags, _address = connection.recvmsg(256, socket.CMSG_SPACE(array.array("i").itemsize * 2))
+        message, ancillary, flags, _address = connection.recvmsg(256, socket.CMSG_SPACE(array.array("i").itemsize * 2))
+        require(not (flags & socket.MSG_CTRUNC), "SCM_RIGHTS ancillary data was truncated.")
         require(message == b"nexbridge-workspace-fd", "Unexpected SCM_RIGHTS response payload.")
         received_fds = []
         for level, kind, data in ancillary:

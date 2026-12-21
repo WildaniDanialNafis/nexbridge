@@ -519,6 +519,25 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         ))
         self.assertEqual(final.get("status"), "stopped")
 
+    def test_auth_008_agent_never_receives_signing_key_or_raw_grant(self):
+        """TEST-ID: AUTH-008"""
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="start",
+            request_id="full-service-e2e-auth-008-0001",
+            project="demo",
+            argv=[str(shutil.which("npm")), "run", "e2e"],
+            operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        self.assertNotIn("grant", started)
+        self.assertNotIn("signing_key", started)
+        self.assertNotIn("private_key", started)
+        self.assertNotIn("authority", started)
+        self.assertIsInstance(started.get("process_id"), str)
+
     def test_e2e_004_approval_denial_prevents_executor_launch_and_aborts_workspace(self):
         """TEST-ID: E2E-004"""
         self.broker_server.broker.prompt = _AutoReject()

@@ -15,6 +15,11 @@ from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUni
 from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated RPC unit tests only."""
+    return argv
+
+
 class AutoApprovePrompt:
     def __init__(self):
         self.calls = []
@@ -82,7 +87,7 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
             executor_name = f"@nexbridge-executor-rpc-{suffix}"
             broker_name = f"@nexbridge-owner-broker-rpc-{suffix}"
             authority = HMACGrantAuthority(b"p" * 32, f"executor-rpc-{suffix}")
-            table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20)
+            table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20, command_builder=_test_command_builder)
             controller = ExecutorProcessController(
                 granted_root=root,
                 granted_projects={"sample"},
@@ -94,6 +99,7 @@ class BrokerExecutorProcessRpcTest(unittest.TestCase):
                 broker_uid=os.getuid(),
                 authority=authority,
                 process_controller=controller,
+                command_builder=_test_command_builder,
             )
             executor = ExecutorUnixServer(
                 socket_path=Path(executor_name),

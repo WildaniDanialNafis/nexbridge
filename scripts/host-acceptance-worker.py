@@ -450,7 +450,7 @@ def broker_restart(root: Path) -> None:
             return False
 
     server = OwnerBrokerServer(
-        socket_name="@nexbridge-host-restart-fixture",
+        socket_name=str(root / "broker-restart.sock"),
         agent_uid=int(os.environ["NEXBRIDGE_EXPECTED_AGENT_UID"]),
         executor_socket_name=str(root / "executor.sock"),
         executor_uid=int(os.environ["NEXBRIDGE_EXPECTED_EXECUTOR_UID"]),

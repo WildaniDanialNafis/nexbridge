@@ -220,7 +220,7 @@ jobs:
       - name: Install pinned Playwright test types required by the TypeScript build
         run: npm install --no-save --package-lock=false @playwright/test@1.57.0
       - name: Install Python Agent test dependencies
-        run: python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
+        run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
       - name: Discover quality contract selectors
         id: quality-discovery
         run: |

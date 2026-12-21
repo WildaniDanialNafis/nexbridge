@@ -106,6 +106,7 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
   assert.match(all, /permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
   assert.match(all, /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
+  assert.match(all, /linux-host-verification:\s*\n\s+name: Verify trusted target-host acceptance\s*\n\s+if: \$\{\{ !\(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis'\) \}\}/);
   assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
   assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
   const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");

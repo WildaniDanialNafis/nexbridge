@@ -1,6 +1,9 @@
 name: NexBridge Trusted Host Inventory
 
 on:
+  push:
+    branches:
+      - test/go-decision-contract
   workflow_dispatch:
 
 permissions:

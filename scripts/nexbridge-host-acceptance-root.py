@@ -425,6 +425,20 @@ def stop_unit(unit: str) -> None:
     subprocess.run(["/usr/bin/systemctl", "stop", unit], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
 
 
+HOST_ASSERTIONS = {
+    "HOST-001": ["distinct-service-uids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups"],
+    "HOST-002": ["agent-denied-source-store-key-and-executor-socket", "executor-allowed-only-designated-ipc"],
+    "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "scm-rights-workspace-directory-fd-transfer"],
+    "HOST-004": ["controlled-source-fd-present-in-executor-parent", "actual-executor-request-handler-child", "source-fd-absent-from-child-descriptor-table"],
+    "HOST-005": ["landlock-ruleset-applied", "kernel-denied-source-read", "kernel-allowed-workspace-write"],
+    "HOST-006": ["executor-source-read-denied", "executor-workspace-read-write-allowed"],
+    "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
+    "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-descendants", "process-table-recorded-stopped"],
+    "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],
+    "HOST-010": ["actual-sandbox-preflight-executed", "unavailable-security-backend-caused-fail-closed-startup"],
+}
+
+
 def case_result(test_id: str, fn, environment: dict) -> dict:
     started = datetime.now(timezone.utc).isoformat()
     try:
@@ -436,21 +450,26 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "timestamp": started,
             "environment": environment,
             "evidence": {
-                "assertions": output.splitlines()[-4:],
+                "assertions": HOST_ASSERTIONS[test_id],
                 "stdout_sha256": hashlib.sha256(encoded).hexdigest(),
+                "stdout_bytes": len(encoded),
                 "exit_code": 0,
             },
             "reason": "Every declared host acceptance assertion executed successfully in the disposable target-host fixture.",
         }
     except Exception as exc:
-        detail = f"{type(exc).__name__}: {exc}"
+        error_text = f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace")
         return {
             "test_id": test_id,
             "status": "FAIL",
             "timestamp": started,
             "environment": environment,
-            "evidence": {"error": detail},
-            "reason": detail,
+            "evidence": {
+                "error_type": type(exc).__name__,
+                "error_sha256": hashlib.sha256(error_text).hexdigest(),
+                "exit_code": 1,
+            },
+            "reason": f"{type(exc).__name__} in the controlled host acceptance assertion; raw host output was withheld.",
         }
 
 

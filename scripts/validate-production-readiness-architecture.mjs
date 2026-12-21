@@ -63,6 +63,7 @@ const workflowPolicyValid = workflow.includes("permissions:") &&
   /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/.test(workflow) &&
   /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/.test(workflow) &&
   workflow.includes("if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis') }}") &&
+  /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/.test(workflow) &&
   (workflow.match(/^\s+actions:\s*write\s*$/gm) ?? []).length === 1 &&
   !/contents:\s*write|pull-requests:\s*write|id-token:\s*write/.test(workflow);
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
@@ -77,13 +78,18 @@ const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
-const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSION=") &&
+const hostJobScopedHandoffValid = hostVerificationScript.includes('TRUSTED_HOST_BRANCH="main"') &&
+  hostVerificationScript.includes('-f "ref=main"') &&
+  !hostVerificationScript.includes("sudo -n") &&
+  hostVerificationScript.includes("HOST_CONCLUSION=") &&
   hostVerificationScript.includes('select(.name == "Verify trusted target-host acceptance")') &&
   hostVerificationScript.includes(".conclusion") &&
   hostVerificationScript.includes('"workflow_dispatch"') &&
   hostVerificationScript.includes(".head_sha") &&
   !hostVerificationScript.includes("RUN_CONCLUSION != \"success\"");
 const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORKFLOW="trusted-host-acceptance.yml"') &&
+  hostVerificationScript.includes('TRUSTED_HOST_BRANCH="main"') &&
+  hostVerificationScript.includes('-f "ref=main"') &&
   hostVerificationScript.includes('inputs[candidate_sha]') &&
   hostVerificationScript.includes("RUN_STATUS") &&
   hostVerificationScript.includes("return_run_details=true") &&
@@ -95,8 +101,14 @@ const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORK
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&
   trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
+  trustedHostWorkflow.includes("github.ref == 'refs/heads/main'") &&
   trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
+  trustedHostWorkflow.includes('test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"') &&
   trustedHostWorkflow.includes("git merge-base --is-ancestor") &&
+  trustedHostWorkflow.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
+  trustedHostWorkflow.includes("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0") &&
+  trustedHostWorkflow.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
+  !trustedHostWorkflow.includes("security/pinned-root-host-bootstrap") &&
   trustedHostWorkflow.includes("1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399") &&
   trustedHostWorkflow.includes("sudo -n /usr/local/libexec/nexbridge-host-acceptance") &&
   trustedHostWorkflow.includes("linux-host-verification-${{ inputs.candidate_sha }}");

@@ -7,13 +7,15 @@ const hostRunbookPath = "docs/PRODUCTION_READINESS_HOST_TESTS.md";
 const workflowPath = ".github/workflows/production-readiness.yml";
 const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
 const trustedHostWorkflowPath = ".github/workflows/trusted-host-acceptance.yml";
-const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow] = await Promise.all([
+const trustedHostInventoryPath = ".github/workflows/trusted-host-inventory.yml";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
   readFile(workflowPath, "utf8"),
   readFile(hostVerificationScriptPath, "utf8"),
   readFile(trustedHostWorkflowPath, "utf8"),
+  readFile(trustedHostInventoryPath, "utf8"),
 ]);
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
@@ -98,6 +100,11 @@ const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORK
   hostVerificationScript.includes(".display_title") &&
   hostVerificationScript.includes(".workflow_run_id") &&
   hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
+const trustedHostInventoryValid = trustedHostInventory.includes("branches:\\n      - main") &&
+  trustedHostInventory.includes("if: github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis'") &&
+  trustedHostInventory.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09") &&
+  trustedHostInventory.includes("actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f") &&
+  !trustedHostInventory.includes("test/go-decision-contract");
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&
   trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
@@ -196,6 +203,7 @@ if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is no
 if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA dispatched run identity and dedicated host job conclusion.");
 if (!automatedHostDispatchValid) problems.push("Main readiness workflow does not automatically dispatch and await candidate-bound trusted host acceptance.");
 if (!trustedHostWorkflowValid) problems.push("Trusted host workflow is missing exact-candidate checkout, pinned root-controller verification, or candidate-bound evidence upload.");
+if (!trustedHostInventoryValid) problems.push("Trusted host inventory must run only on protected main with pinned actions and exact-SHA checkout.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));

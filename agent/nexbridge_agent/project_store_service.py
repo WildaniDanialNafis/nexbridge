@@ -192,11 +192,15 @@ class ProjectStoreUnixServer:
             "error_code": code,
         }
 
+    def _peer_credentials(self, connection: socket.socket):
+        """Resolve the connected peer identity; overridable only by isolated test servers."""
+        return peer_credentials(connection)
+
     def handle_connection(self, connection: socket.socket) -> None:
         request_id: str | None = None
         workspace_fd: int | None = None
         try:
-            peer = peer_credentials(connection)
+            peer = self._peer_credentials(connection)
             raw = receive_json(connection)
             request = ProjectStoreRequest.parse(raw)
             request_id = request.request_id

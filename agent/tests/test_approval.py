@@ -64,9 +64,19 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
     def test_lan_launcher_keeps_agent_foreground_for_tty_approval(self):
         script_path = Path(__file__).resolve().parents[2] / "scripts" / "start-lan.sh"
         script = script_path.read_text(encoding="utf-8")
-        self.assertIn(') 2>&1 | tee -a "$AGENT_LOG"', script)
-        self.assertNotIn('AGENT_PID=$!', script)
-        self.assertNotIn('exec .venv/bin/python -u -m nexbridge_agent.agent\\n) >"$AGENT_LOG" 2>&1 &', script)
+        self.assertRegex(script, r'(?m)^\\) 2>&1 \\| tee -a "\\$AGENT_LOG"; then
+
+
+if __name__ == "__main__":
+    unittest.main()
+)
+        self.assertNotRegex(script, r'(?m)^\\) >"\\$AGENT_LOG" 2>&1 &
+
+
+if __name__ == "__main__":
+    unittest.main()
+)
+        self.assertNotIn("AGENT_PID", script)
 
 
 if __name__ == "__main__":

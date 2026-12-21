@@ -88,7 +88,7 @@ const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORK
   hostVerificationScript.includes("BEFORE_RUN_IDS") &&
   hostVerificationScript.includes("event=workflow_dispatch") &&
   hostVerificationScript.includes(".display_title") &&
-  !hostVerificationScript.includes(".workflow_run_id") &&
+  hostVerificationScript.includes(".workflow_run_id") &&
   hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&

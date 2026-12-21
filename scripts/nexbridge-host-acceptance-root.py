@@ -542,7 +542,13 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "reason": "Every declared host acceptance assertion executed successfully in the disposable target-host fixture.",
         }
     except Exception as exc:
-        error_text = f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace")
+        # Preserve actionable diagnostics for the reviewed host acceptance
+        # run. The worker operates only on synthetic fixtures; redact host
+        # checkout and ephemeral fixture paths before publishing the report.
+        detail = str(exc).replace(str(environment.get("fixture", "")), "<fixture>")
+        detail = detail.replace(str(EXPECTED_WORKSPACE), "<checkout>")
+        detail = " ".join(detail.split())[:1600]
+        error_text = f"{type(exc).__name__}:{detail}".encode("utf-8", errors="replace")
         return {
             "test_id": test_id,
             "status": "FAIL",
@@ -551,9 +557,10 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "evidence": {
                 "error_type": type(exc).__name__,
                 "error_sha256": hashlib.sha256(error_text).hexdigest(),
+                "failure_detail": detail or "No exception detail was provided.",
                 "exit_code": 1,
             },
-            "reason": f"{type(exc).__name__} in the controlled host acceptance assertion; raw host output was withheld.",
+            "reason": f"{type(exc).__name__} in the controlled host acceptance assertion; sanitized diagnostic detail is included.",
         }
 
 

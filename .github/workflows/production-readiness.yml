@@ -670,7 +670,7 @@ jobs:
               RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
               RUN_INFO=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .status == "completed") | {id, conclusion}] | first // empty | [.id, .conclusion] | @tsv' <<< "$RUNS")
               if [[ -n "$RUN_INFO" ]]; then
-                IFS= read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
+                read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
                 if [[ "$RUN_CONCLUSION" != "success" ]]; then
                   echo "Exact candidate push workflow $RUN_ID completed with conclusion=$RUN_CONCLUSION; refusing to wait for a success that cannot occur." >&2
                   exit 1

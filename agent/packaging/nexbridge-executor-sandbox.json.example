@@ -1,0 +1,13 @@
+{
+  "executor_user": "nexbridge-executor",
+  "executor_group": "nexbridge-executor",
+  "project_root": "/var/lib/nexbridge-projects",
+  "projects": ["example-project"],
+  "cache_root": "/var/cache/nexbridge-executor",
+  "inaccessible_paths": [
+    "/etc/nexbridge",
+    "/var/lib/nexbridge-broker",
+    "/var/lib/nexbridge-project-store",
+    "/run/nexbridge"
+  ]
+}

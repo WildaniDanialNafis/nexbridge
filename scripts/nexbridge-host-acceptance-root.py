@@ -344,8 +344,8 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket
     create_dir(root / "broker-restart-grants", owner.pw_uid, owner.pw_gid, 0o700)
     create_dir(root / "broker-restart-run", owner.pw_uid, owner.pw_gid, 0o700)
 
-    # Sandbox fail-closed fixture. The fake backend is a root-owned executable
-    # that always fails; the actual NexBridge sandbox preflight must reject it.
+    # Sandbox fail-closed fixture. The fake backend denies only the mandatory
+    # PrivateUsers property; the actual NexBridge preflight must reject it.
     create_dir(root / "fail-closed-project", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "fakebin", 0, 0, 0o755)
     write_file(root / "fakebin" / "systemd-run", "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--property=PrivateUsers=yes\" ]; then\n    echo \"PrivateUsers unavailable\" >&2\n    exit 1\n  fi\ndone\nexit 0\n", 0, 0, 0o755)

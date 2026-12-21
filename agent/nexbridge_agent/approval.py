@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import unicodedata
 from pathlib import Path
@@ -36,7 +37,18 @@ class LocalApprovalGate:
         tty_path = Path("/dev/tty")
         try:
             with tty_path.open("r+", encoding="utf-8", buffering=1) as tty:
-                challenge = secrets.token_hex(3).upper()
+                try:
+                    foreground_group = os.tcgetpgrp(tty.fileno())
+                except OSError as exc:
+                    raise RuntimeError(
+                        "Persetujuan lokal tidak tersedia: controlling terminal tidak dapat diverifikasi."
+                    ) from exc
+                if foreground_group != os.getpgrp():
+                    raise RuntimeError(
+                        "Persetujuan lokal tidak tersedia: Agent berjalan di background. "
+                        "Jalankan Agent dari terminal foreground agar input tidak dihentikan oleh SIGTTIN."
+                    )
+                challenge = secrets.token_hex(3).upper
                 tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
                 tty.write(f"Proyek   : {project}\n")
                 tty.write(f"Operasi  : {operation}\n")

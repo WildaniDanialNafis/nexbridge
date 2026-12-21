@@ -764,12 +764,14 @@ jobs:
           root = Path("readiness-reports")
           nested_files = sorted(
               path for path in root.rglob("*")
-              if path.is_file() and path.parent != root
+              if path.is_file() and len(path.relative_to(root).parts) > 1
           )
           for source in nested_files:
-              destination = root / source.name
+              relative = Path(*source.relative_to(root).parts[1:])
+              destination = root / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
               if destination.exists():
-                  raise SystemExit(f"Duplicate artifact filename while flattening: {source.name}")
+                  raise SystemExit(f"Duplicate artifact path while merging: {relative.as_posix()}")
               source.replace(destination)
 
           directories = sorted(
@@ -782,7 +784,7 @@ jobs:
                   directory.rmdir()
               except OSError:
                   pass
-          print(f"PASS: flattened {len(nested_files)} artifact report files.")
+          print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
           PY
       - name: Require zero skipped tests across every JUnit report
         run: |

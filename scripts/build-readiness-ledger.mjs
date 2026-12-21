@@ -376,6 +376,8 @@ const entries = rows.map((row) => {
       status = "PASS";
       reason = "Every canonical mapping matched its SHA-bound collection manifest, exact report path and JUnit identity; every owning CI job succeeded.";
     }
+
+  }
     const declaredCoverage = coverage.trim();
     const explicitlyFailed = /\\b(?:remains|currently)\\s+(?:a\\s+)?FAIL(?:S|ED)?\\b/i.test(declaredCoverage);
     const explicitlyUnverified = /\\b(?:NOT\\s+RUN|awaiting\\s+CI|CI\\s+pending|pending\\s+CI|still\\s+required|manual\\s+review\\s+required|harness\\s+required|matrix\\s+still\\s+required|cross-device\\s+matrix\\s+required|integration\\s+still\\s+required|assertions\\s+still\\s+required)\\b/i.test(declaredCoverage);
@@ -386,7 +388,6 @@ const entries = rows.map((row) => {
       status = "NOT RUN";
       reason = "The canonical coverage declaration explicitly records outstanding or unverified coverage; JUnit file presence cannot override that gap.";
     }
-  }
   return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
 });
 

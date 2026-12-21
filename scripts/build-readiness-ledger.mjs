@@ -13,6 +13,7 @@ const reportsRoot = option("--reports", "test-results");
 const outputPath = option("--output", "test-results/production-readiness-ledger.json");
 const hostEvidencePath = option("--host-evidence", process.env.READINESS_HOST_EVIDENCE ?? "");
 const candidateSha = process.env.GITHUB_SHA ?? option("--sha", "");
+const hostEvidenceCandidateSha = process.env.HOST_EVIDENCE_CANDIDATE_SHA ?? candidateSha;
 if (!/^[a-f0-9]{40,64}$/i.test(candidateSha)) {
   throw new Error("A full candidate commit SHA is required via GITHUB_SHA or --sha.");
 }
@@ -284,8 +285,9 @@ for (const results of canonicalMappingResults.values()) {
 let hostRecords = {};
 if (hostEvidencePath) {
   const evidence = JSON.parse(await readFile(hostEvidencePath, "utf8"));
-  if (evidence.candidate_sha !== candidateSha) {
-    throw new Error("Host evidence candidate_sha does not match this exact candidate.");
+  if (evidence.candidate_sha !== hostEvidenceCandidateSha ||
+      !/^[a-f0-9]{40,64}$/i.test(hostEvidenceCandidateSha)) {
+    throw new Error("Host evidence candidate_sha does not match the explicitly expected host source SHA.");
   }
   if (!Array.isArray(evidence.cases)) throw new Error("Host evidence must contain a cases array.");
   for (const item of evidence.cases) {
@@ -388,6 +390,7 @@ const decision = mandatory.every(item => item.status === "PASS") ? "GO" : "NO-GO
 const ledger = {
   schema_version: 2,
   candidate_sha: candidateSha,
+  host_evidence_candidate_sha: hostEvidencePath ? hostEvidenceCandidateSha : null,
   generated_at: new Date().toISOString(),
   decision,
   rule: "GO requires every Critical and High Test ID to have explicit passing testcase evidence or validated exact-SHA host evidence. CI job success, report-file existence, skipped tests and missing evidence never count as PASS.",

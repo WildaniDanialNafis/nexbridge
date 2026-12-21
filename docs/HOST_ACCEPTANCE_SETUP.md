@@ -1,48 +1,50 @@
 # Trusted Ubuntu host acceptance setup
 
-The `HOST-001` through `HOST-010` checks exercise Linux identity boundaries, Unix peer credentials and `SCM_RIGHTS`, descriptor inheritance, Landlock, Project Store filesystem guards, process-tree teardown, and systemd restart/fail-closed behavior. These checks cannot be truthfully marked PASS by a hosted runner or by the read-only preflight.
+The `HOST-001` through `HOST-010` checks exercise Linux identity boundaries, Unix peer credentials and `SCM_RIGHTS`, descriptor inheritance, Landlock, Project Store filesystem guards, process-tree teardown, and systemd restart/fail-closed behavior. These checks must execute on the trusted Ubuntu host; a read-only preflight or GitHub-hosted runner cannot satisfy them.
 
-## Why a narrow local permission is required
+## One-time host bootstrap
 
-The GitHub self-hosted runner runs as `nafis` and does not have non-interactive access to the system systemd manager. The host fixture therefore needs a root-owned controller to create disposable transient system units and a private mount namespace. The controller:
+The trusted target is the Ubuntu machine running the self-hosted GitHub Actions runner as `nafis`. The runner checkout is expected at:
 
-- validates the exact NexBridge checkout path, full SHA-256 candidate commit, and its own installed source hash;
-- creates all test files under one unique `/run/nexbridge-host-acceptance.*` directory;
-- copies the candidate worker and Agent package into that disposable fixture as read-only root-owned files;
-- runs candidate Python code only as the dedicated non-root Agent, Executor, Project Store, or owner identity, inside hardened transient systemd units;
-- restricts worker network address families to `AF_UNIX` and hides the owner session/system service sockets;
-- uses a private mount namespace for bind-mount tests; and
-- removes the disposable fixture after evidence has been written.
-
-The controller does **not** run repository-controlled Python as root, change persistent service accounts/groups/ACLs, install or enable NexBridge services, or deploy anything. The sudoers entry grants no general shell or wildcard command access.
-
-## One-time installation on the NexBridge runner host
-
-Run these commands in the local NexBridge checkout after the branch has the reviewed host-acceptance controller:
-
-```bash
-set -euo pipefail
-cd ~/Downloads/nexbridge
-git fetch origin test/go-decision-contract
-git show FETCH_HEAD:scripts/nexbridge-host-acceptance-root.py > /tmp/nexbridge-host-acceptance-root.py
-
-sudo install -o root -g root -m 0755 \
-  /tmp/nexbridge-host-acceptance-root.py \
-  /usr/local/libexec/nexbridge-host-acceptance
-
-printf '%s\n' \
-  'nafis ALL=(root) NOPASSWD: /usr/local/libexec/nexbridge-host-acceptance' \
-  | sudo tee /etc/sudoers.d/nexbridge-host-acceptance >/dev/null
-
-sudo chmod 0440 /etc/sudoers.d/nexbridge-host-acceptance
-sudo visudo -cf /etc/sudoers.d/nexbridge-host-acceptance
-rm -f /tmp/nexbridge-host-acceptance-root.py
+```text
+/home/nafis/actions-runner/_work/nexbridge/nexbridge
 ```
 
-The sudoers rule is intentionally limited to the root-owned helper at the exact path shown. The helper rejects any workspace other than the registered runner checkout, requires the candidate SHA to equal the checked-out `HEAD`, and requires the installed helper bytes to match the helper source in that candidate. It accepts only the workflow-created interpreter at `/tmp/nexbridge-host-venv/bin/python`.
+After this bootstrap change is reviewed and merged into `test/go-decision-contract`, let the runner check out that candidate. Then run the following once from the checkout:
 
-After installation, open **Actions → NexBridge Production Readiness → Run workflow**, select branch `test/go-decision-contract`, and start the run. The trusted workflow-dispatch path invokes the helper with `sudo -n`. If the helper source changes in a later commit, repeat the fetch/show/install portion before expecting host evidence from that new candidate.
+```bash
+cd ~/Downloads/nexbridge
+git fetch origin test/go-decision-contract
+git switch test/go-decision-contract
+git pull --ff-only origin test/go-decision-contract
+sudo bash scripts/provision-host-acceptance.sh --apply --owner nafis
+```
 
-## Expected result
+The provisioner is intentionally fail-closed. Before changing anything, it verifies the exact runner checkout, SHA-256 Git object format, repository origin, owner account, system systemd manager, and the hardened transient-service properties required by the controller. If any required kernel/systemd capability is unavailable, it exits before creating accounts or installing files.
 
-The workflow uploads `host-acceptance-evidence.json`, with one real status for each HOST Test ID. A missing helper produces `BLOCKED` evidence; a failed assertion produces `FAIL` evidence. Neither is converted to PASS. The overall readiness gate remains NO-GO until all mandatory IDs have exact-SHA PASS evidence.
+The bootstrap changes are limited to:
+
+- Dedicated non-login service accounts: `nexbridge-agent`, `nexbridge-executor`, and `nexbridge-project-store`.
+- Their private primary groups and the approval, project-read, project-write, workspace, and Executor-RPC groups.
+- Exact supplementary-group boundaries: Agent has no supplementary NexBridge access; Executor receives only workspace and Executor-RPC; Project Store receives approval, project-read, project-write, and workspace. The interactive `nafis` Broker login receives approval and Executor-RPC membership.
+- A root-owned, non-group/world-writable controller at `/usr/local/libexec/nexbridge-host-acceptance`.
+- One sudoers entry allowing `nafis` to invoke only that controller without a password.
+
+The controller validates the exact candidate SHA, checkout path, repository origin, and its own installed source hash. It runs candidate worker code only under dedicated non-root identities and uses disposable fixtures. The provisioner does **not** create project directories or ACLs, install keys or environment files, install/enable/start/restart NexBridge production services, or deploy anything.
+
+## Verify bootstrap
+
+After the one-time apply, run:
+
+```bash
+sudo bash scripts/provision-host-acceptance.sh --check --owner nafis
+sudo -n /usr/local/libexec/nexbridge-host-acceptance
+```
+
+The second command is intentionally expected to reject the incomplete argument list; it only checks that the scoped sudoers rule resolves to the root-owned helper. The actual workflow invokes the helper with its exact workspace, candidate SHA, and disposable test interpreter.
+
+Then open **Actions → NexBridge Production Readiness → Run workflow**, select `test/go-decision-contract`, and start the workflow. The trusted workflow-dispatch path executes the isolated host acceptance suite.
+
+## Expected evidence
+
+The workflow uploads `host-acceptance-evidence.json`, with one actual status for each HOST Test ID. Missing prerequisites remain BLOCKED; failed assertions remain FAIL. Neither is converted to PASS. Production readiness remains NO-GO until every mandatory Test ID has exact-SHA PASS evidence and every required CI job succeeds.

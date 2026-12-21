@@ -59,6 +59,12 @@ const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
   workflow.includes("gh run download") &&
   workflow.includes("actions/upload-artifact@v7.0.2") &&
   workflow.includes('ledger.decision !== "GO"');
+const mainDispatchJob = workflow.match(/  main-trusted-host-dispatch:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+const privilegedDispatchActionsPinned =
+  mainDispatchJob.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
+  mainDispatchJob.includes("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce") &&
+  mainDispatchJob.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
+  !/uses:\s*actions\/[^@\s]+@v[0-9]/.test(mainDispatchJob);
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&
   workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"') &&
@@ -66,6 +72,7 @@ const workflowPolicyValid = workflow.includes("permissions:") &&
   /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/.test(workflow) &&
   workflow.includes("if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis') }}") &&
   /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/.test(workflow) &&
+  privilegedDispatchActionsPinned &&
   (workflow.match(/^\s+actions:\s*write\s*$/gm) ?? []).length === 1 &&
   !/contents:\s*write|pull-requests:\s*write|id-token:\s*write/.test(workflow);
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
@@ -202,7 +209,7 @@ if (!fullGraphHarnessExists) problems.push("Full production service-graph E2E ha
 if (!hostFixtureExists) problems.push("Controlled, fixture-confined target-host acceptance harness is not implemented.");
 if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
 if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
-if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
+if (!workflowPolicyValid) problems.push("Read-only permissions, required branch/PR triggers, or pinned privileged dispatch actions are missing.");
 if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
 if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA dispatched run identity and dedicated host job conclusion.");
 if (!automatedHostDispatchValid) problems.push("Main readiness workflow does not automatically dispatch and await candidate-bound trusted host acceptance.");

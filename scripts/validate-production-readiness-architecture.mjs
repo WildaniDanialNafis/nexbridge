@@ -57,7 +57,11 @@ const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
   workflow.includes('ledger.decision !== "GO"');
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&
-  workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"');
+  workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"') &&
+  /linux-host-verification:\\s*\\n[\\s\\S]*?permissions:\\s*\\n\\s+actions:\\s*read\\s*\\n\\s+contents:\\s*read/.test(workflow) &&
+  /main-trusted-host-dispatch:\\s*\\n\\s+name: Dispatch candidate-bound trusted host acceptance\\s*\\n\\s+if: \\$\\{\\{ github\\.event_name == 'push' && github\\.ref == 'refs\\/heads\\/main' && github\\.actor == 'WildaniDanialNafis' \\}\\}\\s*\\n\\s+permissions:\\s*\\n\\s+actions:\\s*write\\s*\\n\\s+contents:\\s*read/.test(workflow) &&
+  (workflow.match(/^\\s+actions:\\s*write\\s*$/gm) ?? []).length === 1 &&
+  !/contents:\\s*write|pull-requests:\\s*write|id-token:\\s*write/.test(workflow);
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
   workflow.includes("test-results/dashboard-junit.xml") &&
   workflow.includes("test-results/worker-runtime-junit.xml") &&

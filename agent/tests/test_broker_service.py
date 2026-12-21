@@ -208,7 +208,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     argv=["/usr/bin/npm", "run", "dev"],
                 ))
 
-    def test_agent_request_is_approved_and_forwarded_without_exposing_grant(self):
+    def test_agent_legacy_execution_is_rejected_without_exposing_grant(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "grants"
             root.mkdir()
@@ -259,9 +259,8 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
                     operator_email="untrusted@example.test",
                 ))
-                self.assertTrue(result["ok"], result)
-                self.assertIn("broker-to-executor-ok", result["output"])
-                self.assertEqual(result["request_id"], "broker-flow-1")
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["error"], "PermissionError")
                 self.assertNotIn("grant", result)
                 replay = asyncio.run(request_execution(
                     socket_name=broker_name,

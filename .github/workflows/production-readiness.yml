@@ -662,8 +662,9 @@ jobs:
 
   linux-host-verification:
     name: Verify trusted target-host acceptance
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis') }}
     permissions:
-      actions: write
+      actions: read
       contents: read
     outputs:
       evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
@@ -686,6 +687,40 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify host acceptance for this event
+        id: verify-host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-host-acceptance-event.sh
+      - name: Upload verified target-host acceptance evidence
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-host-verification-results-attempt-${{ github.run_attempt }}
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
+ 
+  main-trusted-host-dispatch:
+    name: Dispatch candidate-bound trusted host acceptance
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis' }}
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact main candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Node.js for evidence verification
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Dispatch and verify trusted host acceptance for this exact candidate
         id: verify-host
         env:
           GH_TOKEN: ${{ github.token }}
@@ -810,6 +845,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
+      - main-trusted-host-dispatch
       - host-fixture-validation
       - architecture-validation
       - decision-engine-contract
@@ -879,7 +915,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          HOST_RESULT: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis' && needs.main-trusted-host-dispatch.result == 'success') || (needs.linux-host-verification.result == 'success') }}
           HOST_FIXTURE_RESULT: ${{ needs.host-fixture-validation.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}

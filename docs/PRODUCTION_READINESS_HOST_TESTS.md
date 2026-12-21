@@ -88,3 +88,9 @@ Stop immediately and mark BLOCKED if a test would touch real project/user data; 
 ## 8. GO interpretation
 
 All HOST-* Critical cases must PASS against the candidate commit on the target host. A GitHub Actions run on ubuntu-24.04 is supporting evidence, not a substitute for host acceptance. No host test may be marked PASS from source inspection alone.
+
+## Trusted-host workflow boundary
+
+The self-hosted acceptance and inventory workflows are restricted to the protected `main` branch and the repository owner. Security/test feature branches must never execute checked-out workflow or script content on the self-hosted runner. The production-readiness workflow performs ordinary branch and pull-request host-evidence handling on GitHub-hosted `ubuntu-24.04`; only its owner-gated main-branch dispatch invokes the self-hosted acceptance workflow.
+
+The trusted acceptance workflow requires the dispatched candidate SHA, `GITHUB_SHA`, and `GITHUB_WORKFLOW_SHA` to match, verifies that the candidate is the current `main` tip, checks the pinned root-controller blob, and uses full commit-SHA references for every action in the privileged workflow. The inventory workflow is read-only, checks out the exact event SHA, and is also main-only.

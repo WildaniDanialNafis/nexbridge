@@ -52,7 +52,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
     def setUp(self):
         if os.geteuid() == 0:
             self.skipTest("Full service graph E2E requires a non-root runner identity.")
-        if shutil.which("npm") is None or shutil.which("node") is None:
+        if shutil.which("npm", path="/usr/bin:/bin") is None or shutil.which("node", path="/usr/bin:/bin") is None:
             self.skipTest("Node.js and npm are required for the real package-script service graph.")
         self._previous_diagnostics = os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS")
         os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = "1"
@@ -215,7 +215,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-git-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "long"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -293,7 +293,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id=request_id,
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -337,7 +337,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-crash-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "long"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -410,7 +410,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-device-a-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="device-a@example.test",
         ))
         second = asyncio.run(request_process_rpc(
@@ -419,7 +419,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-device-b-0001",
             project="other",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="device-b@example.test",
         ))
         self.assertTrue(first.get("ok"), first)
@@ -444,7 +444,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-reconnect-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -499,7 +499,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-stop-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "long"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -535,7 +535,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-auth-008-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -555,7 +555,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-denied-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertFalse(result.get("ok"), result)
@@ -572,7 +572,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm")), "run", "e2e"],
+            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)

@@ -130,24 +130,37 @@ test("RELAY-003 Worker keeps Dashboard requests isolated to the matching device 
 });
 
 
-test("RELAY-008 Worker reports offline and online transitions across Agent reconnect", async () => {
+test("RELAY-008 Worker cleans up replaced Agent sessions and preserves reconnect routing", async () => {
   const agent = connect("agent", agentToken, "reconnect-device");
   await nextMessage(agent, value => value.type === "connected");
   const dashboard = connect("dashboard", dashboardToken, "reconnect-device");
   await nextMessage(dashboard, value => value.type === "agent_status" && value.message === "online");
 
-  const offline = nextMessage(dashboard, value => value.type === "agent_status" && value.message === "offline");
-  agent.close();
-  await offline;
-
-  const replacementOnline = nextMessage(
-    dashboard,
-    value => value.type === "agent_status" && value.message === "online",
-  );
+  const oldAgentClosed = new Promise(resolve => {
+    agent.addEventListener("close", event => resolve(event), { once: true });
+  });
   const replacement = connect("agent", agentToken, "reconnect-device");
   await nextMessage(replacement, value => value.type === "connected");
-  await replacementOnline;
+  const closeEvent = await oldAgentClosed;
+  assert.equal(closeEvent.code, 1012);
+  assert.equal(
+    await expectNoMatchingMessage(
+      dashboard,
+      value => value.type === "agent_status" && value.message === "offline",
+    ),
+    true,
+  );
+
+  const routed = nextMessage(
+    replacement,
+    value => value.type === "list_projects" && value.request_id === "replacement-agent-only",
+  );
+  dashboard.send(JSON.stringify({ type: "list_projects", request_id: "replacement-agent-only" }));
+  await routed;
+
+  const offline = nextMessage(dashboard, value => value.type === "agent_status" && value.message === "offline");
   replacement.close();
+  await offline;
   dashboard.close();
 });
 

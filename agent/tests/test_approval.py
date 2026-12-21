@@ -22,12 +22,17 @@ class FakeTTY:
     def readline(self, _limit):
         return self.response
 
+    def fileno(self):
+        return 0
+
 
 class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
     async def test_accepts_only_the_fresh_challenge_phrase(self):
         gate = LocalApprovalGate()
         tty = FakeTTY("APPROVE A1B2C3\n")
-        with patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
+        with patch("nexbridge_agent.approval.os.tcgetpgrp", return_value=123), patch(
+            "nexbridge_agent.approval.os.getpgrp", return_value=123
+        ), patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
             Path, "open", return_value=tty
         ):
             approved = await gate.approve(project="sample-app", operation="Bash script", command="printf safe")
@@ -37,7 +42,9 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_a_stale_or_incorrect_challenge(self):
         gate = LocalApprovalGate()
         tty = FakeTTY("APPROVE 000000\n")
-        with patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
+        with patch("nexbridge_agent.approval.os.tcgetpgrp", return_value=123), patch(
+            "nexbridge_agent.approval.os.getpgrp", return_value=123
+        ), patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
             Path, "open", return_value=tty
         ):
             approved = await gate.approve(project="sample-app", operation="Bash script", command="printf safe")
@@ -52,7 +59,9 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
     async def test_escapes_terminal_control_and_bidi_characters(self):
         gate = LocalApprovalGate()
         tty = FakeTTY("APPROVE A1B2C3\n")
-        with patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
+        with patch("nexbridge_agent.approval.os.tcgetpgrp", return_value=123), patch(
+            "nexbridge_agent.approval.os.getpgrp", return_value=123
+        ), patch("nexbridge_agent.approval.secrets.token_hex", return_value="A1B2C3"), patch.object(
             Path, "open", return_value=tty
         ):
             await gate.approve(project="sample-app", operation="Bash script", command="printf '\x1b[2J' \u202e")

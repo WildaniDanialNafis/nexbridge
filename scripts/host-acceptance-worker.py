@@ -117,7 +117,7 @@ def access_executor(root: Path) -> None:
 
 
 def fd_server(root: Path) -> None:
-    socket_path = fixture_path(root, "fd-transfer.sock")
+    socket_path = root / "fd-transfer-dir" / "fd-transfer.sock"
     workspace = fixture_path(root, "fd-transfer-workspace")
     expected_executor_uid = int(os.environ["NEXBRIDGE_EXPECTED_EXECUTOR_UID"])
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -151,7 +151,7 @@ def _peer_uid(connection: socket.socket) -> int:
 
 
 def fd_client(root: Path) -> None:
-    socket_path = fixture_path(root, "fd-transfer.sock")
+    socket_path = root / "fd-transfer-dir" / "fd-transfer.sock"
     expected_store_uid = int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"])
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     descriptor = -1
@@ -195,7 +195,7 @@ def source_fd(root: Path) -> None:
     require(os.read(source_fd_number, 64) == b"descriptor-boundary-secret", "Could not read the controlled source descriptor.")
 
     granted_root = fixture_path(root, "descriptor-grants")
-    project = fixture_path(root, "descriptor-workspace")
+    project = fixture_path(root, "descriptor-grants") / "workspace"
     argv = [
         "/usr/bin/python3",
         "-c",

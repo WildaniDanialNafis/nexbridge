@@ -27,9 +27,12 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         )
         self.assertNotIn("/srv/nexbridge/projects", writable)
 
-    def test_legacy_executor_environment_is_explicitly_retired(self):
+    def test_executor_environment_is_snapshot_bound_and_path_free(self):
         env = EXECUTOR_ENV.read_text(encoding="utf-8")
-        self.assertIn("RETIRED — DO NOT INSTALL", env)
+        self.assertIn("NEXBRIDGE_PROJECT_STORE_UID=", env)
+        self.assertIn("NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=", env)
+        self.assertIn("NEXBRIDGE_GRANT_PUBLIC_KEY_FILE=", env)
+        self.assertNotIn("NEXBRIDGE_PROJECT_ROOT=", env)
 
 
 if __name__ == "__main__":

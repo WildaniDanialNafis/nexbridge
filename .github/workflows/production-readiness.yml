@@ -192,6 +192,8 @@ jobs:
   application-quality:
     name: Lint and dependency security
     runs-on: ubuntu-24.04
+    env:
+      PYTHONPATH: /tmp/nexbridge-python-deps:agent
     outputs:
       lint_result: ${{ steps.lint.outcome }}
       audit_result: ${{ steps.audit.outcome }}
@@ -227,7 +229,7 @@ jobs:
       - name: Execute quality contracts and emit JUnit evidence
         id: quality-contract
         env:
-          PYTHONPATH: agent
+          PYTHONPATH: /tmp/nexbridge-python-deps:agent
         run: |
           mkdir -p test-results
           node --test \
@@ -309,6 +311,8 @@ jobs:
   application-qa:
     name: Application, Worker and bridge regression
     runs-on: ubuntu-24.04
+    env:
+      PYTHONPATH: /tmp/nexbridge-python-deps:agent
     timeout-minutes: 35
     steps:
       - name: Configure Git SHA-256 object format

@@ -31,7 +31,19 @@ _REFER = 1 << 13
 _TRUNCATE = 1 << 14
 _IOCTL_DEV = 1 << 15
 
-_DEFAULT_RUNTIME_PATHS: Final = ("/usr", "/usr/local", "/bin", "/lib", "/lib64", "/etc/ssl")
+# Python's distro-provided apt integration initializes its configuration
+# during interpreter startup. Permit read-only traversal of this exact config
+# directory so confined child startup is warning-free without exposing /etc/apt
+# for writes or granting access to unrelated host configuration.
+_DEFAULT_RUNTIME_PATHS: Final = (
+    "/usr",
+    "/usr/local",
+    "/bin",
+    "/lib",
+    "/lib64",
+    "/etc/ssl",
+    "/etc/apt/apt.conf.d",
+)
 
 _SAFE_WORKSPACE_RIGHTS: Final = (
     _EXECUTE

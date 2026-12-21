@@ -47,10 +47,16 @@ class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
 
 class FullServiceGraphE2ETest(unittest.TestCase):
     def setUp(self):
-        if os.geteuid() == 0:
-            self.skipTest("Full service graph E2E requires a non-root runner identity.")
-        if shutil.which("npm", path="/usr/bin:/bin") is None or shutil.which("node", path="/usr/bin:/bin") is None:
-            self.skipTest("Node.js and npm are required for the real package-script service graph.")
+        self.assertNotEqual(os.geteuid(), 0, "Full service graph E2E requires a non-root runner identity.")
+        # The isolated Executor's Landlock policy deliberately permits system
+        # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
+        # the explicitly installed system runtime for this security-boundary
+        # integration test; the application jobs continue to use setup-node.
+        system_path = "/usr/bin:/bin"
+        self.npm_path = shutil.which("npm", path=system_path)
+        self.node_path = shutil.which("node", path=system_path)
+        self.assertIsNotNone(self.npm_path, "System npm must be installed for the isolated Executor integration test.")
+        self.assertIsNotNone(self.node_path, "System Node.js must be installed for the isolated Executor integration test.")
         self._previous_diagnostics = os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS")
         os.environ["NEXBRIDGE_E2E_DIAGNOSTICS"] = "1"
         self.temporary = tempfile.TemporaryDirectory()
@@ -212,7 +218,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-git-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
+            argv=[str(self.npm_path), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -290,7 +296,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id=request_id,
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+            argv=[str(self.npm_path), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -367,7 +373,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-crash-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
+            argv=[str(self.npm_path), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -456,7 +462,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
                     action="start",
                     request_id="full-service-e2e-device-a-0001",
                     project="demo",
-                    argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+                    argv=[str(self.npm_path), "run", "e2e"],
                     operator_email="device-a@example.test",
                 ),
                 request_process_rpc(
@@ -465,7 +471,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
                     action="start",
                     request_id="full-service-e2e-device-b-0001",
                     project="other",
-                    argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+                    argv=[str(self.npm_path), "run", "e2e"],
                     operator_email="device-b@example.test",
                 ),
             )
@@ -523,7 +529,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-reconnect-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+            argv=[str(self.npm_path), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -587,7 +593,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-stop-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "long"],
+            argv=[str(self.npm_path), "run", "long"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -623,7 +629,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-auth-008-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+            argv=[str(self.npm_path), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -643,7 +649,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-denied-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+            argv=[str(self.npm_path), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertFalse(result.get("ok"), result)
@@ -660,7 +666,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+            argv=[str(self.npm_path), "run", "e2e"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
@@ -707,7 +713,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             action="start",
             request_id="full-service-e2e-fd-start-0001",
             project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "fd-check"],
+            argv=[str(self.npm_path), "run", "fd-check"],
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)

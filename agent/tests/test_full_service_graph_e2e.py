@@ -322,6 +322,39 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             malformed = receive_json(connection)
         self.assertFalse(malformed.get("ok"), malformed)
 
+        invalid_requests = [
+            {
+                "action": "read",
+                "request_id": "full-service-e2e-extra-field-0001",
+                "project": "demo",
+                "process_id": started["process_id"],
+                "after_sequence": 0,
+                "unexpected": True,
+            },
+            {
+                "action": "read",
+                "request_id": "full-service-e2e-mistyped-cursor-0001",
+                "project": "demo",
+                "process_id": started["process_id"],
+                "after_sequence": "zero",
+            },
+            {
+                "action": "read",
+                "request_id": "full-service-e2e-missing-project-0001",
+                "process_id": started["process_id"],
+                "after_sequence": 0,
+            },
+        ]
+        from nexbridge_agent.broker_service import _abstract_address
+        for invalid in invalid_requests:
+            with self.subTest(invalid=invalid):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.settimeout(5)
+                    connection.connect(_abstract_address(self.broker_socket_name))
+                    send_json(connection, invalid)
+                    rejected = receive_json(connection)
+                self.assertFalse(rejected.get("ok"), rejected)
+
     def test_e2e_010_executor_restart_recovers_active_process_history_without_duplicate_execution(self):
         """TEST-ID: E2E-010"""
         (self.source / "demo" / "package.json").write_text(
@@ -342,6 +375,12 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         ))
         self.assertTrue(started.get("ok"), started)
         process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        marker_deadline = time.monotonic() + 5
+        while time.monotonic() < marker_deadline and not (workspace_path / "execution-count").exists():
+            time.sleep(0.02)
+        self.assertTrue((workspace_path / "execution-count").is_file(), "Package script did not reach the bound workspace.")
         self.executor_server.stop()
         self.executor_thread.join(timeout=5)
         replacement_table = WorkspaceProcessTable(history_path=self.executor_state_dir / "workspace-processes.sqlite3")

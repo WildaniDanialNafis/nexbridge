@@ -662,18 +662,19 @@ jobs:
           set -euo pipefail
           if [ ! -x /usr/local/libexec/nexbridge-host-acceptance ]; then
             /tmp/nexbridge-host-venv/bin/python - <<'PY'
-          import json
+          import json, os
           from datetime import datetime, timezone
+          candidate_sha = os.environ["GITHUB_SHA"]
           cases = [
               {"test_id": "HOST-%03d" % number, "status": "BLOCKED",
                "reason": "Root-owned scoped host acceptance controller is not installed; install the reviewed helper and narrow sudoers entry.",
                "timestamp": datetime.now(timezone.utc).isoformat(),
-               "environment": {"candidate_sha": "\${{ github.sha }}"}}
+               "environment": {"candidate_sha": candidate_sha}}
               for number in range(1, 11)
           ]
           with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
               json.dump({"schema_version": 1, "repository": "WildaniDanialNafis/nexbridge",
-                         "candidate_sha": "\${{ github.sha }}", "timestamp": datetime.now(timezone.utc).isoformat(),
+                         "candidate_sha": candidate_sha, "timestamp": datetime.now(timezone.utc).isoformat(),
                          "cases": cases}, output, indent=2, sort_keys=True)
               output.write("\\n")
           PY

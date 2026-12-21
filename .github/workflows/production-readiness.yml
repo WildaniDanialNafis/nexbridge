@@ -629,10 +629,10 @@ jobs:
     name: Controlled Ubuntu target-host acceptance
     if: >-
       (github.event_name == 'push' &&
-       github.ref == 'refs/heads/test/go-decision-contract' &&
+       contains(fromJSON('["refs/heads/test/go-decision-contract","refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) &&
        github.actor == 'WildaniDanialNafis') ||
       (github.event_name == 'workflow_dispatch' &&
-       github.ref == 'refs/heads/test/go-decision-contract' &&
+       contains(fromJSON('["refs/heads/test/go-decision-contract","refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) &&
        github.actor == 'WildaniDanialNafis')
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 25

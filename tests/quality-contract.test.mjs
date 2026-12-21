@@ -16,7 +16,7 @@ function run(command, args, timeout = 900_000) {
       ...process.env,
       CI: "true",
       NEXT_TELEMETRY_DISABLED: "1",
-      PYTHONPATH: path.join(root, "agent"),
+      PYTHONPATH: [process.env.PYTHONPATH, path.join(root, "agent")].filter(Boolean).join(path.delimiter),
     },
   });
   assert.ifError(result.error);

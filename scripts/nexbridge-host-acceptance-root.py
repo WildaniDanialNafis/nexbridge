@@ -9,6 +9,7 @@ identity verification.
 """
 from __future__ import annotations
 
+import array
 import grp
 import hashlib
 import json
@@ -22,6 +23,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -333,6 +335,9 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=NoNewPrivileges=yes",
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
+        "--property=BindReadOnlyPaths=/home/nafis/actions-runner/_work/_tool",
+        "--property=InaccessiblePaths=/run/user/1000 /run/dbus/system_bus_socket /run/systemd/private",
+        "--property=RestrictAddressFamilies=AF_UNIX",
         f"--property=ReadWritePaths={root}",
         "--property=PrivateTmp=no",
         "--property=PrivateDevices=yes",
@@ -495,25 +500,40 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
 
     def descriptor_boundary():
         source_fd = os.open(root / "source-fd-secret.txt", os.O_RDONLY)
+        socket_path = root / "source-fd.sock"
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        errors: list[Exception] = []
         try:
-            env = base_environment(workspace, root, ids)
-            env["NEXBRIDGE_SOURCE_FD"] = str(source_fd)
-            command = [
-                "/usr/bin/setpriv",
-                f"--reuid={ids['executor_uid']}",
-                f"--regid={ids['executor_gid']}",
-                "--init-groups",
-                "--",
-                str(PYTHON_BIN),
-                str(root / "scripts" / "host-acceptance-worker.py"),
-                "source-fd",
-                str(root),
-            ]
-            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False, env=env, pass_fds=(source_fd,))
-            if result.returncode != 0:
-                fail(f"Executor descriptor-boundary worker failed: {(result.stderr or result.stdout)[-3000:]}")
-            return result.stdout
+            listener.bind(str(socket_path))
+            os.chown(socket_path, 0, ids["executor_rpc_gid"])
+            os.chmod(socket_path, 0o660)
+            listener.listen(1)
+
+            def send_source_fd():
+                try:
+                    connection, _ = listener.accept()
+                    with connection:
+                        raw = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                        peer_uid = int.from_bytes(raw[4:8], byteorder=sys.byteorder, signed=False)
+                        if peer_uid != ids["executor_uid"]:
+                            fail("Source descriptor client did not authenticate as the Executor UID.")
+                        payload = array.array("i", [source_fd])
+                        connection.sendmsg([b"source-descriptor"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, payload)])
+                except Exception as exc:
+                    errors.append(exc)
+
+            sender = threading.Thread(target=send_source_fd, name="nexbridge-host-source-fd", daemon=True)
+            sender.start()
+            output = run_worker(workspace, root, ids, "nexbridge-executor", "source-fd", timeout=45)
+            sender.join(timeout=5)
+            if sender.is_alive():
+                fail("Source descriptor sender did not complete.")
+            if errors:
+                raise errors[0]
+            return output
         finally:
+            listener.close()
+            socket_path.unlink(missing_ok=True)
             os.close(source_fd)
     cases.append(case_result("HOST-004", descriptor_boundary, env_details))
 
@@ -533,7 +553,11 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
         command = [
             "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
             f"--unit={unit}", "--property=Type=exec", "--property=PrivateMounts=yes",
-            "--property=ProtectSystem=strict", f"--property=ReadWritePaths={root}",
+            "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+            "--property=BindReadOnlyPaths=/home/nafis/actions-runner/_work/_tool",
+            "--property=InaccessiblePaths=/run/user/1000 /run/dbus/system_bus_socket /run/systemd/private",
+            "--property=RestrictAddressFamilies=AF_UNIX", f"--property=ReadWritePaths={root}",
+            f"--property=WorkingDirectory={root}",
             "--", "/usr/bin/bash", "-c", shell, "nexbridge-host-mount",
             str(root / "mount-source"),
             str(root / "project-store-source" / "fixture" / "mounted"),

@@ -20,6 +20,9 @@ permissions:
   actions: read
   contents: read
 
+env:
+  NODE_OPTIONS: --throw-deprecation
+
 concurrency:
   group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: true
@@ -732,6 +735,29 @@ jobs:
           pattern: "*-results"
           path: readiness-reports
           merge-multiple: true
+      - name: Require zero skipped tests across every JUnit report
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path("readiness-reports").rglob("*.xml"))
+          if not reports:
+              raise SystemExit("FAIL: no JUnit reports were downloaded.")
+          skipped = []
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped.append(f"{report}:{case.attrib.get('classname', '')}::{case.attrib.get('name', '')}")
+          if skipped:
+              print("Skipped test cases:")
+              for item in skipped:
+                  print(" - " + item)
+              raise SystemExit(f"FAIL: {len(skipped)} skipped test case(s); zero are permitted.")
+          print(f"PASS: {len(reports)} JUnit report(s) inspected; zero skipped test cases.")
+          PY
       - name: Build per-Test-ID evidence ledger
         env:
           GITHUB_SHA: ${{ github.sha }}

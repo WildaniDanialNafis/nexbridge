@@ -2,6 +2,7 @@
 set -euo pipefail
 
 bash -n scripts/provision-project-store-identities.sh
+bash -n scripts/provision-host-acceptance.sh
 
 MODE="${1:---preflight-only}"
 HOST_IDS=(

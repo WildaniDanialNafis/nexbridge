@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+# One-time bootstrap for the trusted NexBridge Ubuntu acceptance host.
+# This provisions only dedicated non-login identities/groups, the reviewed
+# root-owned acceptance controller, and one exact sudoers command. It never
+# installs, enables, starts, or restarts NexBridge production services.
+
+readonly OWNER_DEFAULT="nafis"
+readonly REPOSITORY="WildaniDanialNafis/nexbridge"
+readonly WORKSPACE="/home/nafis/actions-runner/_work/nexbridge/nexbridge"
+readonly HELPER_SOURCE="scripts/nexbridge-host-acceptance-root.py"
+readonly HELPER_DEST="/usr/local/libexec/nexbridge-host-acceptance"
+readonly SUDOERS_DEST="/etc/sudoers.d/nexbridge-host-acceptance"
+readonly SERVICE_USERS=(nexbridge-agent nexbridge-executor nexbridge-project-store)
+readonly SERVICE_GROUPS=(
+  nexbridge-agent nexbridge-executor nexbridge-project-store
+  nexbridge-approval nexbridge-project-read nexbridge-project-write
+  nexbridge-workspace nexbridge-executor-rpc
+)
+
+MODE="check"
+OWNER="$OWNER_DEFAULT"
+while (($#)); do
+  case "$1" in
+    --check) MODE="check"; shift ;;
+    --apply) MODE="apply"; shift ;;
+    --owner)
+      (($# >= 2)) || { echo "--owner requires a Linux login." >&2; exit 2; }
+      OWNER="$2"; shift 2 ;;
+    --help|-h)
+      cat <<'USAGE'
+Usage: sudo bash scripts/provision-host-acceptance.sh [--check|--apply] [--owner nafis]
+
+--check  Validate the target host and existing identity/helper configuration.
+--apply  Create the dedicated identities/groups and install the root-owned
+         host acceptance controller plus its narrowly scoped sudoers entry.
+
+No production service, unit, project directory, ACL, key, or environment file
+is installed, enabled, started, restarted, or modified.
+USAGE
+      exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+fail() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
+info() { printf '%s\n' "$*"; }
+[[ "$OWNER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "Invalid owner login."
+[[ "$EUID" -eq 0 ]] || fail "Run this script through sudo; it must inspect the system systemd manager."
+
+for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp stat; do
+  command -v "$command" >/dev/null 2>&1 || fail "Required command is unavailable: $command."
+done
+
+[[ -d "$WORKSPACE" && ! -L "$WORKSPACE" ]] || fail "Expected self-hosted runner checkout is missing or is a symlink: $WORKSPACE."
+[[ "$(stat -c '%U' "$WORKSPACE")" == "$OWNER" ]] || fail "Runner checkout must be owned by $OWNER."
+[[ "$(git -C "$WORKSPACE" rev-parse --show-object-format)" == "sha256" ]] || fail "Checkout must use SHA-256 Git object format."
+[[ "$(git -C "$WORKSPACE" remote get-url origin)" == *"$REPOSITORY"* ]] || fail "Checkout origin is not the approved NexBridge repository."
+[[ -f "$WORKSPACE/$HELPER_SOURCE" && ! -L "$WORKSPACE/$HELPER_SOURCE" ]] || fail "Reviewed root controller source is missing or is a symlink."
+[[ "$(stat -c '%U' "$WORKSPACE/$HELPER_SOURCE")" == "$OWNER" ]] || fail "Root controller source must be owned by the runner login."
+
+owner_entry="$(getent passwd "$OWNER" || true)"
+[[ -n "$owner_entry" ]] || fail "Owner login does not exist: $OWNER."
+IFS=: read -r _ _ owner_uid owner_gid _ owner_home owner_shell <<<"$owner_entry"
+[[ "$owner_uid" =~ ^[1-9][0-9]*$ && "$owner_home" == /* && -d "$owner_home" ]] || fail "Owner must be a non-root login with an existing home."
+[[ "$owner_shell" != /usr/sbin/nologin && "$owner_shell" != /sbin/nologin && "$owner_shell" != /bin/false ]] || fail "Owner must have an interactive login shell."
+
+# Require real system-manager support and the exact sandbox properties used
+# by the acceptance controller before making any persistent host changes.
+systemctl show --property=Version --value >/dev/null 2>&1 || fail "System systemd manager is unavailable."
+probe_output="$(systemd-run --system --wait --pipe --collect \
+  --property=Type=exec \
+  --property=NoNewPrivileges=yes \
+  --property=PrivateUsers=yes \
+  --property=PrivateMounts=yes \
+  --property=ProtectSystem=strict \
+  --property=ProtectHome=yes \
+  --property=PrivateTmp=yes \
+  --property=PrivateDevices=yes \
+  --property=ProtectKernelTunables=yes \
+  --property=ProtectKernelModules=yes \
+  --property=ProtectControlGroups=yes \
+  --property=RestrictSUIDSGID=yes \
+  --property=LockPersonality=yes \
+  --property=RestrictRealtime=yes \
+  --property=UMask=0077 \
+  -- /usr/bin/true 2>&1)" || fail "Target systemd/kernel cannot start the required hardened transient service: $probe_output"
+
+ensure_group() {
+  local name="$1"
+  if ! getent group "$name" >/dev/null; then
+    [[ "$MODE" == "apply" ]] || fail "Missing group $name (rerun with --apply)."
+    groupadd --system "$name"
+  fi
+  local gid
+  gid="$(getent group "$name" | cut -d: -f3)"
+  [[ "$gid" =~ ^[1-9][0-9]*$ ]] || fail "Group $name has an invalid/non-root GID."
+}
+for group in "${SERVICE_GROUPS[@]}"; do ensure_group "$group"; done
+
+ensure_user() {
+  local name="$1" primary="$2"
+  if ! getent passwd "$name" >/dev/null; then
+    [[ "$MODE" == "apply" ]] || fail "Missing service account $name (rerun with --apply)."
+    useradd --system --no-create-home --home-dir /nonexistent \
+      --shell /usr/sbin/nologin --gid "$primary" "$name"
+  fi
+  local entry uid gid home shell expected_gid
+  entry="$(getent passwd "$name")"
+  IFS=: read -r _ _ uid gid _ home shell <<<"$entry"
+  expected_gid="$(getent group "$primary" | cut -d: -f3)"
+  [[ "$uid" =~ ^[1-9][0-9]*$ && "$gid" == "$expected_gid" ]] || fail "$name must have a unique non-root UID and private primary group $primary."
+  [[ "$home" == /nonexistent && "$shell" == /usr/sbin/nologin ]] || fail "$name must use /nonexistent and /usr/sbin/nologin."
+}
+
+ensure_user nexbridge-agent nexbridge-agent
+ensure_user nexbridge-executor nexbridge-executor
+ensure_user nexbridge-project-store nexbridge-project-store
+
+set_exact_service_groups() {
+  local user="$1"; shift
+  local -a wanted=("$@")
+  local actual
+  actual="$(id -G "$user" | tr ' ' '\n' | sort -n | tr '\n' ' ')"
+  local wanted_ids=() group
+  for group in "${wanted[@]}"; do wanted_ids+=("$(getent group "$group" | cut -d: -f3)"); done
+  local primary_gid
+  primary_gid="$(id -g "$user")"
+  wanted_ids+=("$primary_gid")
+  local expected
+  expected="$(printf '%s\n' "${wanted_ids[@]}" | sort -n | uniq | tr '\n' ' ')"
+  if [[ "$actual" != "$expected" ]]; then
+    [[ "$MODE" == "apply" ]] || fail "$user group memberships differ from the required exact set."
+    if (("${#wanted[@]}" == 0)); then
+      usermod --groups "" "$user"
+    else
+      local csv
+      csv="$(IFS=,; echo "${wanted[*]}")"
+      usermod --groups "$csv" "$user"
+    fi
+  fi
+  actual="$(id -G "$user" | tr ' ' '\n' | sort -n | uniq | tr '\n' ' ')"
+  [[ "$actual" == "$expected" ]] || fail "Could not establish exact group memberships for $user."
+}
+set_exact_service_groups nexbridge-agent
+set_exact_service_groups nexbridge-executor nexbridge-executor-rpc nexbridge-workspace
+set_exact_service_groups nexbridge-project-store nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace
+
+# The interactive Broker identity retains its ordinary host groups; only the
+# two narrowly required NexBridge memberships are appended.
+for group in nexbridge-approval nexbridge-executor-rpc; do
+  if ! id -nG "$OWNER" | tr ' ' '\n' | grep -Fxq "$group"; then
+    [[ "$MODE" == "apply" ]] || fail "$OWNER is missing required membership $group."
+    usermod --append --groups "$group" "$OWNER"
+  fi
+done
+
+uids="$(printf '%s\n' "$owner_uid" "$(id -u nexbridge-agent)" "$(id -u nexbridge-executor)" "$(id -u nexbridge-project-store)" | sort -n | uniq | wc -l)"
+gids="$(printf '%s\n' "$owner_gid" "$(id -g nexbridge-agent)" "$(id -g nexbridge-executor)" "$(id -g nexbridge-project-store)" | sort -n | uniq | wc -l)"
+[[ "$uids" -eq 4 && "$gids" -eq 4 ]] || fail "Broker, Agent, Executor and Project Store must have distinct UIDs and primary GIDs."
+
+if [[ "$MODE" == "check" ]]; then
+  [[ -f "$HELPER_DEST" && ! -L "$HELPER_DEST" ]] || fail "Root-owned controller is not installed."
+  [[ "$(stat -c '%U:%G:%a' "$HELPER_DEST")" == "root:root:755" ]] || fail "Installed controller ownership/mode is unsafe."
+  [[ -f "$SUDOERS_DEST" && ! -L "$SUDOERS_DEST" ]] || fail "Scoped sudoers entry is not installed."
+  [[ "$(stat -c '%U:%G:%a' "$SUDOERS_DEST")" == "root:root:440" ]] || fail "Scoped sudoers ownership/mode is unsafe."
+  visudo -cf "$SUDOERS_DEST" >/dev/null || fail "Scoped sudoers syntax is invalid."
+  [[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$WORKSPACE/$HELPER_SOURCE" | cut -d' ' -f1)" ]] || fail "Installed controller differs from this checkout's reviewed source."
+  info "PASS: host identities, systemd sandbox prerequisites, controller and sudoers are present."
+  exit 0
+fi
+
+# Install the reviewed controller atomically. The controller itself binds each
+# later invocation to the exact checkout SHA and its own source hash.
+install -d -o root -g root -m 0755 /usr/local/libexec
+tmp_helper="$(mktemp /usr/local/libexec/.nexbridge-host-acceptance.XXXXXX)"
+trap 'rm -f -- "$tmp_helper"' EXIT
+install -o root -g root -m 0755 "$WORKSPACE/$HELPER_SOURCE" "$tmp_helper"
+mv -f -- "$tmp_helper" "$HELPER_DEST"
+trap - EXIT
+
+sudoers_tmp="$(mktemp /etc/sudoers.d/.nexbridge-host-acceptance.XXXXXX)"
+trap 'rm -f -- "$sudoers_tmp"' EXIT
+printf '%s ALL=(root) NOPASSWD: %s\n' "$OWNER" "$HELPER_DEST" >"$sudoers_tmp"
+chown root:root "$sudoers_tmp"
+chmod 0440 "$sudoers_tmp"
+visudo -cf "$sudoers_tmp" >/dev/null || fail "Generated sudoers entry failed validation."
+mv -f -- "$sudoers_tmp" "$SUDOERS_DEST"
+trap - EXIT
+visudo -cf "$SUDOERS_DEST" >/dev/null || fail "Installed sudoers entry failed validation."
+
+[[ "$(stat -c '%U:%G:%a' "$HELPER_DEST")" == "root:root:755" ]] || fail "Controller installation metadata is invalid."
+[[ "$(stat -c '%U:%G:%a' "$SUDOERS_DEST")" == "root:root:440" ]] || fail "Sudoers installation metadata is invalid."
+[[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$WORKSPACE/$HELPER_SOURCE" | cut -d' ' -f1)" ]] || fail "Installed controller digest does not match the candidate source."
+
+info "PASS: NexBridge host acceptance bootstrap completed."
+info "Owner Broker: $OWNER (uid=$owner_uid)"
+info "Agent: nexbridge-agent (uid=$(id -u nexbridge-agent))"
+info "Executor: nexbridge-executor (uid=$(id -u nexbridge-executor))"
+info "Project Store: nexbridge-project-store (uid=$(id -u nexbridge-project-store))"
+info "Installed only the acceptance controller and its exact sudoers command."
+info "No production services or systemd units were installed, enabled, started, or restarted."

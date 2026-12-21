@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
+      # Pushes to security branches run the controlled host-acceptance job on the pinned self-hosted runner.
       - "security/**"
       - "test/**"
   pull_request:

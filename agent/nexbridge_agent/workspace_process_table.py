@@ -10,6 +10,7 @@ import stat
 import subprocess
 import threading
 import time
+from contextlib import closing
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -91,7 +92,7 @@ class WorkspaceProcessTable:
             os.chmod(path, 0o600)
         previous_umask = os.umask(0o077)
         try:
-            with sqlite3.connect(path, timeout=5) as database:
+            with closing(sqlite3.connect(path, timeout=5)) as database, database:
                 database.execute("PRAGMA journal_mode=DELETE")
                 database.execute("PRAGMA synchronous=FULL")
                 database.execute("PRAGMA trusted_schema=OFF")
@@ -131,7 +132,7 @@ class WorkspaceProcessTable:
         if self.history_path is None:
             return
         try:
-            with sqlite3.connect(self.history_path, timeout=5) as database:
+            with closing(sqlite3.connect(self.history_path, timeout=5)) as database, database:
                 rows = database.execute(
                     """
                     SELECT process_id, workspace_id, project_id, snapshot_id,
@@ -231,7 +232,7 @@ class WorkspaceProcessTable:
             )
         try:
             with self._db_lock:
-                with sqlite3.connect(self.history_path, timeout=5, isolation_level=None) as database:
+                with closing(sqlite3.connect(self.history_path, timeout=5, isolation_level=None)) as database, database:
                     database.execute("PRAGMA synchronous=FULL")
                     database.execute("BEGIN IMMEDIATE")
                     database.execute(

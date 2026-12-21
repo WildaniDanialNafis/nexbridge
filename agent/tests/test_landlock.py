@@ -77,6 +77,8 @@ class LandlockTest(unittest.TestCase):
                     code = (
                         "from pathlib import Path; "
                         "assert Path('marker').read_text() == 'workspace'; "
+                        "tls = Path('/etc/ssl/openssl.cnf'); "
+                        "assert not tls.exists() or tls.read_text(encoding='utf-8'); "
                         "Path('exec-created').write_text('ok')"
                     )
                     result = subprocess.run(

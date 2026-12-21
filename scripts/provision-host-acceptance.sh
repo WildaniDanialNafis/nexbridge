@@ -10,6 +10,7 @@ umask 077
 readonly OWNER_DEFAULT="nafis"
 readonly REPOSITORY="WildaniDanialNafis/nexbridge"
 readonly WORKSPACE="/home/nafis/actions-runner/_work/nexbridge/nexbridge"
+readonly TRUSTED_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly HELPER_SOURCE="scripts/nexbridge-host-acceptance-root.py"
 readonly HELPER_GIT_BLOB_SHA256="229c4bd8422834019e6a0d62b4bbb2c3c3d16f7aa83b6a5c84be7cefd92af262"
 readonly HELPER_DEST="/usr/local/libexec/nexbridge-host-acceptance"
@@ -49,7 +50,33 @@ done
 fail() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 [[ "$OWNER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "Invalid owner login."
-[[ "$EUID" -eq 0 ]] || fail "Run this script through sudo; it must inspect the system systemd manager."
+[[ "$EUID" -eq 0 ]] || fail "Run this script from a root-owned reviewed checkout through sudo."
+
+# Privileged code must come from a root-owned checkout, never the mutable
+# self-hosted runner workspace.
+[[ -d "$TRUSTED_ROOT" && ! -L "$TRUSTED_ROOT" ]] || fail "Trusted bootstrap checkout is missing or is a symlink."
+[[ "$(stat -c '%U:%G' "$TRUSTED_ROOT")" == "root:root" ]] || fail "Trusted bootstrap checkout must be owned by root."
+trusted_root_mode="$(stat -c '%a' "$TRUSTED_ROOT")"
+[[ "$trusted_root_mode" =~ ^[0-7]{3,4}$ ]] || fail "Trusted checkout has an invalid permission mode."
+(( (8#$trusted_root_mode & 0022) == 0 )) || fail "Trusted bootstrap checkout must not be group/world writable."
+trusted_script="$TRUSTED_ROOT/scripts/provision-host-acceptance.sh"
+trusted_scripts_dir="$TRUSTED_ROOT/scripts"
+trusted_helper="$TRUSTED_ROOT/$HELPER_SOURCE"
+[[ -d "$trusted_scripts_dir" && ! -L "$trusted_scripts_dir" ]] || fail "Trusted scripts directory is missing or is a symlink."
+[[ "$(stat -c '%U:%G' "$trusted_scripts_dir")" == "root:root" ]] || fail "Trusted scripts directory must be owned by root."
+[[ -f "$trusted_script" && ! -L "$trusted_script" ]] || fail "Trusted provisioner must be a regular non-symlink file."
+[[ "$(stat -c '%U:%G' "$trusted_script")" == "root:root" ]] || fail "Trusted provisioner must be owned by root."
+[[ -f "$trusted_helper" && ! -L "$trusted_helper" ]] || fail "Trusted root controller source is missing or is a symlink."
+[[ "$(stat -c '%U:%G' "$trusted_helper")" == "root:root" ]] || fail "Trusted root controller source must be owned by root."
+for trusted_file in "$trusted_script" "$trusted_helper"; do
+  trusted_mode="$(stat -c '%a' "$trusted_file")"
+  [[ "$trusted_mode" =~ ^[0-7]{3,4}$ ]] || fail "Trusted source has an invalid permission mode."
+  (( (8#$trusted_mode & 0022) == 0 )) || fail "Trusted source must not be group/world writable."
+done
+[[ "$(git -C "$TRUSTED_ROOT" rev-parse --show-toplevel)" == "$TRUSTED_ROOT" ]] || fail "Provisioner must run from the root of its trusted checkout."
+[[ "$(git -C "$TRUSTED_ROOT" rev-parse --show-object-format)" == "sha256" ]] || fail "Trusted checkout must use SHA-256 Git object format."
+[[ "$(git -C "$TRUSTED_ROOT" remote get-url origin)" == *"$REPOSITORY"* ]] || fail "Trusted checkout origin is not the approved NexBridge repository."
+[[ "$(git -C "$TRUSTED_ROOT" hash-object "$trusted_helper")" == "$HELPER_GIT_BLOB_SHA256" ]] || fail "Trusted root controller source does not match the pinned reviewed Git blob."
 
 for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp stat; do
   command -v "$command" >/dev/null 2>&1 || fail "Required command is unavailable: $command."
@@ -59,9 +86,8 @@ done
 [[ "$(stat -c '%U' "$WORKSPACE")" == "$OWNER" ]] || fail "Runner checkout must be owned by $OWNER."
 [[ "$(git -C "$WORKSPACE" rev-parse --show-object-format)" == "sha256" ]] || fail "Checkout must use SHA-256 Git object format."
 [[ "$(git -C "$WORKSPACE" remote get-url origin)" == *"$REPOSITORY"* ]] || fail "Checkout origin is not the approved NexBridge repository."
-[[ -f "$WORKSPACE/$HELPER_SOURCE" && ! -L "$WORKSPACE/$HELPER_SOURCE" ]] || fail "Reviewed root controller source is missing or is a symlink."
-[[ "$(stat -c '%U' "$WORKSPACE/$HELPER_SOURCE")" == "$OWNER" ]] || fail "Root controller source must be owned by the runner login."
-[[ "$(git -C "$WORKSPACE" hash-object "$WORKSPACE/$HELPER_SOURCE")" == "$HELPER_GIT_BLOB_SHA256" ]] || fail "Root controller source does not match the pinned reviewed Git blob."
+# Runner workspace is untrusted candidate input. Its helper is never read
+# or installed by this privileged provisioner.
 
 owner_entry="$(getent passwd "$OWNER" || true)"
 [[ -n "$owner_entry" ]] || fail "Owner login does not exist: $OWNER."
@@ -169,7 +195,7 @@ if [[ "$MODE" == "check" ]]; then
   [[ -f "$SUDOERS_DEST" && ! -L "$SUDOERS_DEST" ]] || fail "Scoped sudoers entry is not installed."
   [[ "$(stat -c '%U:%G:%a' "$SUDOERS_DEST")" == "root:root:440" ]] || fail "Scoped sudoers ownership/mode is unsafe."
   visudo -cf "$SUDOERS_DEST" >/dev/null || fail "Scoped sudoers syntax is invalid."
-  [[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$WORKSPACE/$HELPER_SOURCE" | cut -d' ' -f1)" ]] || fail "Installed controller differs from this checkout's reviewed source."
+  [[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$trusted_helper" | cut -d' ' -f1)" ]] || fail "Installed controller differs from the trusted bootstrap source."
   info "PASS: host identities, systemd sandbox prerequisites, controller and sudoers are present."
   exit 0
 fi
@@ -179,7 +205,7 @@ fi
 install -d -o root -g root -m 0755 /usr/local/libexec
 tmp_helper="$(mktemp /usr/local/libexec/.nexbridge-host-acceptance.XXXXXX)"
 trap 'rm -f -- "$tmp_helper"' EXIT
-install -o root -g root -m 0755 "$WORKSPACE/$HELPER_SOURCE" "$tmp_helper"
+install -o root -g root -m 0755 "$trusted_helper" "$tmp_helper"
 mv -f -- "$tmp_helper" "$HELPER_DEST"
 trap - EXIT
 
@@ -195,7 +221,7 @@ visudo -cf "$SUDOERS_DEST" >/dev/null || fail "Installed sudoers entry failed va
 
 [[ "$(stat -c '%U:%G:%a' "$HELPER_DEST")" == "root:root:755" ]] || fail "Controller installation metadata is invalid."
 [[ "$(stat -c '%U:%G:%a' "$SUDOERS_DEST")" == "root:root:440" ]] || fail "Sudoers installation metadata is invalid."
-[[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$WORKSPACE/$HELPER_SOURCE" | cut -d' ' -f1)" ]] || fail "Installed controller digest does not match the candidate source."
+[[ "$(sha256sum "$HELPER_DEST" | cut -d' ' -f1)" == "$(sha256sum "$trusted_helper" | cut -d' ' -f1)" ]] || fail "Installed controller digest does not match the trusted bootstrap source."
 
 info "PASS: NexBridge host acceptance bootstrap completed."
 info "Owner Broker: $OWNER (uid=$owner_uid)"

@@ -158,6 +158,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             broker_uid=os.getuid() + 1,
             authority=self.authority,
             process_controller=self.controller,
+            command_builder=_test_command_builder,
         )
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:

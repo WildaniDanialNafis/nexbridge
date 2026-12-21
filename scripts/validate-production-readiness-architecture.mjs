@@ -66,6 +66,9 @@ const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
+const hostJobScopedHandoffValid = workflow.includes("HOST_CONCLUSION=") &&
+  workflow.includes('select(.name == "Verify trusted target-host acceptance")') &&
+  !workflow.includes('RUN_CONCLUSION != "success"');
 
 // Only explicit IDs in test declarations count as executable coverage.
 // IDs in comments, fixtures, documentation, validators and ledger tests do not.
@@ -143,6 +146,7 @@ if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not
 if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
 if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
 if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
+if (!hostJobScopedHandoffValid) problems.push("PR host evidence handoff must validate the exact push run's host job, not its overall readiness-gate conclusion.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));

@@ -28,7 +28,7 @@ const requiredJobs = ["architecture-validation", "python-agent", "application-qa
 const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
 const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "main-trusted-host-dispatch", "host-fixture-validation", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
-const evidenceLedgerJob = workflow.match(/  evidence-ledger:\\n([\\s\\S]*?)(?=\\n  [a-z0-9-]+:\\n|$)/)?.[1] ?? "";
+const evidenceLedgerJob = workflow.match(/  evidence-ledger:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
 const evidenceLedgerNeedsDispatch = evidenceLedgerJob.includes("      - main-trusted-host-dispatch");
 const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));

@@ -8,7 +8,7 @@ HOST_IDS=(
 )
 
 if [[ "$MODE" != "--preflight-only" ]]; then
-  echo "Refusing host execution: target-host case execution requires the separately approved service fixture and case runner." >&2
+  echo "Refusing host execution: target-host case execution requires the separately reviewed disposable service fixture and case runner." >&2
   exit 2
 fi
 
@@ -30,9 +30,14 @@ trap cleanup EXIT
 touch "$FIXTURE_ROOT/.nexbridge-host-fixture"
 chmod 0600 "$FIXTURE_ROOT/.nexbridge-host-fixture"
 python3 - "$FIXTURE_ROOT" <<'PY'
+import ctypes
+import grp
 import json
 import os
 import platform
+import pwd
+import shutil
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,6 +49,68 @@ marker = fixture / ".nexbridge-host-fixture"
 info = marker.lstat()
 if not marker.is_file() or marker.is_symlink() or info.st_uid != os.geteuid():
     raise SystemExit("Host fixture marker ownership or type is invalid.")
+
+def command_available(*argv):
+    executable = shutil.which(argv[0])
+    if not executable:
+        return False
+    try:
+        return subprocess.run([executable, *argv[1:]], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=3, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+def account_exists(name):
+    try:
+        pwd.getpwnam(name)
+        return True
+    except KeyError:
+        return False
+
+def group_exists(name):
+    try:
+        grp.getgrnam(name)
+        return True
+    except KeyError:
+        return False
+
+def landlock_abi():
+    # Linux landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION).
+    syscall = getattr(os, "SYS_landlock_create_ruleset", 444)
+    libc = ctypes.CDLL(None, use_errno=True)
+    result = libc.syscall(ctypes.c_long(syscall), ctypes.c_void_p(), ctypes.c_size_t(0), ctypes.c_uint(1))
+    return int(result) if result >= 0 else 0
+
+def has_subuid_range():
+    uid = os.getuid()
+    try:
+        for line in Path("/etc/subuid").read_text(encoding="utf-8").splitlines():
+            fields = line.split(":")
+            if len(fields) == 3 and fields[0] in {str(uid), pwd.getpwuid(uid).pw_name} and int(fields[2]) >= 1000:
+                return True
+    except (OSError, ValueError, KeyError):
+        pass
+    return False
+
+service_accounts = {
+    role: account_exists("nexbridge-" + role)
+    for role in ("agent", "executor", "project-store")
+}
+service_accounts["broker_is_owner_login"] = True
+required_groups = (
+    "nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write",
+    "nexbridge-workspace", "nexbridge-executor-rpc",
+)
+groups = {name: group_exists(name) for name in required_groups}
+
+sudo_nopasswd = command_available("sudo", "-n", "true")
+user_namespace = command_available("unshare", "-Ur", "true")
+mount_namespace = command_available("unshare", "-m", "true")
+systemd_user_scope = command_available(
+    "systemd-run", "--user", "--wait", "--pipe", "--quiet",
+    "--property=Type=exec", "/usr/bin/true"
+)
 
 ids = [f"HOST-{number:03d}" for number in range(1, 11)]
 report = {
@@ -58,14 +125,23 @@ report = {
         "architecture": platform.machine(),
         "uid": os.geteuid(),
         "gid": os.getegid(),
-        "systemd_run_available": Path("/usr/bin/systemd-run").exists(),
-        "landlock_lsm_present": Path("/sys/kernel/security/lsm").exists(),
+        "supplementary_group_count": len(os.getgroups()),
+        "landlock_abi": landlock_abi(),
+        "systemd_user_scope": systemd_user_scope,
+        "user_namespace": user_namespace,
+        "mount_namespace": mount_namespace,
+        "sudo_noninteractive": sudo_nopasswd,
+        "subuid_range_available": has_subuid_range(),
+        "commands": {name: shutil.which(name) is not None for name in
+                     ("setpriv", "runuser", "useradd", "groupadd", "systemd-run")},
+        "service_accounts_present": service_accounts,
+        "service_groups_present": groups,
     },
     "cases": [
         {
             "test_id": test_id,
             "status": "BLOCKED",
-            "reason": "GitHub-hosted preflight is not the approved Ubuntu target host; no target-host assertion was executed.",
+            "reason": "Read-only capability inventory only; the isolated HOST acceptance assertions have not yet executed.",
         }
         for test_id in ids
     ],
@@ -74,5 +150,5 @@ Path("host-acceptance-preflight.json").write_text(
     json.dumps(report, indent=2, sort_keys=True) + "\n",
     encoding="utf-8",
 )
-print("Host fixture preflight completed; HOST-001..HOST-010 remain BLOCKED.")
+print("Read-only target-host capability inventory completed; no service identities or host configuration were changed.")
 PY

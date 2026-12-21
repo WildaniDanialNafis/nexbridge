@@ -61,12 +61,23 @@ def command_available(*argv):
     except (OSError, subprocess.TimeoutExpired):
         return False
 
-def account_exists(name):
+def account_details(name):
     try:
-        pwd.getpwnam(name)
-        return True
+        account = pwd.getpwnam(name)
     except KeyError:
-        return False
+        return {"present": False}
+    memberships = {group.gr_name for group in grp.getgrall() if account.pw_name in group.gr_mem}
+    try:
+        memberships.add(grp.getgrgid(account.pw_gid).gr_name)
+    except KeyError:
+        pass
+    return {
+        "present": True,
+        "uid": account.pw_uid,
+        "primary_gid": account.pw_gid,
+        "non_login_shell": account.pw_shell in {"/usr/sbin/nologin", "/sbin/nologin", "/bin/false"},
+        "nexbridge_groups": sorted(name for name in memberships if name.startswith("nexbridge-")),
+    }
 
 def group_exists(name):
     try:
@@ -94,10 +105,19 @@ def has_subuid_range():
     return False
 
 service_accounts = {
-    role: account_exists("nexbridge-" + role)
+    role: account_details("nexbridge-" + role)
     for role in ("agent", "executor", "project-store")
 }
-service_accounts["broker_is_owner_login"] = True
+service_accounts["broker_is_owner_login"] = {
+    "present": True,
+    "uid": os.geteuid(),
+    "primary_gid": os.getegid(),
+    "nexbridge_groups": sorted(
+        group.gr_name for group in grp.getgrall()
+        if group.gr_name.startswith("nexbridge-")
+        and (group.gr_gid in set(os.getgroups()) | {os.getegid()} or pwd.getpwuid(os.getuid()).pw_name in group.gr_mem)
+    ),
+}
 required_groups = (
     "nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write",
     "nexbridge-workspace", "nexbridge-executor-rpc",
@@ -128,6 +148,10 @@ report = {
         "supplementary_group_count": len(os.getgroups()),
         "landlock_abi": landlock_abi(),
         "systemd_user_scope": systemd_user_scope,
+        "systemd_system_scope": command_available(
+            "systemd-run", "--system", "--wait", "--pipe", "--quiet",
+            "--property=Type=exec", "/usr/bin/true"
+        ),
         "user_namespace": user_namespace,
         "mount_namespace": mount_namespace,
         "sudo_noninteractive": sudo_nopasswd,

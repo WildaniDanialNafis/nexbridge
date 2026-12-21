@@ -451,6 +451,7 @@ def process_tree(root: Path) -> None:
         time.sleep(0.02)
     require(pid_file.exists(), "Executor child process did not create its grandchild PID.")
     grandchild_pid = int(pid_file.read_text(encoding="utf-8"))
+    parent_pid = int(started["pid"])
     stopped = table.stop(process_id=started["process_id"], project=workspace, grace_seconds=0.2)
     require(stopped["status"] == "stopped", "Executor process controller did not record stopped state.")
     deadline = time.monotonic() + 5
@@ -464,6 +465,8 @@ def process_tree(root: Path) -> None:
             break
         time.sleep(0.05)
     require(not proc_stat.exists(), "Executor left an unreaped descendant after process-group stop.")
+    parent_proc = Path(f"/proc/{parent_pid}")
+    require(not parent_proc.exists(), "Executor left its managed process unreaped after process-group stop.")
     table.shutdown()
     report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "process-table-recorded-stopped")
 

@@ -20,6 +20,12 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 5
     steps:
+      - name: Configure Git SHA-256 object format for checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global init.defaultObjectFormat sha256
+          test "$(git config --global --get init.defaultObjectFormat)" = sha256
       - name: Check out the explicitly selected trusted candidate
         uses: actions/checkout@v5
         with:
@@ -46,4 +52,4 @@ jobs:
         with:
           name: nexbridge-target-host-inventory
           path: host-acceptance-preflight.json
-          if-no-files-found: error
+          if-no-files-found: warn

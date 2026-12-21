@@ -687,7 +687,7 @@ jobs:
               timestamp: now,
               cases,
             };
-            writeFileSync("host-acceptance-evidence.json", JSON.stringify(evidence, null, 2) + "\\n");
+            writeFileSync("host-acceptance-evidence.json", JSON.stringify(evidence, null, 2) + "\n");
             console.log("BLOCKED: privileged target-host acceptance is not run for pull_request events.");
           '
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then

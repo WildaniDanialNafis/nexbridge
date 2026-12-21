@@ -282,3 +282,33 @@ class BrokerExecutorFlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrokerRestartRecoveryTest(unittest.TestCase):
+    def test_replay_guard_survives_broker_service_restart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir(mode=0o700)
+            state_dir = Path(temp) / "broker-state"
+            suffix = str(os.getpid())
+            options = {
+                "socket_name": f"@nexbridge-restart-{suffix}",
+                "agent_uid": os.getuid(),
+                "executor_socket_name": str(Path(temp) / "executor.sock"),
+                "executor_uid": os.getuid(),
+                "granted_root": root,
+                "granted_projects": set(),
+                "prompt": AutoApprovePrompt(),
+                "authority": HMACGrantAuthority(b"r" * 32, f"restart-{suffix}"),
+                "state_dir": state_dir,
+            }
+
+            first_process = OwnerBrokerServer(**options)
+            first_process._claim_request_id("restart-replay-guard-0001")
+
+            # Reconstructing the service object models a fresh Broker process
+            # after systemd restart; durable state, not process memory, must
+            # prevent the old request from being approved a second time.
+            restarted_process = OwnerBrokerServer(**options)
+            with self.assertRaisesRegex(PermissionError, "sudah pernah diproses"):
+                restarted_process._claim_request_id("restart-replay-guard-0001")

@@ -9,7 +9,6 @@ identity verification.
 """
 from __future__ import annotations
 
-import array
 import grp
 import hashlib
 import json
@@ -23,7 +22,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path

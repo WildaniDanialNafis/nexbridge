@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
 from nexbridge_agent.executor_runtime import create_executor_runtime
@@ -18,7 +18,7 @@ class ExecutorRuntimeCompositionTest(unittest.TestCase):
             history_dir.mkdir(mode=0o700)
             socket_dir = root / "executor-socket"
             socket_dir.mkdir(mode=0o750)
-            sandbox = unittest.mock.MagicMock()
+            sandbox = MagicMock()
             sandbox.side_effect = lambda argv, _project, _environment: argv
 
             with patch("nexbridge_agent.executor_runtime.ExecutorCommandSandbox", return_value=sandbox) as factory:

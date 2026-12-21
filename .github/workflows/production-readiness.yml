@@ -671,21 +671,21 @@ jobs:
             # Keep the evidence explicitly BLOCKED; the PR gate below validates
             # every non-host mandatory Test ID while preserving production NO-GO.
             python3 - <<'PY'
-            import json, os
-            from datetime import datetime, timezone
-            now = datetime.now(timezone.utc).isoformat()
-            sha = os.environ["GITHUB_SHA"]
-            cases = [
-                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
-                 "reason": "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
-                 "timestamp": now, "environment": {"candidate_sha": sha}}
-                for index in range(1, 11)
-            ]
-            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
-                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
-                           "candidate_sha": sha, "timestamp": now, "cases": cases},
-                          output, indent=2, sort_keys=True)
-                output.write("\\n")
+          import json, os
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc).isoformat()
+          sha = os.environ["GITHUB_SHA"]
+          cases = [
+              {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+               "reason": "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
+               "timestamp": now, "environment": {"candidate_sha": sha}}
+              for index in range(1, 11)
+          ]
+          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+              json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                         "candidate_sha": sha, "timestamp": now, "cases": cases},
+                        output, indent=2, sort_keys=True)
+              output.write("\\n")
             PY
             echo "BLOCKED: privileged target-host acceptance is not run for pull_request events."
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
@@ -738,22 +738,22 @@ jobs:
             sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
           else
             python3 - <<'PY'
-            import json, os
-            from datetime import datetime, timezone
-            now = datetime.now(timezone.utc).isoformat()
-            sha = os.environ["GITHUB_SHA"]
-            cases = [
-                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
-                 "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
-                 "timestamp": now, "environment": {"candidate_sha": sha}}
-                for index in range(1, 11)
-            ]
-            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
-                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
-                           "candidate_sha": sha, "timestamp": now, "cases": cases},
-                          output, indent=2, sort_keys=True)
-                output.write("\n")
-            print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
+          import json, os
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc).isoformat()
+          sha = os.environ["GITHUB_SHA"]
+          cases = [
+              {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+               "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+               "timestamp": now, "environment": {"candidate_sha": sha}}
+              for index in range(1, 11)
+          ]
+          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+              json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                         "candidate_sha": sha, "timestamp": now, "cases": cases},
+                        output, indent=2, sort_keys=True)
+              output.write("\n")
+          print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
           PY
           fi
           if [[ -z "${HOST_EVIDENCE_CANDIDATE_SHA:-}" ]]; then HOST_EVIDENCE_CANDIDATE_SHA="$GITHUB_SHA"; fi

@@ -135,6 +135,8 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(inventoryWorkflow, /actions\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
   assert.match(inventoryWorkflow, /actions\/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f/);
   assert.doesNotMatch(inventoryWorkflow, /test\/go-decision-contract/);
+  assert.match(inventoryWorkflow, /GITHUB_WORKFLOW_SHA/);
+  assert.match(inventoryWorkflow, /persist-credentials: false/);
   assert.match(hostDispatch, /return_run_details=true/);
   assert.match(hostDispatch, /BEFORE_RUN_IDS/);
   assert.match(hostDispatch, /event=workflow_dispatch/);

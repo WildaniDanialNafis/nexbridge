@@ -366,7 +366,6 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
         "--property=RestrictAddressFamilies=AF_UNIX",
         f"--property=ReadWritePaths={root}",
-        "--property=PrivateTmp=no",
         "--property=PrivateDevices=yes",
         "--property=ProtectKernelTunables=yes",
         "--property=ProtectKernelModules=yes",

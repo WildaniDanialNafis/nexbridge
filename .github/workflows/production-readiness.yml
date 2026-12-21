@@ -645,10 +645,11 @@ jobs:
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
-      - name: Check out exact candidate commit without branch switching
+      - name: Check out exact candidate commit with complete history
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Node.js for evidence verification
         uses: actions/setup-node@v7.2.0
         with:

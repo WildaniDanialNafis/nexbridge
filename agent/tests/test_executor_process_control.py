@@ -7,6 +7,11 @@ from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorProcessControllerTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -28,7 +33,7 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
         self.authority = HMACGrantAuthority(b"c" * 32, "process-control-test-instance")
-        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},

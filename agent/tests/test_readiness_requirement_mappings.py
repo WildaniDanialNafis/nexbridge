@@ -181,9 +181,9 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self._run_case("test_project_store", "ProjectStoreSnapshotTest", "test_bound_workspace_requires_exact_snapshot_identity")
 
 
-    def test_agent_forwarding_does_not_expose_grant(self) -> None:
+    def test_agent_legacy_execution_is_rejected_without_exposing_grant(self) -> None:
         """TEST-ID: AUTH-008"""
-        self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_agent_request_is_approved_and_forwarded_without_exposing_grant")
+        self._run_case("test_broker_service", "BrokerExecutorFlowTest", "test_agent_legacy_execution_is_rejected_without_exposing_grant")
 
 
     def test_process_start_returns_workspace_bound_identity(self) -> None:

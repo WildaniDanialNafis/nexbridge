@@ -96,23 +96,21 @@ The metadata mirror may become stale after package.json or lockfile changes. Tha
 - Executor is a system service running under nexbridge-executor with a dedicated systemd user manager. The unit requires user@UID.service so systemd-run --user scopes are available.
 - Every one-shot and managed project command is intended to run through a transient Executor-owned systemd scope. The replacement scope must use PrivateUsers, NoNewPrivileges, ProtectSystem=strict, ProtectHome, PrivateTmp/Devices, kernel hardening, and ReadWritePaths limited to the unique workspace and its dedicated cache. The Executor unit requires `nexbridge-project-store.service` and the readiness marker published only after both authenticated Project Store sockets are listening. It hides the mutable source root and makes the key, replay database, service config, and Executor socket inaccessible to command processes.
 - The Executor performs a startup sandbox preflight. If systemd-run, the user manager, private user namespaces, or protected-path isolation do not work, it must refuse to start.
-- The owner Broker is deliberately not a background systemd service. Start it from the owner's interactive terminal with the broker environment loaded. It refuses to start without stdin/stdout TTYs and /dev/tty.
+- The owner Broker is a **systemd-managed transient service attached to the owner's interactive PTY**. Start it with `bash scripts/start-owner-broker-systemd.sh` from the foreground owner terminal. The launcher uses the owner systemd user manager with `--pty`, `Restart=on-failure`, `KillMode=control-group`, `NoNewPrivileges`, and a restrictive umask. The PTY is deliberate: `LocalApprovalGate` continues to display the complete approval challenge on `/dev/tty` and verifies the foreground process group. The Broker refuses to start without an interactive terminal; it is not detached into an unattended daemon. Broker durable replay state survives a service restart, and a restart never replays an old approval or execution request.
 - The Agent runs as nexbridge-agent, has ProtectHome, cannot write to the project root, and cannot access the Executor socket or approval-key directory.
 
 ## Required configuration
 
 See the adjacent *.env.example files and systemd unit templates. The Agent environment contains its relay token and its Agent/Broker/Executor UIDs. Broker and Executor environments share the executor instance identifier, project root, project list, and socket paths, but must use separate signing and verification key paths. Broker also requires `NEXBRIDGE_EXECUTOR_RPC_GID`; Executor requires the same value to validate its socket group membership. Keep all environment files root-owned and mode 0640 with narrowly scoped groups; the Agent environment file may be root:root mode 0600 because systemd reads it before the Agent process starts.
 
-The owner Broker command is:
+Start the owner Broker from a real foreground terminal with:
 
 ```bash
-set -a
-. /etc/nexbridge/broker.env
-set +a
-/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.service broker
+bash scripts/start-owner-broker-systemd.sh
 ```
 
-This command is documented for a future controlled host test; do not run it until the project grants, ACLs, service accounts, and independent test plan are ready.
+The launcher passes the protected `/etc/nexbridge/broker.env` to a transient systemd **service** and attaches the process to a pseudo-terminal. Keep this terminal open while owner approval is available. Use `systemctl --user status nexbridge-owner-broker.service` in another terminal to inspect its lifecycle. Loss of the controlling TTY causes approval to fail closed. Do not use `systemd-run --pipe` or detach the Broker because those modes do not provide the required controlling terminal.
+
 
 ## What remains unproven
 

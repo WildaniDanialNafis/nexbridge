@@ -59,6 +59,19 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         )
         return request, self.authority.issue(request)
 
+    def test_controller_rejects_process_table_without_sandbox(self):
+        unsafe_table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "requires a configured command sandbox"):
+                ExecutorProcessController(
+                    granted_root=self.root,
+                    granted_projects={"demo"},
+                    authority=self.authority,
+                    process_table=unsafe_table,
+                )
+        finally:
+            unsafe_table.shutdown()
+
     def test_start_requires_exact_signed_approval_request(self):
         with self.assertRaises(PermissionError):
             self.controller.start(

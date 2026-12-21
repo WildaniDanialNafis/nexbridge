@@ -17,6 +17,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -626,6 +627,97 @@ jobs:
             full-service-graph-e2e-evidence.json
           if-no-files-found: error
 
+  linux-host-attestation:
+    name: Verify trusted target-host acceptance for PR head
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Locate successful push acceptance for this exact PR head
+        id: source-run
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pr = context.payload.pull_request;
+            if (!pr.head.repo || pr.head.repo.full_name !== `${owner}/${repo}`) {
+              throw new Error("Host attestation is only reusable for a same-repository PR head.");
+            }
+            const expectedSha = pr.head.sha;
+            const deadline = Date.now() + 15 * 60 * 1000;
+            let matchedRun;
+            while (Date.now() < deadline) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: "production-readiness.yml",
+                event: "push", head_sha: expectedSha, per_page: 100,
+              });
+              matchedRun = data.workflow_runs.find(run =>
+                run.head_sha === expectedSha &&
+                run.head_branch === pr.head.ref &&
+                run.actor?.login === owner
+              );
+              if (matchedRun?.status === "completed") break;
+              await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+            if (!matchedRun || matchedRun.status !== "completed") {
+              throw new Error("No completed trusted push acceptance was found for PR head " + expectedSha);
+            }
+            if (matchedRun.conclusion !== "success") {
+              throw new Error("Trusted push workflow did not pass for PR head " + expectedSha +
+                "; conclusion=" + matchedRun.conclusion);
+            }
+            const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+              owner, repo, run_id: matchedRun.id, per_page: 100,
+            });
+            const artifact = artifacts.artifacts.find(item =>
+              item.name === "linux-host-contract-results" && !item.expired
+            );
+            if (!artifact) throw new Error("Trusted push run has no unexpired host acceptance artifact.");
+            core.setOutput("run-id", String(matchedRun.id));
+            core.setOutput("head-sha", expectedSha);
+      - name: Download exact-run host acceptance evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: linux-host-contract-results
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.source-run.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: host-attestation
+      - name: Validate all ten host cases against the PR head SHA
+        env:
+          EXPECTED_HOST_SHA: ${{ steps.source-run.outputs.head-sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
+          if (evidence.candidate_sha !== process.env.EXPECTED_HOST_SHA) {
+            throw new Error("Host evidence is not bound to the exact PR head SHA.");
+          }
+          if (!Array.isArray(evidence.cases) || evidence.cases.length !== 10) {
+            throw new Error("Host evidence must contain exactly ten HOST cases.");
+          }
+          const expected = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
+          const seen = new Set();
+          for (const item of evidence.cases) {
+            if (!expected.includes(item.test_id) || seen.has(item.test_id)) {
+              throw new Error("Host evidence contains an unknown or duplicate Test ID.");
+            }
+            seen.add(item.test_id);
+            if (item.status !== "PASS" || !item.evidence || !item.timestamp ||
+                Number.isNaN(Date.parse(item.timestamp)) || !item.environment) {
+              throw new Error("Host case is not a fully evidenced PASS: " + item.test_id);
+            }
+          }
+          if (seen.size !== expected.length) throw new Error("Host evidence is missing a mandatory case.");
+          NODE
+      - name: Publish verified host evidence for the PR ledger
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-host-contract-results
+          path: host-attestation/host-acceptance-evidence.json
+          if-no-files-found: error
+
   linux-host-contract:
     name: Controlled Ubuntu target-host acceptance
     if: >-
@@ -706,6 +798,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-contract
+      - linux-host-attestation
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -728,6 +821,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
           HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
+          HOST_EVIDENCE_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ -f readiness-reports/host-acceptance-evidence.json ]; then
             node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json
@@ -756,6 +850,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-contract
+      - linux-host-attestation
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger
@@ -803,7 +898,7 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-contract.result }}
+          HOST_RESULT: ${{ needs.linux-host-contract.result == 'success' || needs.linux-host-attestation.result == 'success' }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
@@ -818,7 +913,7 @@ jobs:
           test "$DASHBOARD_RESULT" = success
           test "$WORKER_RESULT" = success
           test "$E2E_RESULT" = success
-          test "$HOST_RESULT" = success
+          test "$HOST_RESULT" = true
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success
 

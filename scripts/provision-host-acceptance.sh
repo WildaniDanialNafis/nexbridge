@@ -24,6 +24,7 @@ readonly SERVICE_GROUPS=(
 
 MODE="check"
 OWNER="$OWNER_DEFAULT"
+EXPECTED_COMMIT=""
 while (($#)); do
   case "$1" in
     --check) MODE="check"; shift ;;
@@ -31,10 +32,14 @@ while (($#)); do
     --owner)
       (($# >= 2)) || { echo "--owner requires a Linux login." >&2; exit 2; }
       OWNER="$2"; shift 2 ;;
+    --expected-commit)
+      (($# >= 2)) || { echo "--expected-commit requires a full Git commit SHA." >&2; exit 2; }
+      EXPECTED_COMMIT="$2"; shift 2 ;;
     --help|-h)
       cat <<'USAGE'
-Usage: sudo bash scripts/provision-host-acceptance.sh [--check|--apply] [--owner nafis]
+Usage: sudo bash scripts/provision-host-acceptance.sh [--check|--apply] --expected-commit <64-char-sha> [--owner nafis]
 
+--expected-commit  Require this exact reviewed SHA-256 Git commit as HEAD.
 --check  Validate the target host and existing identity/helper configuration.
 --apply  Create the dedicated identities/groups and install the root-owned
          host acceptance controller plus its narrowly scoped sudoers entry.
@@ -50,6 +55,7 @@ done
 fail() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 [[ "$OWNER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "Invalid owner login."
+[[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{64}$ ]] || fail "A full, lowercase SHA-256 --expected-commit is required."
 [[ "$EUID" -eq 0 ]] || fail "Run this script from a root-owned reviewed checkout through sudo."
 
 # Privileged code must come from a root-owned checkout, never the mutable
@@ -75,10 +81,16 @@ for trusted_file in "$trusted_script" "$trusted_helper"; do
 done
 [[ "$(git -C "$TRUSTED_ROOT" rev-parse --show-toplevel)" == "$TRUSTED_ROOT" ]] || fail "Provisioner must run from the root of its trusted checkout."
 [[ "$(git -C "$TRUSTED_ROOT" rev-parse --show-object-format)" == "sha256" ]] || fail "Trusted checkout must use SHA-256 Git object format."
+[[ "$(git -C "$TRUSTED_ROOT" rev-parse HEAD)" == "$EXPECTED_COMMIT" ]] || fail "Trusted checkout HEAD does not match --expected-commit."
+git -C "$TRUSTED_ROOT" cat-file -e "$EXPECTED_COMMIT^{commit}" || fail "Expected commit object is unavailable."
+[[ -z "$(git -C "$TRUSTED_ROOT" status --porcelain --untracked-files=all)" ]] || fail "Trusted bootstrap checkout must be completely clean."
+[[ "$(readlink -f -- "${BASH_SOURCE[0]}")" == "$trusted_script" ]] || fail "Executed provisioner is not the tracked file in the trusted checkout."
+[[ "$(git -C "$TRUSTED_ROOT" rev-parse "$EXPECTED_COMMIT:scripts/provision-host-acceptance.sh")" == "$(git -C "$TRUSTED_ROOT" hash-object "$trusted_script")" ]] || fail "Provisioner source differs from the expected commit."
 [[ "$(git -C "$TRUSTED_ROOT" remote get-url origin)" == *"$REPOSITORY"* ]] || fail "Trusted checkout origin is not the approved NexBridge repository."
 [[ "$(git -C "$TRUSTED_ROOT" hash-object "$trusted_helper")" == "$HELPER_GIT_BLOB_SHA256" ]] || fail "Trusted root controller source does not match the pinned reviewed Git blob."
+[[ "$(git -C "$TRUSTED_ROOT" rev-parse "$EXPECTED_COMMIT:$HELPER_SOURCE")" == "$HELPER_GIT_BLOB_SHA256" ]] || fail "Expected commit does not contain the pinned root controller blob."
 
-for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp stat; do
+for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp stat readlink; do
   command -v "$command" >/dev/null 2>&1 || fail "Required command is unavailable: $command."
 done
 

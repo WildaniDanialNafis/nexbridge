@@ -232,8 +232,6 @@ jobs:
       - name: Install locked Node dependencies
         id: install
         run: npm ci --strict-allow-scripts
-      - name: Install pinned Playwright test types required by the TypeScript build
-        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
       - name: Install Python Agent test dependencies
         run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
       - name: Discover quality contract selectors
@@ -349,8 +347,6 @@ jobs:
         run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
-      - name: Install pinned Playwright test types required by the TypeScript build
-        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
       - name: Verify Node and repository installation
         run: npm run verify:install
       - name: Build application and run TypeScript validation
@@ -378,8 +374,6 @@ jobs:
           cache: npm
       - name: Install locked application dependencies
         run: npm ci --strict-allow-scripts
-      - name: Install pinned browser test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.57.0
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Discover Dashboard browser test selectors

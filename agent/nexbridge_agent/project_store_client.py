@@ -104,7 +104,9 @@ class ProjectStoreClient:
             or not isinstance(response["result"], dict)
         ):
             code = response.get("error_code") if isinstance(response, dict) else None
-            raise PermissionError(f"Project Store rejected the request ({code or 'invalid response'}).")
+            diagnostic = response.get("diagnostic") if isinstance(response, dict) else None
+            detail = f": {diagnostic}" if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") == "1" and isinstance(diagnostic, str) else ""
+            raise PermissionError(f"Project Store rejected the request ({code or 'invalid response'}){detail}.")
         return response["result"]
 
     def create_snapshot(self, *, project_id: str) -> SnapshotIdentity:

@@ -31,7 +31,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | RUN-006 | Critical | start/read/list/stop operate only on the same workspace identity | `test_executor_process_rpc.py`, `test_broker_process_rpc.py` partial |
 | RUN-007 | Critical | No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC | Existing Broker workspace tests; expand |
 | RUN-008 | Critical | Legacy path-based process routes are unreachable or fail closed | `test_production_entrypoint_guard.py` partial |
-| RUN-009 | High | Unknown, extra, missing, mistyped and oversized RPC fields fail closed | `test_workspace_executor_service.py` (direct schema cases + real Unix-socket legacy-field rejection; CI pending); full schema/fuzz matrix still required |
+| RUN-009 | High | Unknown, extra, missing, mistyped and oversized RPC fields fail closed | `test_readiness_requirement_mappings.py::test_run_009_executor_rpc_rejects_invalid_schema_matrix` executes unknown, missing, mistyped, and extra-field rejection plus oversized Unix IPC frame rejection; real-socket legacy-path rejection remains separately covered. |
 | RUN-010 | High | RPC request IDs are correlated and replay-protected across all actions | Existing approval/RPC tests; expand |
 
 ## C. Workspace filesystem isolation
@@ -220,7 +220,7 @@ The compile step is configured with `if: always()` after dependency installation
 | UI-007 | High | Git mutations require confirmation and validate required branch/commit fields | Browser interaction tests |
 | UI-008 | High | Long output, large lists and repeated events remain bounded and do not corrupt UI state | Component stress tests |
 | UI-009 | High | Reconnect and component unmount clean up timers and sockets without duplicate connections | Browser lifecycle tests |
-| UI-010 | High | Keyboard navigation, accessible names, focus and error/status announcements work | `tests/dashboard/dashboard.spec.ts` (focus/name smoke); full accessibility audit and manual review still required |
+| UI-010 | High | Keyboard navigation, accessible names, focus and error/status announcements work | `tests/e2e/dashboard-ui-contract.spec.ts::UI-010` verifies named refresh/navigation controls, keyboard focus, Enter activation, and the `role=status` error announcement in Playwright. Full assistive-technology review remains outside this automated assertion. |
 
 ## L. Worker, Relay and bridge contracts
 
@@ -228,7 +228,7 @@ The compile step is configured with `if: always()` after dependency installation
 |---|---|---|---|
 | RELAY-001 | Critical | Only authenticated, authorized roles can establish the supported WebSocket connection | `tests/worker-runtime.test.mjs` (invalid token + authenticated roles); `tests/e2e/dashboard-relay.spec.ts` (real Dashboard/Worker/Agent session) |
 | RELAY-002 | Critical | Device identity and role are bound to the connection and cannot be spoofed by later messages | Worker integration tests |
-| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | `tests/worker-runtime.test.mjs` (same-device Dashboard → Agent route); `tests/e2e/dashboard-relay.spec.ts` (browser request/response round-trip); cross-device matrix still required |
+| RELAY-003 | Critical | Dashboard messages route only to the intended Agent/device | `tests/worker-runtime.test.mjs::RELAY-003` connects two Agent/device rooms and two Dashboards, routes a request to device A, and asserts no matching request reaches device B. |
 | RELAY-004 | Critical | Agent messages route only to the authorized Dashboard/device | Multi-client Worker tests |
 | RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
 | RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |

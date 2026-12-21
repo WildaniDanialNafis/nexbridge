@@ -190,9 +190,25 @@ def source_fd(root: Path) -> None:
     from nexbridge_agent.unix_ipc import receive_json, send_json
 
     source_path = fixture_path(root, "source-fd-secret.txt").resolve()
-    source_fd_number = int(os.environ["NEXBRIDGE_SOURCE_FD"])
-    require(os.path.realpath(f"/proc/self/fd/{source_fd_number}") == str(source_path), "Source descriptor was not deliberately present in the Executor parent fixture.")
-    require(os.read(source_fd_number, 64) == b"descriptor-boundary-secret", "Could not read the controlled source descriptor.")
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    source_fd_number = -1
+    try:
+        connection.connect(str(root / "source-fd.sock"))
+        require(_peer_uid(connection) == 0, "Source descriptor fixture peer must be the root-owned controller.")
+        message, ancillary, _flags, _address = connection.recvmsg(128, socket.CMSG_SPACE(array.array("i").itemsize))
+        require(message == b"source-descriptor", "Unexpected source descriptor fixture payload.")
+        for level, kind, data in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                received = array.array("i")
+                received.frombytes(data[: received.itemsize])
+                if received:
+                    source_fd_number = received[0]
+                    break
+        require(source_fd_number >= 0, "Executor did not receive the controlled source descriptor.")
+        require(os.path.realpath(f"/proc/self/fd/{source_fd_number}") == str(source_path), "Source descriptor does not identify the controlled source file.")
+        require(os.read(source_fd_number, 64) == b"descriptor-boundary-secret", "Could not read the controlled source descriptor.")
+    finally:
+        connection.close()
 
     granted_root = fixture_path(root, "descriptor-grants")
     project = fixture_path(root, "descriptor-grants") / "workspace"
@@ -241,6 +257,8 @@ def source_fd(root: Path) -> None:
     finally:
         client.close()
         server.close()
+        if source_fd_number >= 0:
+            os.close(source_fd_number)
     report("source-fd-present-only-in-controlled-executor-parent", "actual-executor-request-handler-used", "executor-child-close-fds-verified")
 
 

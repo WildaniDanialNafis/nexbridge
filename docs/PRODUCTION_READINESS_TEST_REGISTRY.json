@@ -347,23 +347,23 @@
       "requirement": "FD transfer reaches active Executor runtime via SCM_RIGHTS",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Bound to an existing behavioral unittest assertion through a dedicated pytest/JUnit adapter; execution result remains candidate-SHA dependent.",
+      "lifecycle_reason": "A real service-graph integration test starts a package script in the active Executor, verifies it reads the snapshot manifest through the SCM_RIGHTS-bound workspace, writes only into that workspace, and returns output/status.",
       "mappings": [
         {
-          "mapping_id": "run-004-project-store-fd-delivery",
+          "mapping_id": "run-004-active-executor-fd-consumption",
           "kind": "automated",
-          "test_path": "agent/tests/test_readiness_requirement_mappings.py",
-          "test_selector": "ReadinessRequirementMappingTests::test_run_004_project_store_delivers_bound_workspace_descriptor",
-          "assertion_id": "RUN-004-behavioral-assertion",
-          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
-          "layer": "L2",
-          "environment": "github-hosted ubuntu-24.04 Python pytest runner",
-          "ci_job": "python-agent",
+          "test_path": "agent/tests/test_full_service_graph_e2e.py",
+          "test_selector": "FullServiceGraphE2ETest::test_run_004_executor_consumes_project_store_descriptor_in_active_runtime",
+          "assertion_id": "RUN-004-active-executor-scm-rights-consumption",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml",
+          "layer": "L6",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets, Project Store, Broker, active Executor, SCM_RIGHTS descriptor transfer and npm child process",
+          "ci_job": "full-service-graph-e2e",
           "evidence_format": "junit",
-          "requires_real_services": false,
+          "requires_real_services": true,
           "requires_target_host": false,
-          "report_path": "agent-pytest-results.xml",
-          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_run_004_project_store_delivers_bound_workspace_descriptor"
+          "report_path": "agent-e2e-junit.xml",
+          "report_identity": "agent.tests.test_full_service_graph_e2e.FullServiceGraphE2ETest test_run_004_executor_consumes_project_store_descriptor_in_active_runtime"
         }
       ],
       "required_for_test_go": true

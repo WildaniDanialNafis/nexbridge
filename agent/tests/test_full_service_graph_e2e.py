@@ -550,6 +550,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             operator_email="e2e@example.test",
         ))
         self.assertTrue(started.get("ok"), started)
+        self.assertNotIn("grant", started)
         process_id = started.get("process_id")
         self.assertIsInstance(process_id, str)
 

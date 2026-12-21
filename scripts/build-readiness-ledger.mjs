@@ -380,7 +380,7 @@ const entries = rows.map((row) => {
   }
   const declaredCoverage = coverage.trim();
   const explicitlyFailed = /\b(?:remains|currently)\s+(?:a\s+)?FAIL(?:S|ED)?\b/i.test(declaredCoverage);
-  const explicitlyUnverified = /\b(?:NOT\s+RUN|awaiting\s+CI|CI\s+pending|pending\s+CI|still\s+required|manual\s+review\s+required|harness\s+required|matrix\s+still\s+required|cross-device\s+matrix\s+required|integration\s+still\s+required|assertions\s+still\s+required)\b/i.test(declaredCoverage);
+  const explicitlyUnverified = /\b(?:NOT\s+RUN|awaiting\s+CI|CI\s+pending|pending\s+CI|still\s+required|manual\s+review\s+(?:still\s+)?required|harness\s+required|matrix\s+still\s+required|cross-device\s+matrix\s+required|integration\s+still\s+required|assertions\s+still\s+required)\b/i.test(declaredCoverage);
   if (explicitlyFailed) {
       status = "FAIL";
     reason = "The canonical coverage declaration explicitly records this requirement as failing; a passing unrelated or stale JUnit mapping cannot override that declaration.";

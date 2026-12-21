@@ -221,10 +221,11 @@ class ExecutorRequestHandler:
                 value = os.environ.get(name)
                 if value:
                     environment[name] = value
-        execution_argv = (
-            self.command_builder(argv, project, environment)
-            if self.command_builder is not None else argv
-        )
+        if self.command_builder is None:
+            raise RuntimeError(
+                "Executor command sandbox is not configured; one-shot execution is disabled."
+            )
+        execution_argv = self.command_builder(argv, project, environment)
         if not isinstance(execution_argv, list) or not execution_argv:
             raise RuntimeError("Executor command sandbox returned invalid argv.")
         with self._lock, tempfile.TemporaryFile() as output_file:

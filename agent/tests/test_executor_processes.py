@@ -141,7 +141,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         state = self.project / "executor-recovery-state"
         state.mkdir(mode=0o700)
         history = state / "process-history.sqlite3"
-        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
             argv=[sys.executable, "-c", "import time; print('recovery-output', flush=True); time.sleep(30)"],
@@ -161,7 +161,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 (started["process_id"],),
             )
 
-        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         try:
             interrupted = recovered.read(process_id=started["process_id"], project=self.project)
             self.assertEqual(interrupted["status"], "failed")

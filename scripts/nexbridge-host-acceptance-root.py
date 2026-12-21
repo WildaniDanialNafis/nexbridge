@@ -175,6 +175,8 @@ def verify_identities() -> dict:
     identities = [agent, executor, store, owner]
     if len({item.pw_uid for item in identities}) != len(identities) or any(item.pw_uid == 0 for item in identities):
         fail("Agent, Executor, Project Store and Broker owner must have distinct non-root UIDs.")
+    if len({item.pw_gid for item in identities}) != len(identities):
+        fail("Agent, Executor, Project Store and Broker owner must have distinct primary GIDs.")
     expected_primary_groups = {
         "nexbridge-agent": group_id("nexbridge-agent"),
         "nexbridge-executor": group_id("nexbridge-executor"),
@@ -226,9 +228,16 @@ def verify_identities() -> dict:
         "broker_uid": owner.pw_uid,
         "broker_gid": owner.pw_gid,
         "workspace_gid": workspace,
+        "project_read_gid": project_read,
         "project_write_gid": project_write,
         "executor_rpc_gid": executor_rpc,
         "approval_gid": approval,
+        "supplementary_group_ids": {
+            "agent": sorted(memberships["agent"] - {agent.pw_gid}),
+            "executor": sorted(memberships["executor"] - {executor.pw_gid}),
+            "project_store": sorted(memberships["project_store"] - {store.pw_gid}),
+            "broker_runtime": sorted({approval, executor_rpc}),
+        },
     }
 
 
@@ -469,7 +478,7 @@ def stop_unit(unit: str) -> None:
 
 
 HOST_ASSERTIONS = {
-    "HOST-001": ["distinct-service-uids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups"],
+    "HOST-001": ["distinct-service-uids", "distinct-primary-gids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups", "broker-runtime-groups-restricted"],
     "HOST-002": ["agent-denied-source-store-key-and-executor-socket", "executor-allowed-only-designated-ipc"],
     "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "exactly-one-authorized-workspace-directory-fd-accepted", "scm-rights-workspace-directory-fd-transfer"],
     "HOST-004": ["source-root-and-file-fds-absent-from-executor", "actual-executor-request-handler-child", "source-root-and-file-fds-absent-from-child"],
@@ -494,9 +503,11 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "stdout_bytes": len(encoded),
             "exit_code": 0,
         }
-        if test_id == "HOST-005":
+        if test_id in {"HOST-001", "HOST-005"}:
             payload_lines = [line for line in output.splitlines() if line.strip()]
             payload = json.loads(payload_lines[-1])
+        if test_id == "HOST-001":
+            evidence["identity"] = payload
             abi_assertion = next((item for item in payload.get("assertions", []) if item.startswith("landlock-abi=")), None)
             if abi_assertion is None:
                 fail("Landlock worker did not emit its kernel ABI evidence.")
@@ -542,13 +553,25 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "project_store": ids["project_store_uid"],
             "broker": ids["broker_uid"],
         },
+        "service_gids": {
+            "agent": ids["agent_gid"],
+            "executor": ids["executor_gid"],
+            "project_store": ids["project_store_gid"],
+            "broker": ids["broker_gid"],
+        },
+        "supplementary_group_ids": ids["supplementary_group_ids"],
         "systemd_manager": "system",
         "candidate_sha": candidate_sha,
     }
     cases: list[dict] = []
 
     def identity():
-        return json.dumps({"assertions": ["distinct-service-uids", "non-login-shells", "least-privilege-group-memberships"], "uids": env_details["service_uids"]}, sort_keys=True)
+        return json.dumps({
+            "assertions": ["distinct-service-uids", "distinct-primary-gids", "non-login-shells", "least-privilege-group-memberships", "broker-runtime-groups-restricted"],
+            "uids": env_details["service_uids"],
+            "gids": env_details["service_gids"],
+            "supplementary_group_ids": env_details["supplementary_group_ids"],
+        }, sort_keys=True)
     cases.append(case_result("HOST-001", identity, env_details))
 
     def boundaries():

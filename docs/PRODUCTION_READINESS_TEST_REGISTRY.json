@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "5f5073c6090c630e102263cdb299c99a7ae5e3cd2d0a7fb7abd5a662d09f68a6",
+  "matrix_blob_sha": "7061c3aae66f44e0272e5d5a2c7300d6be8c2be479ca6ba1d7bd83d0c4e802d8",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -958,7 +958,7 @@
       "requirement": "Unix socket peer credentials enforce the expected UID",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Bound to an existing behavioral unittest assertion through a dedicated pytest/JUnit adapter; execution result remains candidate-SHA dependent.",
+      "lifecycle_reason": "The adapter verifies kernel-derived peer credentials and a real Executor Unix-socket request is rejected when the kernel-reported peer UID differs from the configured Broker UID.",
       "mappings": [
         {
           "mapping_id": "os-002-kernel-peer-credentials",

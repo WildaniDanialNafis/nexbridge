@@ -750,12 +750,39 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
-      - name: Download reports from all test jobs
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: "*-results"
-          path: readiness-reports
-          merge-multiple: true
+      - name: Download and flatten reports from all test jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("readiness-reports")
+          nested_files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and path.parent != root
+          )
+          for source in nested_files:
+              destination = root / source.name
+              if destination.exists():
+                  raise SystemExit(f"Duplicate artifact filename while flattening: {source.name}")
+              source.replace(destination)
+
+          directories = sorted(
+              (path for path in root.rglob("*") if path.is_dir()),
+              key=lambda path: len(path.parts),
+              reverse=True,
+          )
+          for directory in directories:
+              try:
+                  directory.rmdir()
+              except OSError:
+                  pass
+          print(f"PASS: flattened {len(nested_files)} artifact report files.")
+          PY
       - name: Require zero skipped tests across every JUnit report
         run: |
           python3 - <<'PY'

@@ -676,7 +676,7 @@ jobs:
               json.dump({"schema_version": 1, "repository": "WildaniDanialNafis/nexbridge",
                          "candidate_sha": candidate_sha, "timestamp": datetime.now(timezone.utc).isoformat(),
                          "cases": cases}, output, indent=2, sort_keys=True)
-              output.write("\\n")
+              output.write("\n")
           PY
           else
             sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python

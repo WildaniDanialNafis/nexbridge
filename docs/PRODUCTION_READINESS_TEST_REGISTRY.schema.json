@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WildaniDanialNafis/nexbridge/blob/main/docs/PRODUCTION_READINESS_TEST_REGISTRY.schema.json",
+  "title": "NexBridge production readiness test registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "registry_version",
+    "tests",
+    "matrix_blob_sha",
+    "scopes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "registry_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test"
+      }
+    },
+    "matrix_blob_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scope"
+      }
+    }
+  },
+  "$defs": {
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test_id",
+        "priority",
+        "requirement",
+        "required_for_production_go",
+        "lifecycle",
+        "mappings",
+        "required_for_test_go"
+      ],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*-[0-9]{3}$"
+        },
+        "priority": {
+          "enum": [
+            "Critical",
+            "High",
+            "Medium",
+            "Low"
+          ]
+        },
+        "requirement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required_for_production_go": {
+          "type": "boolean"
+        },
+        "lifecycle": {
+          "enum": [
+            "implemented",
+            "blocked",
+            "not_implemented"
+          ]
+        },
+        "lifecycle_reason": {
+          "type": "string"
+        },
+        "mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mapping_id",
+              "kind",
+              "layer",
+              "environment",
+              "ci_job",
+              "evidence_format"
+            ],
+            "properties": {
+              "mapping_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "automated",
+                  "host_procedure"
+                ]
+              },
+              "test_path": {
+                "type": "string"
+              },
+              "test_selector": {
+                "type": "string"
+              },
+              "assertion_id": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "layer": {
+                "enum": [
+                  "L0",
+                  "L1",
+                  "L2",
+                  "L3",
+                  "L4",
+                  "L5",
+                  "L6"
+                ]
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ci_job": {
+                "type": "string",
+                "minLength": 1
+              },
+              "evidence_format": {
+                "enum": [
+                  "junit",
+                  "json",
+                  "host-attestation",
+                  "workflow-check"
+                ]
+              },
+              "requires_real_services": {
+                "type": "boolean"
+              },
+              "requires_target_host": {
+                "type": "boolean"
+              },
+              "report_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "report_identity": {
+                "type": "string",
+                "minLength": 1
+              },
+              "procedure": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "automated"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "test_path",
+                    "test_selector",
+                    "assertion_id",
+                    "command",
+                    "report_path",
+                    "report_identity"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "host_procedure"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "requires_target_host",
+                    "procedure"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "required_for_test_go": {
+          "type": "boolean"
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope_id",
+        "description",
+        "required_for_production_go",
+        "required_test_ids"
+      ],
+      "properties": {
+        "scope_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required_for_production_go": {
+          "type": "boolean"
+        },
+        "required_test_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]*-[0-9]{3}$"
+          }
+        }
+      }
+    }
+  }
+}

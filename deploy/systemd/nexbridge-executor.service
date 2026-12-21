@@ -1,0 +1,51 @@
+[Unit]
+# Fail closed until Project Store has both authenticated sockets ready.
+Description=NexBridge Executor (requires immutable Project Store)
+Requires=nexbridge-project-store.service
+After=nexbridge-project-store.service
+ConditionPathExists=/run/nexbridge-project-store/project-store-ready
+Requires=user@%U.service
+After=user@%U.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexbridge-executor
+Group=nexbridge-executor
+SupplementaryGroups=nexbridge-workspace nexbridge-executor-rpc
+WorkingDirectory=/opt/nexbridge/agent
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%U/bus
+EnvironmentFile=/etc/nexbridge/executor.env
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.service executor
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=nexbridge-executor
+RuntimeDirectoryMode=0750
+RuntimeDirectoryGroup=nexbridge-executor-rpc
+StateDirectory=nexbridge-executor
+StateDirectoryMode=0700
+CacheDirectory=nexbridge-executor
+CacheDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+InaccessiblePaths=/srv/nexbridge/projects
+ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

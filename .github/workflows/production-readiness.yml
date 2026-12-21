@@ -1,0 +1,928 @@
+name: NexBridge Production Readiness
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      # Pushes to security branches run the controlled host-acceptance job on the pinned self-hosted runner.
+      - "security/**"
+      - "test/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      host_evidence_json:
+        description: "Optional target-host evidence JSON for this exact candidate SHA"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  NODE_OPTIONS: --throw-deprecation
+
+concurrency:
+  group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  decision-engine-contract:
+    name: TEST-RUN decision engine contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Validate TEST-RUN architecture contract
+        run: node scripts/validate-test-architecture.mjs
+      - name: Validate registry schema against the canonical registry
+        run: node scripts/validate-test-registry-schema.mjs
+      - name: Test registry integrity and coverage classification
+        run: node --test scripts/validate-test-registry.test.mjs
+      - name: Test TEST-RUN GO evaluator and negative controls
+        run: node --test scripts/evaluate-test-run.test.mjs
+      - name: Test selector collection manifest contract
+        run: node --test scripts/build-test-collection-manifest.test.mjs
+      - name: Test evidence ledger and JUnit parser contracts
+        run: node --test scripts/build-readiness-ledger.test.mjs
+
+  architecture-validation:
+    name: Testing architecture integrity and coverage diagnostics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Validate privileged host bootstrap shell syntax
+        run: bash -n scripts/provision-host-acceptance.sh
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Validate canonical registry schema
+        run: node scripts/validate-test-registry-schema.mjs
+      - name: Validate production coverage and host architecture completeness
+        id: coverage-validation
+        run: |
+          set +e
+          node scripts/validate-production-readiness-architecture.mjs > production-coverage-diagnostics.txt 2>&1
+          result=$?
+          cat production-coverage-diagnostics.txt
+          exit "$result"
+      - name: Validate requirement-to-test mapping completeness
+        id: registry-validation
+        run: |
+          set +e
+          node scripts/validate-test-registry.mjs > registry-coverage-diagnostics.txt 2>&1
+          result=$?
+          cat registry-coverage-diagnostics.txt
+          exit "$result"
+      - name: Upload coverage diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: production-coverage-diagnostics
+          path: |
+            production-coverage-diagnostics.txt
+            registry-coverage-diagnostics.txt
+          if-no-files-found: error
+
+  python-agent:
+    name: Python Agent tests (Linux)
+    runs-on: ubuntu-24.04
+    outputs:
+      pytest_result: ${{ steps.pytest.outcome }}
+      compile_result: ${{ steps.compile.outcome }}
+    timeout-minutes: 20
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Install Python Agent test dependencies
+        run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
+      - name: Install system Node.js and npm required by isolated executor tests
+        run: sudo apt-get install --yes nodejs npm
+      - name: Verify system Node.js and npm test prerequisites
+        run: |
+          test -x /usr/bin/node
+          test -x /usr/bin/npm
+          /usr/bin/node --version
+          /usr/bin/npm --version
+      - name: Discover Python Agent test selectors
+        id: discovery
+        run: |
+          set -o pipefail
+          PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests --collect-only -q | tee agent-test-discovery.txt
+      - name: Run complete Agent pytest suite
+        id: pytest
+        run: PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
+      - name: Compile Agent source and tests
+        id: compile
+        if: always()
+        run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
+      - name: Preserve a NOT RUN report when pytest cannot emit JUnit
+        if: always()
+        run: |
+          if [ ! -f agent-pytest-results.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > agent-pytest-results.xml
+          fi
+      - name: Build Python selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job python-agent \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report agent-test-discovery.txt \
+            --output python-agent-collection.json \
+            --execution-command "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml"
+      - name: Write Python evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["agent-pytest-results.xml"];
+          const collection = "python-agent-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "python-agent") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("python-agent-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload Python test report and provenance
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-agent-results
+          path: |
+            agent-pytest-results.xml
+            agent-test-discovery.txt
+            python-agent-collection.json
+            python-agent-evidence.json
+          if-no-files-found: error
+
+  application-quality:
+    name: Lint and dependency security
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONPATH: /tmp/nexbridge-python-deps:agent
+    outputs:
+      lint_result: ${{ steps.lint.outcome }}
+      audit_result: ${{ steps.audit.outcome }}
+    timeout-minutes: 30
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Install locked Node dependencies
+        id: install
+        run: npm ci --strict-allow-scripts
+      - name: Install Python Agent test dependencies
+        run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
+      - name: Discover quality contract selectors
+        id: quality-discovery
+        run: |
+          set -o pipefail
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; const source = readFileSync("tests/quality-contract.test.mjs", "utf8"); for (const match of source.matchAll(/test\("([^"]+)"/g)) console.log("tests/quality-contract.test.mjs " + match[1]);' | tee quality-contract-discovery.txt
+      - name: Execute quality contracts and emit JUnit evidence
+        id: quality-contract
+        env:
+          PYTHONPATH: /tmp/nexbridge-python-deps:agent
+        run: |
+          mkdir -p test-results
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml \
+            tests/quality-contract.test.mjs
+      - name: Preserve NOT RUN report if quality runner cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/quality-contract-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/quality-contract-junit.xml
+          fi
+      - name: Build quality selector collection manifest
+        if: always() && steps.quality-discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job application-quality \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report quality-contract-discovery.txt \
+            --output application-quality-collection.json \
+            --execution-command "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
+      - name: Write quality evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/quality-contract-junit.xml"];
+          const collection = "application-quality-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "application-quality") throw new Error("Unexpected quality evidence job identity.");
+          writeFileSync("application-quality-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload quality reports and provenance
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: application-quality-results
+          path: |
+            test-results/quality-contract-junit.xml
+            quality-contract-discovery.txt
+            application-quality-collection.json
+            application-quality-evidence.json
+          if-no-files-found: error
+      - name: Require zero ESLint warnings
+        id: lint
+        if: always() && steps.install.outcome == 'success'
+        run: npx eslint . --max-warnings=0
+      - name: Require no moderate-or-higher npm vulnerabilities
+        id: audit
+        if: always() && steps.install.outcome == 'success'
+        run: npm audit --audit-level=moderate
+
+  application-qa:
+    name: Application, Worker and bridge regression
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONPATH: /tmp/nexbridge-python-deps:agent
+    timeout-minutes: 35
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Set up Python runtime
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Install Python runtime dependencies
+        run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt
+      - name: Install locked dependencies
+        run: npm ci --strict-allow-scripts
+      - name: Verify Node and repository installation
+        run: npm run verify:install
+      - name: Build application and run TypeScript validation
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+      - name: Run bridge regression tests
+        run: npm run test:bridge
+      - name: Run Worker unit and configuration tests
+        run: npm run test:worker
+
+  dashboard-browser:
+    name: Dashboard browser, accessibility and Relay E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked application dependencies
+        run: npm ci --strict-allow-scripts
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Discover Dashboard browser test selectors
+        id: discovery
+        run: |
+          set -o pipefail
+          npx playwright test --list --reporter=list | tee dashboard-discovery.txt
+      - name: Run Dashboard browser tests
+        env:
+          CI: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run test:dashboard:browser
+      - name: Preserve a NOT RUN report when browser tests cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/dashboard-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/dashboard-junit.xml
+          fi
+      - name: Build Dashboard selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job dashboard-browser \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report dashboard-discovery.txt \
+            --output dashboard-browser-collection.json \
+            --execution-command "npm run test:dashboard:browser"
+
+      - name: Write Dashboard evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/dashboard-junit.xml"];
+          const collection = "dashboard-browser-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "dashboard-browser") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("dashboard-browser-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload Dashboard browser reports, traces, screenshots and provenance
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dashboard-browser-results
+          path: |
+            test-results/
+            dashboard-discovery.txt
+            dashboard-browser-collection.json
+            dashboard-browser-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
+  worker-runtime:
+    name: Cloudflare Worker runtime integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked application dependencies
+        run: npm ci --strict-allow-scripts
+      - name: Run Worker against local Wrangler runtime
+        id: worker-runtime
+        timeout-minutes: 10
+        run: |
+          mkdir -p test-results
+          set -o pipefail
+          timeout --signal=TERM --kill-after=15s 9m npm run test:worker:runtime 2>&1 | sed "s|^|tests/worker-runtime.test.mjs |" | tee worker-runtime-discovery.txt
+      - name: Build Worker selector collection manifest
+        if: always() && hashFiles('worker-runtime-discovery.txt') != ''
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job worker-runtime \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report worker-runtime-discovery.txt \
+            --output worker-runtime-collection.json \
+            --execution-command "npm run test:worker:runtime"
+      - name: Preserve a NOT RUN report when Worker tests cannot emit JUnit
+        if: always()
+        run: |
+          mkdir -p test-results
+          if [ ! -f test-results/worker-runtime-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > test-results/worker-runtime-junit.xml
+          fi
+      - name: Write Worker evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["test-results/worker-runtime-junit.xml"];
+          const collection = "worker-runtime-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "worker-runtime") throw new Error("Unexpected evidence-producing job identity.");
+          writeFileSync("worker-runtime-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload Worker runtime report and provenance
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: worker-runtime-results
+          path: |
+            test-results/worker-runtime-junit.xml
+            worker-runtime-discovery.txt
+            worker-runtime-collection.json
+            worker-runtime-evidence.json
+          if-no-files-found: error
+  full-service-graph-e2e:
+    name: Full Agent Broker Project Store Executor service graph E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python test runtime
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Set up Node test runtime
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Install Python Agent test dependencies
+        run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
+      - name: Install system Node and npm for isolated executor fixtures
+        run: sudo apt-get install --yes nodejs npm
+      - name: Discover full service graph selectors
+        id: discovery
+        run: |
+          set -o pipefail
+          PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py --collect-only -q | tee full-service-graph-e2e-discovery.txt
+      - name: Run full service graph E2E assertions
+        id: e2e
+        run: PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml
+      - name: Preserve NOT RUN report if E2E runner cannot emit JUnit
+        if: always()
+        run: |
+          if [ ! -f agent-e2e-junit.xml ]; then
+            printf '<testsuites><testsuite name="runner-not-started" tests="0"/></testsuites>\n' > agent-e2e-junit.xml
+          fi
+      - name: Build full service graph selector collection manifest
+        if: always() && steps.discovery.outcome == 'success'
+        run: |
+          node scripts/build-test-collection-manifest.mjs \
+            --job full-service-graph-e2e \
+            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
+            --discovery-report full-service-graph-e2e-discovery.txt \
+            --output full-service-graph-e2e-collection.json \
+            --execution-command "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests/test_full_service_graph_e2e.py -q --junitxml=agent-e2e-junit.xml"
+      - name: Write full service graph evidence provenance
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          const reports = ["agent-e2e-junit.xml"];
+          const collection = "full-service-graph-e2e-collection.json";
+          const manifest = {
+            schema_version: 2,
+            candidate_sha: process.env.GITHUB_SHA,
+            repository: process.env.GITHUB_REPOSITORY,
+            workflow: process.env.GITHUB_WORKFLOW,
+            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+            job: process.env.GITHUB_JOB,
+            job_id: process.env.GITHUB_JOB,
+            runner_environment: process.env.RUNNER_ENVIRONMENT,
+            runner_os: process.env.RUNNER_OS,
+            runner_arch: process.env.RUNNER_ARCH,
+            reports,
+            report_sha256: Object.fromEntries(reports.map(file => [
+              file,
+              createHash("sha256").update(readFileSync(file)).digest("hex"),
+            ])),
+          };
+          if (existsSync(collection)) {
+            manifest.collection_manifest = {
+              path: collection,
+              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
+            };
+          }
+          if (manifest.job !== "full-service-graph-e2e") throw new Error("Unexpected E2E evidence job identity.");
+          writeFileSync("full-service-graph-e2e-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+      - name: Upload full service graph reports and provenance
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: full-service-graph-e2e-results
+          path: |
+            agent-e2e-junit.xml
+            full-service-graph-e2e-discovery.txt
+            full-service-graph-e2e-collection.json
+            full-service-graph-e2e-evidence.json
+          if-no-files-found: error
+
+  linux-host-verification:
+    name: Verify trusted target-host acceptance
+    runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate commit with complete history
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Node.js for evidence verification
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Set up Python for host acceptance
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Verify host acceptance for this event
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
+            PR_HEAD_REF=$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")
+            export PR_HEAD_SHA
+            DEADLINE=$((SECONDS + 300))
+            RUN_ID=""
+            while (( SECONDS < DEADLINE )); do
+              RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
+              RUN_INFO=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .status == "completed") | .id] | first // empty' <<< "$RUNS")
+              if [[ -n "$RUN_INFO" ]]; then
+                RUN_ID="$RUN_INFO"
+                RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")
+                HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
+                if [[ "$HOST_CONCLUSION" != "success" ]]; then
+                  echo "Exact candidate push workflow $RUN_ID has target-host job conclusion=${HOST_CONCLUSION:-missing}; refusing to import unverified host evidence." >&2
+                  exit 1
+                fi
+                break
+              fi
+              sleep 10
+            done
+            if [[ -z "$RUN_ID" ]]; then
+              echo "Timed out after 5 minutes waiting for the exact candidate push workflow for $PR_HEAD_SHA." >&2
+              exit 1
+            fi
+            mkdir -p host-attestation
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            node --input-type=module <<'NODE'
+            import { readFileSync, copyFileSync } from "node:fs";
+            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
+            const expectedSha = process.env.PR_HEAD_SHA;
+            if (evidence.candidate_sha !== expectedSha) throw new Error("Host evidence is not bound to exact PR head SHA.");
+            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
+            const seen = new Set();
+            for (const item of evidence.cases ?? []) {
+              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
+              seen.add(item.test_id);
+              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+            }
+            if (seen.size !== 10) throw new Error("Expected all ten HOST cases.");
+            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
+            console.log("PASS: all ten trusted host cases verified for exact PR head.");
+          NODE
+          elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
+            bash -n scripts/provision-host-acceptance.sh
+            rm -rf /tmp/nexbridge-host-venv
+            python -m venv /tmp/nexbridge-host-venv
+            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+            bash scripts/run-host-acceptance-fixture.sh --preflight-only
+            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          else
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc).isoformat()
+            sha = os.environ["GITHUB_SHA"]
+            cases = [
+                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+                 "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+                 "timestamp": now, "environment": {"candidate_sha": sha}}
+                for index in range(1, 11)
+            ]
+            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                           "candidate_sha": sha, "timestamp": now, "cases": cases},
+                          output, indent=2, sort_keys=True)
+                output.write("\n")
+            print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
+          PY
+          fi
+      - name: Upload verified target-host acceptance evidence
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-host-verification-results
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
+  evidence-ledger:
+    name: Commit-bound production evidence ledger
+    if: always()
+    needs:
+      - python-agent
+      - application-quality
+      - application-qa
+      - dashboard-browser
+      - worker-runtime
+      - full-service-graph-e2e
+      - linux-host-verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Download and flatten reports from all test jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("readiness-reports")
+          nested_files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and len(path.relative_to(root).parts) > 1
+          )
+          for source in nested_files:
+              relative = Path(*source.relative_to(root).parts[1:])
+              destination = root / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              if destination.exists():
+                  raise SystemExit(f"Duplicate artifact path while merging: {relative.as_posix()}")
+              source.replace(destination)
+
+          directories = sorted(
+              (path for path in root.rglob("*") if path.is_dir()),
+              key=lambda path: len(path.parts),
+              reverse=True,
+          )
+          for directory in directories:
+              try:
+                  directory.rmdir()
+              except OSError:
+                  pass
+          print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
+          PY
+      - name: Require zero skipped tests across every JUnit report
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path("readiness-reports").rglob("*.xml"))
+          if not reports:
+              raise SystemExit("FAIL: no JUnit reports were downloaded.")
+          skipped = []
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped.append(f"{report}:{case.attrib.get('classname', '')}::{case.attrib.get('name', '')}")
+          if skipped:
+              print("Skipped test cases:")
+              for item in skipped:
+                  print(" - " + item)
+              raise SystemExit(f"FAIL: {len(skipped)} skipped test case(s); zero are permitted.")
+          print(f"PASS: {len(reports)} JUnit report(s) inspected; zero skipped test cases.")
+          PY
+      - name: Build per-Test-ID evidence ledger
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
+          HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
+          HOST_EVIDENCE_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -f readiness-reports/host-acceptance-evidence.json ]; then
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json
+          elif [ -n "$HOST_EVIDENCE_JSON" ]; then
+            printf '%s' "$HOST_EVIDENCE_JSON" > host-acceptance-evidence.json
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
+          else
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --output production-readiness-ledger.json
+          fi
+      - name: Upload commit-bound evidence ledger
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: production-readiness-ledger
+          path: production-readiness-ledger.json
+          if-no-files-found: error
+
+  readiness-gate:
+    name: Production readiness CI gate
+    if: always()
+    needs:
+      - python-agent
+      - application-quality
+      - application-qa
+      - dashboard-browser
+      - worker-runtime
+      - full-service-graph-e2e
+      - linux-host-verification
+      - architecture-validation
+      - decision-engine-contract
+      - evidence-ledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download commit-bound evidence ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-readiness-ledger --dir readiness-ledger
+          ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
+          test -n "$ledger_file"
+          if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then
+            mv "$ledger_file" readiness-ledger/production-readiness-ledger.json
+          fi
+      - name: Require every mandatory Test ID to have PASS evidence for this exact candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
+            const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
+            const nonPassing = mandatory.filter(item => item.status !== "PASS");
+            console.log("Production decision:", ledger.decision);
+            console.log("Candidate SHA:", ledger.candidate_sha);
+            console.log("Expected SHA:", process.env.CANDIDATE_SHA);
+            console.log("Inventory:", ledger.inventory_count, "Mandatory:", ledger.mandatory_count);
+            console.log("Test ID evidence:", JSON.stringify(ledger.counts));
+            if (ledger.candidate_sha !== process.env.CANDIDATE_SHA) {
+              throw new Error("Evidence ledger belongs to a different commit.");
+            }
+            if (ledger.inventory_count !== ledger.entries?.length ||
+                ledger.mandatory_count !== mandatory.length) {
+              throw new Error("Evidence ledger inventory counts are inconsistent.");
+            }
+            if (nonPassing.length) {
+              console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
+              throw new Error("Every Critical/High Test ID must have explicit PASS evidence.");
+            }
+            if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
+          '
+      - name: Report every CI job outcome and require successful execution
+        if: always()
+        env:
+          PYTHON_RESULT: ${{ needs.python-agent.result }}
+          QUALITY_RESULT: ${{ needs.application-quality.result }}
+          APP_RESULT: ${{ needs.application-qa.result }}
+          DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
+          WORKER_RESULT: ${{ needs.worker-runtime.result }}
+          E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
+          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
+          DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
+        run: |
+          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
+            "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+          test "$DECISION_ENGINE_RESULT" = success
+          test "$PYTHON_RESULT" = success
+          test "$QUALITY_RESULT" = success
+          test "$APP_RESULT" = success
+          test "$DASHBOARD_RESULT" = success
+          test "$WORKER_RESULT" = success
+          test "$E2E_RESULT" = success
+          test "$HOST_RESULT" = true
+          test "$LEDGER_RESULT" = success
+          test "$ARCHITECTURE_RESULT" = success
+
+# Trigger controlled host acceptance after administrator bootstrap and preflight.
+# Keep the fixture runtime loader path covered by the pinned root controller.
+# Revalidate host fixture prerequisites and restart diagnostics.

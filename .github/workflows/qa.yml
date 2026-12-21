@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: nexbridge-qa-${{ github.event.pull_request.number || github.ref }}
@@ -22,18 +22,24 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
 
-      - name: Check out source
+      - name: Check out pull request merge result
         uses: actions/checkout@v5
-        with:
-          # Fetch the named PR branch, not GitHub's synthetic merge ref or a raw SHA.
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Validate GitHub Actions workflow YAML syntax
+        run: |
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/production-readiness.yml"); puts "Production readiness workflow YAML PASS"'
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+
+      - name: Install system Node.js and npm required by isolated executor tests
+        run: sudo apt-get install --yes nodejs npm
+
+      - name: Verify system Node.js and npm test prerequisites
+        run: test -x /usr/bin/node && test -x /usr/bin/npm && /usr/bin/node --version && /usr/bin/npm --version
 
       - name: Restore Next.js build cache
         uses: actions/cache@v5
@@ -46,26 +52,7 @@ jobs:
       - name: Prepare Next.js build cache directory
         run: mkdir -p .next/cache
 
-      - name: Refresh lockfile for declared dependency ranges
-        run: npm install --package-lock-only --ignore-scripts
-
-      - name: Install dependencies
-        run: npm ci --strict-allow-scripts
-
-      - name: Refresh patched transitive dependency graph
-        run: npm install --package-lock-only --ignore-scripts
-
-      - name: Commit refreshed dependency lockfile
-        run: |
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: refresh dependency lockfile"
-            git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
-          fi
-
-      - name: Install audited dependency tree
+      - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
 
       - name: Report dependency audit findings
@@ -94,12 +81,4 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run qa:local
-
-      - name: Export refreshed lockfile
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: nexbridge-refreshed-package-lock
-          path: package-lock.json
-          if-no-files-found: error
 

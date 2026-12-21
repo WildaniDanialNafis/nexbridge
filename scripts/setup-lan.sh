@@ -51,6 +51,7 @@ cat > "$ROOT/agent/.env" <<EOF2
 NEXBRIDGE_WS_URL=ws://127.0.0.1:8787
 NEXBRIDGE_DEVICE_ID=$DEVICE_ID
 NEXBRIDGE_AGENT_TOKEN=$AGENT_TOKEN
+NEXBRIDGE_EXECUTION_MODE=development
 EOF2
 
 chmod 600 "$ROOT/.env.local" "$ROOT/worker/.dev.vars" "$ROOT/agent/.env"

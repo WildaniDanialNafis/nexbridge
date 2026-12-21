@@ -1,0 +1,42 @@
+# FUTURE TEMPLATE ONLY — DO NOT INSTALL OR ACTIVATE before host acceptance.
+# The unit creates transient socket parents; the service assigns their narrow groups.
+[Unit]
+Description=NexBridge Project Store (immutable snapshots and atomic publication)
+After=local-fs.target
+ConditionPathIsDirectory=/srv/nexbridge/projects
+
+[Service]
+Type=simple
+User=nexbridge-project-store
+Group=nexbridge-project-store
+SupplementaryGroups=nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace
+WorkingDirectory=/opt/nexbridge/agent
+EnvironmentFile=/etc/nexbridge/project-store.env
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.service project-store
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=nexbridge-project-store nexbridge-project-store-executor
+RuntimeDirectoryMode=0710
+RuntimeDirectoryGroup=nexbridge-approval
+StateDirectory=nexbridge-project-store
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/srv/nexbridge/projects /var/lib/nexbridge-project-store /run/nexbridge-project-store /run/nexbridge-project-store-executor
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+# Deliberately no [Install] section until the controlled target-host acceptance suite passes.

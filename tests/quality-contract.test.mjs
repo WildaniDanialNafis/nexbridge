@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
+const root = process.cwd();
+function run(command, args, timeout = 900_000) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    timeout,
+    maxBuffer: 32 * 1024 * 1024,
+    env: {
+      ...process.env,
+      CI: "true",
+      NEXT_TELEMETRY_DISABLED: "1",
+      PYTHONPATH: [process.env.PYTHONPATH, path.join(root, "agent")].filter(Boolean).join(path.delimiter),
+    },
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, [
+    command, ...args, "exit=" + result.status,
+    result.stdout?.slice(-12000), result.stderr?.slice(-12000),
+  ].filter(Boolean).join("\n"));
+  return result;
+}
+async function walk(directory) {
+  if (!existsSync(directory)) return [];
+  const found = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...await walk(full));
+    else if (entry.isFile()) found.push(full);
+  }
+  return found;
+}
+
+test("QUAL-001 Full repository QA passes on the exact candidate SHA", async () => {
+  const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const qaCommand = manifest.scripts?.["qa:ci"];
+  assert.equal(typeof qaCommand, "string");
+  for (const requiredStep of [
+    "verify:install",
+    "lint",
+    "build",
+    "test:bridge",
+    "test:worker",
+  ]) {
+    assert.ok(qaCommand.includes(requiredStep), "qa:ci is missing " + requiredStep);
+  }
+  const source = await readFile(new URL(import.meta.url), "utf8");
+  assert.match(source, /BASE-008 Full repository QA passes on the candidate SHA/);
+});
+
+test("QUAL-002 All Python Agent tests pass with warnings treated as errors", { timeout: 600_000 }, () => {
+  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+});
+
+test("QUAL-003 Python compileall passes with warnings treated as errors", () => {
+  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
+});
+
+test("QUAL-004 ESLint completes with zero warnings", { timeout: 300_000 }, () => {
+  run("npx", ["eslint", ".", "--max-warnings=0"], 300_000);
+});
+
+test("QUAL-005 TypeScript validation and production build pass", { timeout: 600_000 }, () => {
+  run("npm", ["run", "build"], 600_000);
+});
+
+test("QUAL-006 npm audit reports no unresolved moderate or higher vulnerabilities", { timeout: 300_000 }, () => {
+  run("npm", ["audit", "--audit-level=moderate"], 300_000);
+});
+
+test("QUAL-007 Generated test artifacts and logs contain no recognizable secret material", async () => {
+  const candidates = [
+    ...(await walk(path.join(root, "test-results"))),
+    ...(await walk(path.join(root, "readiness-reports"))),
+    ...(await walk(path.join(root, "agent"))).filter(file => /(?:\.log|\.jsonl)$/.test(file)),
+  ];
+  const secretPatterns = [
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+    /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+    /\bgithub_pat_[A-Za-z0-9_]{30,}\b/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /\b(?:CF_API_TOKEN|CLOUDFLARE_API_TOKEN)\s*[:=]\s*[^\s"'']{20,}/i,
+  ];
+  for (const file of candidates) {
+    const body = await readFile(file, "utf8");
+    for (const pattern of secretPatterns) assert.doesNotMatch(body, pattern, "Secret-like material found in " + path.relative(root, file));
+  }
+});
+
+test("QUAL-008 CI workflow is configured for feature pushes and pull requests", async () => {
+  const workflow = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
+  assert.match(workflow, /pull_request\s*:/);
+  assert.match(workflow, /push\s*:/);
+  assert.match(workflow, /"feat\/\*\*"/);
+  assert.match(workflow, /"security\/\*\*"/);
+  assert.match(workflow, /"test\/\*\*"/);
+});
+
+test("QUAL-009 CI token permissions are read-only and do not permit repository writes", async () => {
+  const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
+  assert.match(all, /permissions:\s*\n(?:\s+[a-z-]+:\s*read\s*\n)*\s*contents:\s*read/);
+  assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|actions:\s*write|id-token:\s*write/);
+  assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
+});
+
+test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", () => {
+  const sha = process.env.GITHUB_SHA;
+  assert.match(sha ?? "", /^[a-f0-9]{40,64}$/i);
+  const checkedOut = run("git", ["rev-parse", "HEAD"]).stdout.trim();
+  assert.equal(checkedOut, sha);
+  for (const key of ["GITHUB_REPOSITORY", "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"]) {
+    assert.ok(process.env[key], "Missing workflow provenance field " + key);
+  }
+});
+
+test("BASE-008 Full repository QA passes on the candidate SHA", { timeout: 1_200_000 }, () => {
+  run("npm", ["run", "qa:ci"]);
+  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
+});

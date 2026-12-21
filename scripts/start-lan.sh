@@ -9,7 +9,6 @@ WORKER_LOG="$LOG_DIR/worker.log"
 AGENT_LOG="$LOG_DIR/agent.log"
 WEB_LOG="$LOG_DIR/web.log"
 WORKER_PID=""
-AGENT_PID=""
 WEB_PID=""
 TAIL_PID=""
 
@@ -17,10 +16,10 @@ fail() { printf '\n[NexBridge] ERROR: %s\n' "$*" >&2; exit 1; }
 cleanup() {
   trap - INT TERM EXIT
   printf '\n[NexBridge] Menghentikan semua service...\n'
-  for pid in "$TAIL_PID" "$WEB_PID" "$AGENT_PID" "$WORKER_PID"; do
+  for pid in "$TAIL_PID" "$WEB_PID" "$WORKER_PID"; do
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
   done
-  for pid in "$WEB_PID" "$AGENT_PID" "$WORKER_PID"; do
+  for pid in "$WEB_PID" "$WORKER_PID"; do
     if [[ -n "$pid" ]]; then wait "$pid" 2>/dev/null || true; fi
   done
   printf '[NexBridge] Semua service dihentikan.\n'
@@ -120,29 +119,7 @@ done
 [[ "$worker_ready" == "1" ]] || { tail -n 60 "$WORKER_LOG" >&2 || true; fail "Cloudflare Worker tidak siap pada port 8787."; }
 printf '[OK] Cloudflare Worker siap.\n'
 
-# 2. Start the Python Agent and require successful connection before proceeding.
-(
-  cd "$ROOT/agent"
-  set -a
-  # shellcheck disable=SC1091
-  source .env
-  set +a
-  exec .venv/bin/python -u -m nexbridge_agent.agent
-) >"$AGENT_LOG" 2>&1 &
-AGENT_PID=$!
-agent_ready=0
-for _ in $(seq 1 20); do
-  if grep -q 'Connected to NexBridge relay' "$AGENT_LOG"; then agent_ready=1; break; fi
-  if ! kill -0 "$AGENT_PID" 2>/dev/null; then break; fi
-  sleep 1
-done
-if [[ "$agent_ready" != "1" ]]; then
-  tail -n 60 "$AGENT_LOG" >&2 || true
-  fail "Python Agent belum terhubung ke Worker. Periksa token, URL, dan log di atas."
-fi
-printf '[OK] Python Agent terhubung ke Worker.\n'
-
-# 3. Start Next.js with the actual LAN host allow-listed for dev resources.
+# 2. Start Next.js with the actual LAN host allow-listed for dev resources.
 # Clear stale dev output so NEXT_PUBLIC token/URL values are recompiled from
 # the current local configuration, especially after switching release archives.
 rm -rf "$ROOT/.next"
@@ -162,13 +139,26 @@ printf '\nBuka URL dashboard dengan IP Wi-Fi/Ethernet yang dapat dijangkau HP.\n
 printf 'Worker harus mencatat dua koneksi WebSocket: role=agent dan role=dashboard.\n'
 printf 'Biarkan terminal ini tetap berjalan. Tekan Ctrl+C sekali untuk menghentikan semua service.\n\n'
 
-tail -n 20 -f "$WORKER_LOG" "$AGENT_LOG" "$WEB_LOG" &
+# The Agent's LocalApprovalGate reads /dev/tty. It MUST stay in the foreground
+# process group; a background job is stopped by the terminal (SIGTTIN) when it
+# tries to read, which makes the local approval prompt disappear or time out.
+# Keep Worker and Next.js in the background, but run the Agent as a foreground
+# pipeline so its controlling terminal remains readable. Its output is tee'd
+# to the log without redirecting its terminal input.
+tail -n 20 -f "$WORKER_LOG" "$WEB_LOG" &
 TAIL_PID=$!
 
-# Exit if any core service unexpectedly stops; cleanup then terminates the rest.
-while true; do
-  if ! kill -0 "$WORKER_PID" 2>/dev/null; then fail "Worker berhenti. Periksa $WORKER_LOG"; fi
-  if ! kill -0 "$AGENT_PID" 2>/dev/null; then fail "Python Agent berhenti. Periksa $AGENT_LOG"; fi
-  if ! kill -0 "$WEB_PID" 2>/dev/null; then fail "Next.js berhenti. Periksa $WEB_LOG"; fi
-  sleep 1
-done
+printf '[INFO] Python Agent berjalan di foreground agar persetujuan lokal dapat membaca terminal.\n'
+if (
+  cd "$ROOT/agent"
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+  exec .venv/bin/python -u -m nexbridge_agent.agent
+) 2>&1 | tee -a "$AGENT_LOG"; then
+  fail "Python Agent berhenti tanpa diminta. Periksa $AGENT_LOG"
+else
+  agent_status=$?
+  fail "Python Agent berhenti (exit $agent_status). Periksa $AGENT_LOG"
+fi

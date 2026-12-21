@@ -117,6 +117,8 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(hostDispatch, /sudo -n|security\/pinned-root-host-bootstrap/);
   assert.match(trustedWorkflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(trustedWorkflow, /GITHUB_WORKFLOW_SHA" = "\$CANDIDATE_SHA/);
+  assert.match(trustedWorkflow, /persist-credentials: false/);
+  assert.doesNotMatch(trustedWorkflow, /FETCH_HEAD/);
   assert.match(trustedWorkflow, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
   assert.match(trustedWorkflow, /uses: actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
   assert.match(trustedWorkflow, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);

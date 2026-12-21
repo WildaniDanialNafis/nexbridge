@@ -83,6 +83,7 @@ def access_agent(root: Path) -> None:
 
 def access_executor(root: Path) -> None:
     source = fixture_path(root, "source")
+    sibling = fixture_path(root, "sibling-workspace")
     key = fixture_path(root, "approval-key")
     workspace = fixture_path(root, "executor-workspace")
     socket_path = fixture_path(root, "executor.sock")
@@ -94,6 +95,20 @@ def access_executor(root: Path) -> None:
         denied.append("source-read-denied")
     else:
         raise AssertionError("Executor unexpectedly read the mutable source project.")
+
+    try:
+        os.open(source / "secret.txt", os.O_WRONLY | os.O_APPEND)
+    except PermissionError:
+        denied.append("source-write-denied")
+    else:
+        raise AssertionError("Executor unexpectedly wrote the mutable source project.")
+
+    try:
+        os.open(sibling / "private.txt", os.O_RDONLY)
+    except PermissionError:
+        denied.append("sibling-workspace-access-denied")
+    else:
+        raise AssertionError("Executor unexpectedly accessed a sibling workspace.")
 
     try:
         os.open(key, os.O_RDONLY)
@@ -112,7 +127,7 @@ def access_executor(root: Path) -> None:
     finally:
         connection.close()
 
-    require(len(denied) == 2, "Executor source/key boundary checks did not run.")
+    require(len(denied) == 4, "Not all Executor source/sibling/key boundaries were denied.")
     report(*denied, "authorized-executor-ipc-connect", "workspace-read-write")
 
 
@@ -189,45 +204,38 @@ def source_fd(root: Path) -> None:
     from nexbridge_agent.executor_service import ExecutorRequestHandler
     from nexbridge_agent.unix_ipc import receive_json, send_json
 
-    source_path = fixture_path(root, "source-fd-secret.txt").resolve()
-    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    source_fd_number = -1
-    try:
-        connection.connect(str(root / "source-fd.sock"))
-        require(_peer_uid(connection) == 0, "Source descriptor fixture peer must be the root-owned controller.")
-        message, ancillary, _flags, _address = connection.recvmsg(128, socket.CMSG_SPACE(array.array("i").itemsize))
-        require(message == b"source-descriptor", "Unexpected source descriptor fixture payload.")
-        for level, kind, data in ancillary:
-            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
-                received = array.array("i")
-                received.frombytes(data[: received.itemsize])
-                if received:
-                    source_fd_number = received[0]
-                    break
-        require(source_fd_number >= 0, "Executor did not receive the controlled source descriptor.")
-        require(os.path.realpath(f"/proc/self/fd/{source_fd_number}") == str(source_path), "Source descriptor does not identify the controlled source file.")
-        require(os.read(source_fd_number, 64) == b"descriptor-boundary-secret", "Could not read the controlled source descriptor.")
-    finally:
-        connection.close()
+    source_root = str(fixture_path(root, "source"))
+    source_file = str(fixture_path(root, "source") / "secret.txt")
+    source_targets = {source_root, source_file}
+
+    def source_descriptors():
+        matches = []
+        for descriptor in os.listdir("/proc/self/fd"):
+            try:
+                target = os.path.realpath(f"/proc/self/fd/{descriptor}")
+            except OSError:
+                continue
+            if target in source_targets:
+                matches.append(target)
+        return matches
+
+    require(not source_descriptors(), "Executor retained a source-root or source-file descriptor.")
 
     granted_root = fixture_path(root, "descriptor-grants")
-    project = fixture_path(root, "descriptor-grants") / "workspace"
-    argv = [
-        "/usr/bin/python3",
-        "-c",
-        (
-            "import json,os,sys\n"
-            "target=os.path.realpath(sys.argv[1])\n"
-            "leaks=[]\n"
-            "for fd in os.listdir('/proc/self/fd'):\n"
-            "    try:\n"
-            "        if os.path.realpath('/proc/self/fd/'+fd)==target: leaks.append(fd)\n"
-            "    except OSError: pass\n"
-            "print('source_fd_leaks='+json.dumps(leaks))\n"
-            "sys.exit(1 if leaks else 0)"
-        ),
-        str(source_path),
-    ]
+    project = granted_root / "workspace"
+    child_code = (
+        "import json,os,sys\\n"
+        "targets={os.path.realpath(sys.argv[1]),os.path.realpath(sys.argv[2])}\\n"
+        "leaks=[]\\n"
+        "for fd in os.listdir('/proc/self/fd'):\\n"
+        "    try:\\n"
+        "        target=os.path.realpath('/proc/self/fd/'+fd)\\n"
+        "        if target in targets: leaks.append(target)\\n"
+        "    except OSError: pass\\n"
+        "print('source_descriptor_leaks='+json.dumps(leaks))\\n"
+        "sys.exit(1 if leaks else 0)"
+    )
+    argv = ["/usr/bin/python3", "-c", child_code, source_root, source_file]
     request = ApprovalRequest.create(
         request_id="host-fd-boundary-0001",
         project_path=project,
@@ -239,7 +247,7 @@ def source_fd(root: Path) -> None:
     authority = HMACGrantAuthority(b"h" * 32, "host-fd-boundary")
     grant = authority.issue(request)
     handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority)
-    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    client, server = socket.socketpair()
     try:
         send_json(client, {
             "request": {
@@ -249,17 +257,19 @@ def source_fd(root: Path) -> None:
                 "argv": argv,
                 "cwd": request.project_path,
             },
-            "grant": grant.token,
+            "grant": grant,
         })
         result = handler.handle(server)
-        require(result.get("ok") is True and result.get("exit_code") == 0, f"Executor child inherited a source descriptor or failed: {result}")
-        require("source_fd_leaks=[]" in result.get("output", ""), "Executor child descriptor table still exposes the source descriptor.")
     finally:
         client.close()
         server.close()
-        if source_fd_number >= 0:
-            os.close(source_fd_number)
-    report("source-fd-present-only-in-controlled-executor-parent", "actual-executor-request-handler-used", "executor-child-close-fds-verified")
+    require(result.get("ok") is True, f"Executor child descriptor-boundary command failed: {result}")
+    require("source_descriptor_leaks=[]" in result.get("output", ""), "Executor child retained a source-root or source-file descriptor.")
+    report(
+        "source-root-and-file-fds-absent-from-executor",
+        "actual-executor-request-handler-child",
+        "source-root-and-file-fds-absent-from-child",
+    )
 
 
 def landlock(root: Path) -> None:

@@ -716,7 +716,7 @@ jobs:
                 json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
                            "candidate_sha": sha, "timestamp": now, "cases": cases},
                           output, indent=2, sort_keys=True)
-                output.write("\\n")
+                output.write("\n")
             print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
           PY
           fi

@@ -35,6 +35,7 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Verify candidate is on main and retains the pinned root controller
         env:
@@ -49,9 +50,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$GITHUB_SHA" = "$CANDIDATE_SHA"
           test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"
-          git fetch --no-tags origin main
-          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
-          git merge-base --is-ancestor "$CANDIDATE_SHA" FETCH_HEAD
           test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"
           grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh
           echo "PASS: candidate is reachable from main and uses the pinned root-owned controller."

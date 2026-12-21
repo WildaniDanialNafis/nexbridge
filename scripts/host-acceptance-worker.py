@@ -168,24 +168,26 @@ def _peer_uid(connection: socket.socket) -> int:
 def fd_client(root: Path) -> None:
     socket_path = root / "fd-transfer-dir" / "fd-transfer.sock"
     expected_store_uid = int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"])
+    expected_workspace = str(root / "fd-transfer-workspace")
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     descriptor = -1
     try:
         connection.connect(str(socket_path))
         peer = _peer_uid(connection)
         require(peer == expected_store_uid, f"Project Store peer UID mismatch: {peer}")
-        message, ancillary, _flags, _address = connection.recvmsg(256, socket.CMSG_SPACE(array.array("i").itemsize))
+        message, ancillary, _flags, _address = connection.recvmsg(256, socket.CMSG_SPACE(array.array("i").itemsize * 2))
         require(message == b"nexbridge-workspace-fd", "Unexpected SCM_RIGHTS response payload.")
+        received_fds = []
         for level, kind, data in ancillary:
             if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
                 received = array.array("i")
-                received.frombytes(data[: received.itemsize])
-                if received:
-                    descriptor = received[0]
-                    break
-        require(descriptor >= 0, "Executor did not receive a workspace directory descriptor.")
+                received.frombytes(data[: received.itemsize * 2])
+                received_fds.extend(received)
+        require(len(received_fds) == 1, "Executor must receive exactly one authorized workspace descriptor.")
+        descriptor = received_fds[0]
         info = os.fstat(descriptor)
         require(stat.S_ISDIR(info.st_mode), "Transferred workspace descriptor is not a directory.")
+        require(os.path.realpath(f"/proc/self/fd/{descriptor}") == expected_workspace, "Transferred descriptor does not identify the authorized workspace.")
         marker = os.open("workspace-marker.txt", os.O_RDONLY, dir_fd=descriptor)
         try:
             value = os.read(marker, 128).decode("utf-8")
@@ -196,7 +198,7 @@ def fd_client(root: Path) -> None:
         if descriptor >= 0:
             os.close(descriptor)
         connection.close()
-    report("project-store-peer-uid-verified", "executor-received-directory-fd", "workspace-accessed-through-received-fd")
+    report("executor-peer-uid-verified", "exactly-one-authorized-workspace-directory-fd-accepted", "workspace-directory-fd-transferred-with-scm-rights")
 
 
 def source_fd(root: Path) -> None:

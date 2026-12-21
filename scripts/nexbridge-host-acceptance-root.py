@@ -154,9 +154,16 @@ def verify_identities() -> dict:
     identities = [agent, executor, store, owner]
     if len({item.pw_uid for item in identities}) != len(identities) or any(item.pw_uid == 0 for item in identities):
         fail("Agent, Executor, Project Store and Broker owner must have distinct non-root UIDs.")
+    expected_primary_groups = {
+        "nexbridge-agent": group_id("nexbridge-agent"),
+        "nexbridge-executor": group_id("nexbridge-executor"),
+        "nexbridge-project-store": group_id("nexbridge-project-store"),
+    }
     for service in (agent, executor, store):
         if service.pw_shell not in {"/usr/sbin/nologin", "/sbin/nologin", "/bin/false"}:
             fail(f"{service.pw_name} must not have an interactive login shell.")
+        if service.pw_gid != expected_primary_groups[service.pw_name]:
+            fail(f"{service.pw_name} primary GID does not match its dedicated service group.")
 
     approval = group_id("nexbridge-approval")
     project_read = group_id("nexbridge-project-read")
@@ -175,7 +182,7 @@ def verify_identities() -> dict:
         fail("Executor has unauthorized approval or source-project group membership.")
     if executor_rpc not in memberships["executor"] or workspace not in memberships["executor"]:
         fail("Executor is missing its dedicated IPC/workspace groups.")
-    if executor_rpc in memberships["project_store"] or workspace not in memberships["project_store"] or project_write not in memberships["project_store"]:
+    if executor_rpc in memberships["project_store"] or approval not in memberships["project_store"] or project_read not in memberships["project_store"] or workspace not in memberships["project_store"] or project_write not in memberships["project_store"]:
         fail("Project Store group membership does not match the source/workspace boundary.")
     if approval not in memberships["broker_owner"] or executor_rpc not in memberships["broker_owner"]:
         fail("Owner Broker login is missing its approval or Executor RPC group.")
@@ -364,8 +371,12 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
 def wait_for_file(path: Path, timeout: float = 20.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if path.is_file():
-            return
+        try:
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) or stat.S_ISSOCK(info.st_mode):
+                return
+        except FileNotFoundError:
+            pass
         time.sleep(0.1)
     fail(f"Timed out waiting for host fixture marker: {path.name}")
 

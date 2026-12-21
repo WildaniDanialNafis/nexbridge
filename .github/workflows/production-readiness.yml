@@ -645,6 +645,12 @@ jobs:
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Keep persistent runner HEAD reachable before checkout
+        run: |
+          if git -C "$GITHUB_WORKSPACE" rev-parse --git-dir >/dev/null 2>&1; then
+            previous=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+            git -C "$GITHUB_WORKSPACE" update-ref refs/heads/nexbridge-runner-previous "$previous"
+          fi
       - name: Check out exact candidate
         uses: actions/checkout@v7.0.1
       - name: Set up Node.js for evidence verification

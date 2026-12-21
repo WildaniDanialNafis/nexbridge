@@ -8,6 +8,7 @@ import unittest
 from test_project_store_service import ProjectStoreUnixServerTest
 from test_unix_ipc import UnixIPCTest
 from test_workspace_executor_service import WorkspaceExecutorRequestHandlerTests
+from test_project_store_publication import ProjectStorePublicationTests
 
 
 class ReadinessRequirementMappingTests(unittest.TestCase):
@@ -60,6 +61,18 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         )
         self._run_existing_case(
             UnixIPCTest("test_rejects_oversized_frame_before_reading_payload")
+        )
+
+    def test_e2e_010_publication_crash_recovery_boundaries(self) -> None:
+        """TEST-ID: E2E-010"""
+        self._run_existing_case(
+            ProjectStorePublicationTests("test_rec_006_execution_crash_preserves_workspace_and_recovery_identity")
+        )
+        self._run_existing_case(
+            ProjectStorePublicationTests("test_rec_007_crash_during_publication_recovers_atomic_directory_state")
+        )
+        self._run_existing_case(
+            ProjectStorePublicationTests("test_rec_008_lost_publication_ack_does_not_publish_twice")
         )
 
     def test_base_004_project_allowlist_rejects_ungranted_projects(self) -> None:

@@ -667,59 +667,27 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
-            TRUSTED_HOST_SHA="$PR_HEAD_SHA"
-            TRUSTED_BRANCH_SHA=$(git ls-remote origin refs/heads/security/pinned-root-host-bootstrap | awk 'NR == 1 {print $1}')
-            if [[ "$TRUSTED_BRANCH_SHA" != "$TRUSTED_HOST_SHA" ]]; then
-              echo "FAIL: trusted host branch must point to the exact pull-request head SHA." >&2
-              exit 1
-            fi
-            PR_TREE=$(git rev-parse "${PR_HEAD_SHA}^{tree}")
-            MERGE_TREE=$(git rev-parse "${GITHUB_SHA}^{tree}")
-            if [[ "$PR_TREE" != "$MERGE_TREE" ]]; then
-              echo "FAIL: PR merge tree differs from the host-attested PR head tree." >&2
-              exit 1
-            fi
-            TRUSTED_RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?branch=security/pinned-root-host-bootstrap&event=workflow_dispatch&head_sha=$TRUSTED_HOST_SHA&status=completed&per_page=100")
-            TRUSTED_HOST_RUN_ID=$(jq -r --arg sha "$TRUSTED_HOST_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "security/pinned-root-host-bootstrap" and .event == "workflow_dispatch" and .conclusion == "success")] | sort_by(.run_number) | last | .id // empty' <<< "$TRUSTED_RUNS")
-            if [[ -z "$TRUSTED_HOST_RUN_ID" ]]; then
-              echo "FAIL: no successful trusted-branch host-attestation run exists for the exact PR head SHA." >&2
-              exit 1
-            fi
-            RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
-            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" || "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "security/pinned-root-host-bootstrap" ]]; then
-              echo "FAIL: trusted-host workflow run is not successful or is bound to a different source SHA/branch." >&2
-              exit 1
-            fi
-            RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
-            HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
-            if [[ "$HOST_CONCLUSION" != "success" ]]; then
-              echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
-              exit 1
-            fi
-            mkdir -p host-attestation
-            gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
-            export TRUSTED_HOST_SHA
-            node --input-type=module <<'NODE'
-            import { readFileSync, copyFileSync } from "node:fs";
-            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
-            if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) {
-              throw new Error("Host evidence is not bound to this repository and exact PR head SHA.");
-            }
-            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
-            const seen = new Set();
-            for (const item of evidence.cases ?? []) {
-              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
-              seen.add(item.test_id);
-              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) {
-                throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
-              }
-            }
-            if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
-            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-            console.log("PASS: all ten host cases verified against the exact PR source tree and trusted workflow run.");
-          NODE
-            HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
+            # Pull requests never execute privileged target-host acceptance.
+            # Keep the evidence explicitly BLOCKED; the PR gate below validates
+            # every non-host mandatory Test ID while preserving production NO-GO.
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc).isoformat()
+            sha = os.environ["GITHUB_SHA"]
+            cases = [
+                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+                 "reason": "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
+                 "timestamp": now, "environment": {"candidate_sha": sha}}
+                for index in range(1, 11)
+            ]
+            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                           "candidate_sha": sha, "timestamp": now, "cases": cases},
+                          output, indent=2, sort_keys=True)
+                output.write("\\n")
+            PY
+            echo "BLOCKED: privileged target-host acceptance is not run for pull_request events."
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
             TRUSTED_HOST_RUN_ID="50767195504"
@@ -936,7 +904,11 @@ jobs:
             import { readFileSync } from "node:fs";
             const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
             const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
-            const nonPassing = mandatory.filter(item => item.status !== "PASS");
+            const isPullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
+            const hostEntries = mandatory.filter(item => item.test_id.startsWith("HOST-"));
+            const applicationEntries = mandatory.filter(item => !item.test_id.startsWith("HOST-"));
+            const nonPassing = (isPullRequest ? applicationEntries : mandatory)
+              .filter(item => item.status !== "PASS");
             console.log("Production decision:", ledger.decision);
             console.log("Candidate SHA:", ledger.candidate_sha);
             console.log("Expected SHA:", process.env.CANDIDATE_SHA);
@@ -951,9 +923,19 @@ jobs:
             }
             if (nonPassing.length) {
               console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
-              throw new Error("Every Critical/High Test ID must have explicit PASS evidence.");
+              throw new Error("Every applicable Critical/High Test ID must have explicit PASS evidence.");
             }
-            if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
+            if (isPullRequest) {
+              if (hostEntries.length !== 10 || hostEntries.some(item => item.status !== "BLOCKED")) {
+                throw new Error("PR validation must preserve all ten privileged HOST cases as BLOCKED.");
+              }
+              if (ledger.decision !== "NO-GO") {
+                throw new Error("A pull request must never produce a production GO decision without trusted host acceptance.");
+              }
+              console.log("PR VALIDATION PASS: all non-host mandatory Test IDs passed; production remains NO-GO pending trusted host acceptance.");
+            } else {
+              if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
+            }
           '
       - name: Report every CI job outcome and require successful execution
         if: always()

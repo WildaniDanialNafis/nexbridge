@@ -493,7 +493,7 @@ HOST_ASSERTIONS = {
     "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "exactly-one-authorized-workspace-directory-fd-accepted", "scm-rights-workspace-directory-fd-transfer"],
     "HOST-004": ["source-root-and-file-fds-absent-from-executor", "actual-executor-request-handler-child", "source-root-and-file-fds-absent-from-child"],
     "HOST-005": ["landlock-abi-recorded", "landlock-ruleset-applied-before-child-launch", "child-inherited-landlock-restrictions", "child-source-read-denied-by-kernel", "child-authorized-workspace-write-allowed"],
-    "HOST-006": ["executor-source-read-denied", "executor-source-write-denied", "executor-sibling-workspace-denied", "executor-workspace-read-write-allowed"],
+    "HOST-006": ["source-read-denied", "source-write-denied", "sibling-workspace-access-denied", "broker-signing-key-denied", "authorized-executor-ipc-connect", "workspace-read-write"],
     "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
     "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-descendant", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped"],
     "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],

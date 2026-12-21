@@ -48,7 +48,7 @@ class LocalApprovalGate:
                         "Persetujuan lokal tidak tersedia: Agent berjalan di background. "
                         "Jalankan Agent dari terminal foreground agar input tidak dihentikan oleh SIGTTIN."
                     )
-                challenge = secrets.token_hex(3).upper
+                challenge = secrets.token_hex(3).upper()
                 tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
                 tty.write(f"Proyek   : {project}\n")
                 tty.write(f"Operasi  : {operation}\n")

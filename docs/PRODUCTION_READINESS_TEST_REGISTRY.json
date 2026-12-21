@@ -1381,7 +1381,7 @@
     {
       "test_id": "AUTH-008",
       "priority": "Critical",
-      "requirement": "Agent never receives signing key or raw grant",
+      "requirement": "Legacy path-based Agent execution is rejected without exposing an approval grant",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "A dedicated executable test adapter and real behavioral assertion are present; the commit-bound CI report determines PASS or FAIL.",
@@ -1401,7 +1401,9 @@
           "assertion_id": "auth-008.behavior"
         }
       ],
-      "required_for_test_go": true
+      "required_for_test_go": true,
+      "test_selector": "ReadinessRequirementMappingTests::test_agent_legacy_execution_is_rejected_without_exposing_grant",
+      "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_agent_legacy_execution_is_rejected_without_exposing_grant"
     },
     {
       "test_id": "AUTH-009",

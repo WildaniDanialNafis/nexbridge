@@ -227,6 +227,11 @@ def verify_identities() -> dict:
         "project_store_gid": store.pw_gid,
         "broker_uid": owner.pw_uid,
         "broker_gid": owner.pw_gid,
+        "service_shells": {
+            "agent": agent.pw_shell,
+            "executor": executor.pw_shell,
+            "project_store": store.pw_shell,
+        },
         "workspace_gid": workspace,
         "project_read_gid": project_read,
         "project_write_gid": project_write,
@@ -559,6 +564,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "project_store": ids["project_store_gid"],
             "broker": ids["broker_gid"],
         },
+        "service_shells": ids["service_shells"],
         "supplementary_group_ids": ids["supplementary_group_ids"],
         "systemd_manager": "system",
         "candidate_sha": candidate_sha,
@@ -570,6 +576,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "assertions": ["distinct-service-uids", "distinct-primary-gids", "non-login-shells", "least-privilege-group-memberships", "broker-runtime-groups-restricted"],
             "uids": env_details["service_uids"],
             "gids": env_details["service_gids"],
+            "service_shells": env_details["service_shells"],
             "supplementary_group_ids": env_details["supplementary_group_ids"],
         }, sort_keys=True)
     cases.append(case_result("HOST-001", identity, env_details))

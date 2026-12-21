@@ -188,6 +188,22 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
                 self.assertIsNone(self.controller.received)
 
 
+    def test_real_unix_socket_rejects_kernel_peer_with_unconfigured_uid(self) -> None:
+        self.handler = WorkspaceExecutorRequestHandler(
+            broker_uid=os.getuid() + 1,
+            executor_uid=1002,
+            authority=self.authority,
+            package_controller=self.controller,  # type: ignore[arg-type]
+        )
+        response = self._round_trip_through_unix_server({
+            "rpc": dict(self.rpc),
+            "grant": "signed-token",
+        })
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["error"], "PermissionError")
+        self.assertIsNone(self.controller.received)
+
+
     def _round_trip_through_unix_server(self, envelope: dict) -> dict:
         with tempfile.TemporaryDirectory() as directory:
             socket_path = Path(directory) / "executor.sock"

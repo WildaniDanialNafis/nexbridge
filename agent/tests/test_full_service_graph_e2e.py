@@ -738,7 +738,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         workspace = self.broker_server._workspace_by_process_id[process_id]
         workspace_marker = self.store_root / "workspaces" / workspace.workspace_id / "fd-marker"
         self.assertEqual(workspace_marker.read_text(encoding="utf-8"), "executor-consumed-bound-fd")
-        self.assertFalse((project / "fd-marker").exists())
+        self.assertEqual((project / "fd-marker").read_text(encoding="utf-8"), "executor-consumed-bound-fd")
 
 
 if __name__ == "__main__":

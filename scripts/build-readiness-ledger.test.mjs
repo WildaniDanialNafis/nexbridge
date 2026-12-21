@@ -55,6 +55,7 @@ async function fixture(t, xml = "", mapped = {}) {
 
 function run(paths, extra = [], jobResults = {
   "application-qa": { result: "success", outputs: { qa_result: "success", lint_result: "success", audit_result: "success" } },
+  "dashboard-browser": { result: "success", outputs: {} },
   "python-agent": { result: "success", outputs: { pytest_result: "success", compile_result: "success" } },
 }, hostEvidenceCandidateSha = sha) {
   return spawnSync(process.execPath, [
@@ -88,6 +89,50 @@ test("only explicitly tagged passing JUnit cases produce PASS", async t => {
   assert.equal(ledger.entries.find(item => item.test_id === "AUTH-001").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "BASE-008").status, "NOT RUN");
   assert.equal(ledger.entries.find(item => item.test_id === "HOST-001").status, "BLOCKED");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+
+test("a passing JUnit testcase cannot override a failed owning CI job", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 browser round trip", ci_job: "dashboard-browser" },
+  });
+  const result = run(paths, [], {
+    "dashboard-browser": { result: "failure", outputs: {} },
+    "python-agent": { result: "success", outputs: {} },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  const entry = ledger.entries.find(item => item.test_id === "E2E-001");
+  assert.equal(entry.status, "FAIL");
+  assert.match(entry.reason, /owning.*CI job.*did not succeed/);
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("a skipped or cancelled owning CI job cannot produce PASS", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 browser round trip", ci_job: "dashboard-browser" },
+  });
+  const result = run(paths, [], {
+    "dashboard-browser": { result: "skipped", outputs: {} },
+    "python-agent": { result: "success", outputs: {} },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
+test("missing owning CI job conclusion blocks a mapped JUnit testcase", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 browser round trip", ci_job: "dashboard-browser" },
+  });
+  const result = run(paths, [], {
+    "python-agent": { result: "success", outputs: {} },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "BLOCKED");
   assert.equal(ledger.decision, "NO-GO");
 });
 

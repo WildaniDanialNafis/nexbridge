@@ -149,7 +149,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 started = table.start(
                     identity=identity(),
                     workspace_fd=fd,
-                    argv=["/usr/bin/python3", "-c", "print('x' * 20000)"],
+                    argv=["/usr/bin/python3", "-c", "print('x' * 20000); print('after')"],
                     environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
                 )
             finally:
@@ -162,10 +162,11 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                     time.sleep(0.02)
                     result = table.read(process_id=process_id, identity=identity())
                 self.assertEqual(result["status"], "completed")
-                self.assertEqual(len(result["lines"]), 1)
+                self.assertEqual(len(result["lines"]), 2)
                 line = result["lines"][0]["line"]
                 self.assertLessEqual(len(line), 3020)
                 self.assertTrue(line.endswith(" … [line truncated]"))
+                self.assertEqual(result["lines"][1]["line"], "after")
             finally:
                 table.shutdown()
 

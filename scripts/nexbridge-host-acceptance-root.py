@@ -209,7 +209,36 @@ def verify_identities() -> dict:
     }
 
 
-def setup_fixture(root: Path, ids: dict) -> socket.socket:
+def copy_candidate_code(workspace: Path, root: Path) -> None:
+    package_source = workspace / "agent" / "nexbridge_agent"
+    worker_source = workspace / WORKER_RELATIVE
+    for source in (package_source, worker_source):
+        if source.is_symlink() or not source.exists():
+            fail("Candidate host worker source is missing or a symlink.")
+    for item in package_source.rglob("*"):
+        if item.is_symlink():
+            fail("Candidate Python package contains a symlink; refusing root-side fixture copy.")
+    package_target = root / "agent" / "nexbridge_agent"
+    package_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(package_source, package_target, symlinks=False)
+    worker_target = root / "scripts" / "host-acceptance-worker.py"
+    worker_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(worker_source, worker_target)
+    for directory, _subdirs, files in os.walk(root / "agent"):
+        os.chown(directory, 0, 0)
+        os.chmod(directory, 0o555)
+        for filename in files:
+            target = Path(directory) / filename
+            if target.is_symlink() or not target.is_file():
+                fail("Copied candidate module is not a regular file.")
+            os.chown(target, 0, 0)
+            os.chmod(target, 0o444)
+    os.chown(worker_target, 0, 0)
+    os.chmod(worker_target, 0o444)
+
+
+def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
+    copy_candidate_code(workspace, root)
     agent = account("nexbridge-agent")
     executor = account("nexbridge-executor")
     store = account("nexbridge-project-store")
@@ -283,14 +312,14 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     worker = workspace / WORKER_RELATIVE
     return {
         "PATH": "/usr/bin:/bin",
-        "PYTHONPATH": str(workspace / "agent"),
+        "PYTHONPATH": str(root / "agent"),
         "PYTHONDONTWRITEBYTECODE": "1",
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
         "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID": str(ids["project_store_uid"]),
         "NEXBRIDGE_WORKSPACE_GID": str(ids["workspace_gid"]),
         "NEXBRIDGE_PROJECT_WRITE_GID": str(ids["project_write_gid"]),
-        "NEXBRIDGE_WORKER": str(worker),
+        "NEXBRIDGE_WORKER": str(root / "scripts" / "host-acceptance-worker.py"),
         "NEXBRIDGE_FIXTURE_ROOT": str(root),
     }
 
@@ -303,7 +332,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=Group={primary_group}",
         "--property=NoNewPrivileges=yes",
         "--property=ProtectSystem=strict",
-        "--property=ProtectHome=read-only",
+        "--property=ProtectHome=yes",
         f"--property=ReadWritePaths={root}",
         "--property=PrivateTmp=no",
         "--property=PrivateDevices=yes",
@@ -314,7 +343,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=LockPersonality=yes",
         "--property=RestrictRealtime=yes",
         "--property=UMask=0077",
-        f"--property=WorkingDirectory={workspace}",
+        f"--property=WorkingDirectory={root}",
     ]
     for key, value in env.items():
         if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
@@ -353,7 +382,7 @@ def run_worker(
     command = [
         "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
         f"--unit={unit}", *properties, "--",
-        str(PYTHON_BIN), str(workspace / WORKER_RELATIVE), case, str(root),
+        str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
     ]
     result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
     if result.returncode != 0:
@@ -368,7 +397,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
     unit = "nexbridge-host-" + secrets.token_hex(6) + ".service"
     command = [
         "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
-        *properties, "--", str(PYTHON_BIN), str(workspace / WORKER_RELATIVE), case, str(root),
+        *properties, "--", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
     ]
     run_checked(command, timeout=20)
     return unit
@@ -493,7 +522,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
 
     def mount_crossing():
         store = account("nexbridge-project-store")
-        worker = workspace / WORKER_RELATIVE
+        worker = root / "scripts" / "host-acceptance-worker.py"
         shell = (
             "set -e; mount --bind \"$1\" \"$2\"; "
             "set +e; setpriv --reuid=\"$3\" --regid=\"$4\" --init-groups -- "
@@ -583,7 +612,7 @@ def main() -> int:
     os.chmod(root, 0o711)
     listener = None
     try:
-        listener = setup_fixture(root, ids)
+        listener = setup_fixture(root, ids, workspace)
         cases = run_host_cases(workspace, root, ids)
         report = {
             "schema_version": 1,

@@ -71,6 +71,31 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
         self.assertIn("executor-ok", result["output"])
         self.assertEqual(result["request_id"], "executor-test-1")
 
+    def test_valid_grant_fails_closed_without_command_sandbox(self):
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid(),
+            authority=self.authority,
+        )
+        grant = self.authority.issue(self.request)
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {
+                "request": {
+                    "request_id": self.request.request_id,
+                    "project_path": self.request.project_path,
+                    "operation": self.request.operation,
+                    "argv": self.argv,
+                    "cwd": self.request.project_path,
+                },
+                "grant": grant.token,
+            })
+            with self.assertRaisesRegex(RuntimeError, "sandbox is not configured"):
+                handler.handle(server)
+        finally:
+            client.close()
+            server.close()
+
     def test_rejects_replayed_grant(self):
         grant = self.authority.issue(self.request)
         self.assertTrue(self.invoke(grant.token)["ok"])

@@ -330,20 +330,28 @@ class WorkspaceProcessTable:
         if stream is None:
             return
         pending = bytearray()
+        discarding_oversized_line = False
         try:
             while True:
                 chunk = stream.read(4096)
                 if not chunk:
                     break
+                if discarding_oversized_line:
+                    _, separator, remainder = chunk.partition(b"\\n")
+                    if not separator:
+                        continue
+                    discarding_oversized_line = False
+                    chunk = remainder
                 pending.extend(chunk)
-                while b"\n" in pending:
-                    raw, _, remainder = pending.partition(b"\n")
+                while b"\\n" in pending:
+                    raw, _, remainder = pending.partition(b"\\n")
                     pending = bytearray(remainder)
                     self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:
                     self._append(record, self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS])))
                     pending.clear()
-            if pending:
+                    discarding_oversized_line = True
+            if pending and not discarding_oversized_line:
                 self._append(record, self._decode_output_line(bytes(pending)))
         except Exception:
             self._signal_group(record, signal.SIGKILL)

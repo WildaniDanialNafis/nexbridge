@@ -351,6 +351,7 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket
     # descriptors open while Executor and its real request-handler child run.
     create_dir(root / "descriptor-grants", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "descriptor-grants" / "workspace", executor.pw_uid, executor.pw_gid, 0o700)
+    write_file(root / "descriptor-grants" / "workspace" / "package.json", '{"name":"host-fd-boundary"}', executor.pw_uid, executor.pw_gid, 0o600)
 
     # Project Store snapshot fixture and the workspace-FD transfer fixture.
     create_dir(root / "project-store-source", store.pw_uid, ids["project_write_gid"], 0o700)
@@ -513,7 +514,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
     return unit
 
 
-def wait_for_file(path: Path, timeout: float = 20.0) -> None:
+def wait_for_file(path: Path, timeout: float = 20.0, *, unit: str | None = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -523,7 +524,19 @@ def wait_for_file(path: Path, timeout: float = 20.0) -> None:
         except FileNotFoundError:
             pass
         time.sleep(0.1)
-    fail(f"Timed out waiting for host fixture marker: {path.name}")
+    detail = ""
+    if unit:
+        status = subprocess.run(
+            ["/usr/bin/systemctl", "show", unit, "--property=ActiveState", "--property=SubState", "--property=Result", "--property=ExecMainCode", "--property=ExecMainStatus", "--no-pager"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False,
+        )
+        journal = subprocess.run(
+            ["/usr/bin/journalctl", "--no-pager", "-u", unit, "-n", "30", "--output=short-precise"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False,
+        )
+        detail = " | unit=" + " ".join((status.stdout or status.stderr).split())
+        detail += " | journal=" + " ".join((journal.stdout or journal.stderr).split())[-2400:]
+    fail(f"Timed out waiting for host fixture marker: {path.name}{detail}")
 
 
 def stop_unit(unit: str) -> None:
@@ -739,9 +752,9 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         executor_started = root / "executor-restart-run" / "started.json"
         executor_recovered = root / "executor-restart-run" / "recovered.json"
         try:
-            wait_for_file(executor_started)
+            wait_for_file(executor_started, unit=executor_unit)
             run_checked(["/usr/bin/systemctl", "restart", executor_unit], timeout=30)
-            wait_for_file(executor_recovered)
+            wait_for_file(executor_recovered, unit=executor_unit)
             executor_result = json.loads(executor_recovered.read_text(encoding="utf-8"))
         finally:
             stop_unit(executor_unit)
@@ -750,9 +763,9 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         broker_started = root / "broker-restart-run" / "first-started"
         broker_recovered = root / "broker-restart-run" / "replay-blocked"
         try:
-            wait_for_file(broker_started)
+            wait_for_file(broker_started, unit=broker_unit)
             run_checked(["/usr/bin/systemctl", "restart", broker_unit], timeout=30)
-            wait_for_file(broker_recovered)
+            wait_for_file(broker_recovered, unit=broker_unit)
         finally:
             stop_unit(broker_unit)
 

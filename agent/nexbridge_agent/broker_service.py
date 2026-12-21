@@ -8,6 +8,7 @@ import time
 import sqlite3
 import socket
 import threading
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +120,7 @@ class OwnerBrokerServer:
 
     def _initialize_state_database(self) -> None:
         try:
-            with sqlite3.connect(self.state_database, timeout=5) as database:
+            with closing(sqlite3.connect(self.state_database, timeout=5)) as database, database:
                 database.execute("PRAGMA journal_mode=DELETE")
                 database.execute("PRAGMA synchronous=FULL")
                 database.execute("CREATE TABLE IF NOT EXISTS claimed_requests (request_id TEXT PRIMARY KEY, claimed_at REAL NOT NULL)")
@@ -132,7 +133,7 @@ class OwnerBrokerServer:
         os.chmod(self.state_database, 0o600)
 
     def _load_workspace_mappings(self) -> dict[str, BoundWorkspace]:
-        with sqlite3.connect(self.state_database, timeout=5) as database:
+        with closing(sqlite3.connect(self.state_database, timeout=5)) as database, database:
             rows = database.execute("SELECT process_id, workspace_id, project_id, snapshot_id, digest, source_generation, executor_uid FROM process_workspaces").fetchall()
         return {
             row[0]: BoundWorkspace(workspace_id=row[1], project_id=row[2], snapshot_id=row[3], digest=row[4], source_generation=row[5], executor_uid=row[6])
@@ -140,7 +141,7 @@ class OwnerBrokerServer:
         }
 
     def _persist_workspace_mapping(self, process_id: str, workspace: BoundWorkspace) -> None:
-        with sqlite3.connect(self.state_database, timeout=5, isolation_level=None) as database:
+        with closing(sqlite3.connect(self.state_database, timeout=5, isolation_level=None)) as database, database:
             database.execute("BEGIN IMMEDIATE")
             database.execute(
                 "INSERT INTO process_workspaces (process_id, workspace_id, project_id, snapshot_id, digest, source_generation, executor_uid) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -154,7 +155,7 @@ class OwnerBrokerServer:
             if request_id in self._seen_request_ids:
                 raise PermissionError("Request ID broker sudah pernah diproses.")
             try:
-                with sqlite3.connect(self.state_database, timeout=5, isolation_level=None) as database:
+                with closing(sqlite3.connect(self.state_database, timeout=5, isolation_level=None)) as database, database:
                     database.execute("BEGIN IMMEDIATE")
                     (count,) = database.execute("SELECT COUNT(*) FROM claimed_requests").fetchone()
                     if count >= 10_000:

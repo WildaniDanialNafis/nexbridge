@@ -18,6 +18,8 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.source.chmod(0o2770)
         self.storage.mkdir(mode=0o700)
         self.runtime.mkdir(mode=0o710)
+        self.executor_runtime = self.root / "executor-runtime"
+        self.executor_runtime.mkdir(mode=0o710)
         project = self.source / "demo"
         project.mkdir()
         (project / "package.json").write_text('{"scripts":{"test":"echo ok"}}', encoding="utf-8")
@@ -36,7 +38,8 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
             "NEXBRIDGE_PROJECT_ROOT": str(self.source),
             "NEXBRIDGE_PROJECT_STORE_ROOT": str(self.storage),
             "NEXBRIDGE_PROJECT_STORE_SOCKET": str(self.runtime / "project-store-broker.sock"),
-            "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET": str(self.runtime / "project-store-executor.sock"),
+            "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET": str(self.executor_runtime / "project-store-executor.sock"),
+            "NEXBRIDGE_PROJECT_STORE_READY_MARKER": str(self.runtime / "project-store-ready"),
         }
 
     def tearDown(self):
@@ -55,7 +58,8 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(config.source_root, self.source.resolve())
         self.assertEqual(config.store_root, self.storage.resolve())
         self.assertEqual(config.socket_path, self.runtime / "project-store-broker.sock")
-        self.assertEqual(config.executor_socket_path, self.runtime / "project-store-executor.sock")
+        self.assertEqual(config.executor_socket_path, self.executor_runtime / "project-store-executor.sock")
+        self.assertEqual(config.ready_marker, self.runtime / "project-store-ready")
 
     def test_requires_every_security_critical_setting(self):
         for name in self.env:
@@ -111,6 +115,14 @@ class ProjectStoreRuntimeConfigTest(unittest.TestCase):
                 invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_SOCKET=str(path))
                 with self.assertRaises(ValueError):
                     load_project_store_config(invalid)
+
+    def test_rejects_shared_socket_parent_and_misplaced_readiness_marker(self):
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=str(self.runtime / "executor.sock"))
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
+        invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_READY_MARKER=str(self.executor_runtime / "ready"))
+        with self.assertRaises(ValueError):
+            load_project_store_config(invalid)
 
     def test_rejects_relative_and_overlong_socket_paths(self):
         invalid = dict(self.env, NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=str(self.runtime / "project-store-broker.sock"))

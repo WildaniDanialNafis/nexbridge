@@ -50,6 +50,16 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
             approved = await gate.approve(project="sample-app", operation="Bash script", command="printf safe")
         self.assertFalse(approved)
 
+    async def test_fails_closed_when_agent_is_backgrounded_from_terminal(self):
+        gate = LocalApprovalGate()
+        tty = FakeTTY("APPROVE A1B2C3\\n")
+        with patch("nexbridge_agent.approval.os.tcgetpgrp", return_value=123), patch(
+            "nexbridge_agent.approval.os.getpgrp", return_value=456
+        ), patch.object(Path, "open", return_value=tty):
+            with self.assertRaisesRegex(RuntimeError, "Agent berjalan di background"):
+                await gate.approve(project="sample-app", operation="Bash script", command="printf safe")
+        self.assertEqual(tty.writes, [])
+
     async def test_fails_closed_without_an_interactive_tty(self):
         gate = LocalApprovalGate()
         with patch.object(Path, "open", side_effect=OSError("no controlling terminal")):

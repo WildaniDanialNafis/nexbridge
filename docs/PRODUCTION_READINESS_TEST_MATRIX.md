@@ -27,7 +27,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | RUN-002 | Critical | Broker workspace start obtains snapshot and creates workspace through Project Store | `test_broker_workspace_runtime.py` partial |
 | RUN-003 | Critical | Project Store opens workspace FD for the exact workspace identity | `test_project_store_service.py`, `test_unix_ipc.py` |
 | RUN-004 | Critical | FD transfer reaches active Executor runtime via SCM_RIGHTS | `test_project_store_service.py` proves Project Store socket FD delivery; `test_unix_ipc.py` proves one-FD transport. End-to-end active Executor consumption remains NOT RUN. |
-| RUN-005 | Critical | Active Executor dispatches workspace RPC handler, not legacy handler | `test_active_runtime_architecture_contract.py` currently FAILS against `run_executor()`; new real-socket handler tests prove only the handler/server transport, not active entrypoint wiring. RUN-005 remains FAIL. |
+| RUN-005 | Critical | Active Executor dispatches workspace RPC handler, not legacy handler | `test_active_runtime_architecture_contract.py` asserts that `run_executor()` wires `WorkspaceExecutorRequestHandler` and `WorkspacePackageScriptController` and excludes the legacy command/terminal handler stack. The RUN-005 adapter executes this exact source-level entrypoint contract; Python Agent CI provides the commit-bound result. |
 | RUN-006 | Critical | start/read/list/stop operate only on the same workspace identity | `test_executor_process_rpc.py`, `test_broker_process_rpc.py` partial |
 | RUN-007 | Critical | No path-bearing fields (`project_path`, `cwd`, granted source root) cross Broker→Executor workspace RPC | Existing Broker workspace tests; expand |
 | RUN-008 | Critical | Legacy path-based process routes are unreachable or fail closed | `test_production_entrypoint_guard.py` partial |
@@ -39,11 +39,11 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | Test ID | Priority | Requirement / expected result | Existing coverage / target |
 |---|---|---|---|
 | ISO-001 | Critical | Workspace is created from the selected immutable snapshot | `test_project_store.py` |
-| ISO-002 | Critical | Workspace files have distinct inodes from source and immutable snapshot files | `test_snapshot_and_workspace_files_use_distinct_inodes` (added; awaiting CI) |
+| ISO-002 | Critical | Workspace files have distinct inodes from source and immutable snapshot files | `test_snapshot_and_workspace_files_use_distinct_inodes`; `test_workspace_is_distinct_and_writable` (both executed by the ISO-002 adapter in Python Agent CI). |
 | ISO-003 | Critical | Hardlinked source files are rejected before snapshot | `test_project_store.py` expand |
-| ISO-004 | Critical | Symlink files and directories are rejected without following targets | `test_rejects_symlink_and_hardlink_inputs`; `test_rejects_symlinked_directory_without_scanning_its_target` (added; awaiting CI) |
-| ISO-005 | Critical | FIFO, socket, device and other special files are rejected | `test_rejects_special_files`; `test_rejects_socket_files_as_special_entries` (added; awaiting CI) |
-| ISO-006 | Critical | Traversal, absolute paths and normalized path collisions are rejected | `test_rejects_invalid_project_and_snapshot_identifiers`; `test_rejects_non_normalized_unicode_path_names` (added; awaiting CI) |
+| ISO-004 | Critical | Symlink files and directories are rejected without following targets | `test_rejects_symlink_and_hardlink_inputs`; `test_rejects_symlinked_directory_without_scanning_its_target` (both executed by the ISO-004 adapter in Python Agent CI). |
+| ISO-005 | Critical | FIFO, socket, device and other special files are rejected | `test_rejects_special_files`; `test_rejects_socket_files_as_special_entries` (both executed by the ISO-005 adapter in Python Agent CI). |
+| ISO-006 | Critical | Traversal, absolute paths and normalized path collisions are rejected | `test_rejects_invalid_project_and_snapshot_identifiers`; `test_rejects_non_normalized_unicode_path_names` (both executed by the ISO-006 adapter in Python Agent CI). |
 | ISO-007 | Critical | Same-device bind mount / mount crossing is detected | Linux mount fixture + host test |
 | ISO-008 | High | File count, file size, total bytes, depth and path byte limits are enforced | `test_project_store.py` |
 | ISO-009 | Critical | Source mutation during snapshot is detected (TOCTOU) | `test_project_store.py` expand |
@@ -51,7 +51,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | ISO-011 | Critical | Executor cannot access another workspace | Linux multi-workspace integration |
 | ISO-012 | Critical | Executor cannot access Project Store internals or grant/replay state | Linux multi-UID integration |
 | ISO-013 | Critical | No source FD is inherited by Executor or child process | FD inheritance integration |
-| ISO-014 | High | Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused | `test_unix_ipc.py`; `test_unix_ipc_adversarial.py` covers multi-FD rejection and FD cleanup on malformed payload/frame (new; CI pending) + host |
+| ISO-014 | High | Workspace FD is CLOEXEC/closed at the intended boundary and cannot be reused | `test_unix_ipc.py`; `test_unix_ipc_adversarial.py` covers CLOEXEC behavior, multi-FD rejection and FD cleanup on malformed payload/frame; the ISO-014 adapter executes both assertions in Python Agent CI. |
 | ISO-015 | High | Workspace release cannot remove a workspace with active process/transaction | lifecycle integration |
 
 ## D. Linux identity, IPC and sandbox

@@ -98,12 +98,12 @@ remove_member() {
 
 # Agent must not see real source projects, approval sockets, workspace files,
 # Executor RPC, or Project Store internals.
-for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc; do
+for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc nexbridge-executor nexbridge-project-store; do
   remove_member nexbridge-agent "$group"
 done
 
-# Executor may access only its private RPC endpoint and assigned workspaces.
-for group in nexbridge-approval nexbridge-project-read nexbridge-project-write; do
+# Executor may access only its private primary group, RPC endpoint and assigned workspaces.
+for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-agent nexbridge-project-store; do
   remove_member nexbridge-executor "$group"
 done
 ensure_member nexbridge-executor nexbridge-workspace
@@ -113,7 +113,9 @@ ensure_member nexbridge-executor nexbridge-executor-rpc
 for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace; do
   ensure_member nexbridge-project-store "$group"
 done
-remove_member nexbridge-project-store nexbridge-executor-rpc
+for group in nexbridge-executor-rpc nexbridge-agent nexbridge-executor; do
+  remove_member nexbridge-project-store "$group"
+done
 
 # The interactive owner Broker may request approvals and connect to Executor.
 ensure_member "$OWNER_USER" nexbridge-approval

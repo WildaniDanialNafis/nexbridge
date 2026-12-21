@@ -287,6 +287,12 @@ def landlock(root: Path) -> None:
 
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
+    abi = libc.syscall(444, ctypes.c_void_p(0), ctypes.c_size_t(0), ctypes.c_uint(1))
+    if abi < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), "landlock_query_abi")
+    require(abi >= 8, f"Target kernel Landlock ABI {abi} is below the required ABI 8.")
+
     handled = (1 << 16) - 1
     attr = RulesetAttr(handled)
     ruleset_fd = libc.syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
@@ -311,19 +317,57 @@ def landlock(root: Path) -> None:
         os.close(workspace_fd)
         os.close(ruleset_fd)
 
-    try:
-        os.open(source_file, os.O_RDONLY)
-    except PermissionError:
-        pass
-    else:
-        raise AssertionError("Landlock did not deny source-file reads.")
-    descriptor = os.open(workspace_file, os.O_WRONLY | os.O_TRUNC)
-    try:
-        os.write(descriptor, b"landlock-workspace-write-ok")
-    finally:
-        os.close(descriptor)
-    require(workspace_file.read_text(encoding="utf-8") == "landlock-workspace-write-ok", "Landlock did not preserve authorized workspace access.")
-    report("landlock-ruleset-applied-to-current-process", "source-read-denied-by-kernel", "authorized-workspace-write-allowed")
+    read_fd, write_fd = os.pipe()
+    child_pid = os.fork()
+    if child_pid == 0:
+        os.close(read_fd)
+        try:
+            try:
+                os.open(source_file, os.O_RDONLY)
+                source_result = "allowed"
+            except PermissionError:
+                source_result = "denied"
+            descriptor = os.open(workspace_file, os.O_WRONLY | os.O_TRUNC)
+            try:
+                os.write(descriptor, b"landlock-child-workspace-write-ok")
+            finally:
+                os.close(descriptor)
+            payload = json.dumps({
+                "source_read": source_result,
+                "workspace_write": "allowed",
+                "landlock_abi": int(abi),
+            }).encode("utf-8")
+            os.write(write_fd, payload)
+            os._exit(0)
+        except BaseException as exc:
+            payload = json.dumps({"error_type": type(exc).__name__}).encode("utf-8")
+            try:
+                os.write(write_fd, payload)
+            finally:
+                os._exit(1)
+
+    os.close(write_fd)
+    chunks = []
+    while True:
+        chunk = os.read(read_fd, 4096)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    os.close(read_fd)
+    _waited_pid, child_status = os.waitpid(child_pid, 0)
+    require(os.WIFEXITED(child_status) and os.WEXITSTATUS(child_status) == 0, "Landlock-restricted child failed before completing its assertions.")
+    child_result = json.loads(b"".join(chunks).decode("utf-8"))
+    require(child_result.get("source_read") == "denied", "Landlock child unexpectedly read the source file.")
+    require(child_result.get("workspace_write") == "allowed", "Landlock child could not write to its authorized workspace.")
+    require(child_result.get("landlock_abi") == int(abi), "Landlock child did not report the active kernel ABI.")
+    require(workspace_file.read_text(encoding="utf-8") == "landlock-child-workspace-write-ok", "Landlock child workspace write was not persisted.")
+    report(
+        "landlock-ruleset-applied-before-child-launch",
+        "child-inherited-landlock-restrictions",
+        "child-source-read-denied-by-kernel",
+        "child-authorized-workspace-write-allowed",
+        f"landlock-abi={int(abi)}",
+    )
 
 
 def _project_store(root: Path):

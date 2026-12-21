@@ -335,11 +335,12 @@ def project_store_links(root: Path) -> None:
     store = _project_store(root)
     symlink = source / "unsafe-link"
     symlink.symlink_to(external)
+    from nexbridge_agent.project_store import ProjectStoreError
     try:
         try:
             store.create_snapshot("fixture")
-        except Exception:
-            pass
+        except ProjectStoreError as exc:
+            require("rejects symlinks" in str(exc), f"Symlink rejection used an unexpected guard: {exc}")
         else:
             raise AssertionError("Project Store accepted a symlink entry.")
     finally:
@@ -350,8 +351,8 @@ def project_store_links(root: Path) -> None:
     try:
         try:
             store.create_snapshot("fixture")
-        except Exception:
-            pass
+        except ProjectStoreError as exc:
+            require("linked" in str(exc), f"Hardlink rejection used an unexpected guard: {exc}")
         else:
             raise AssertionError("Project Store accepted a hard-linked file.")
     finally:
@@ -405,16 +406,8 @@ def process_tree(root: Path) -> None:
             state_value = proc_stat.read_text(encoding="utf-8").split()[2]
         except (OSError, IndexError):
             break
-        if state_value == "Z":
-            break
         time.sleep(0.05)
-    proc_stat = Path(f"/proc/{grandchild_pid}/stat")
-    if proc_stat.exists():
-        try:
-            state_value = proc_stat.read_text(encoding="utf-8").split()[2]
-        except (OSError, IndexError):
-            state_value = "gone"
-        require(state_value in {"Z", "gone"}, "Executor left a live descendant after process-group stop.")
+    require(not proc_stat.exists(), "Executor left an unreaped descendant after process-group stop.")
     table.shutdown()
     report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "process-table-recorded-stopped")
 
@@ -438,7 +431,7 @@ def executor_restart(root: Path) -> None:
             script="host-restart",
             package_manager="systemd-fixture",
         )
-        started_file.write_text(json.dumps({"process_id": started["process_id"]}), encoding="utf-8")
+        started_file.write_text(json.dumps({"process_id": started["process_id"], "pid": started["pid"]}), encoding="utf-8")
         report("executor-systemd-service-started", "durable-process-history-record-created")
         time.sleep(600)
         return
@@ -448,6 +441,8 @@ def executor_restart(root: Path) -> None:
     recovered = table.read(process_id=previous["process_id"], project=workspace, after_sequence=0)
     require(recovered["status"] == "failed" and recovered["exit_code"] == 255, f"Executor restart did not recover interrupted process history: {recovered}")
     require(any("Executor restarted" in item["line"] for item in recovered["lines"]), "Executor restart recovery event was not persisted.")
+    previous_pid = int(previous["pid"])
+    require(not Path(f"/proc/{previous_pid}").exists(), "Executor systemd restart left the previous managed process alive or unreaped.")
     recovered_file.write_text(json.dumps({"process_id": previous["process_id"], "status": recovered["status"], "exit_code": recovered["exit_code"]}), encoding="utf-8")
     table.shutdown()
     report("executor-systemd-service-restarted", "interrupted-process-recovered-as-failed", "durable-history-survived-service-restart")

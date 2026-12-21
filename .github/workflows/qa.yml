@@ -31,6 +31,12 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Install system Node.js and npm required by isolated executor tests
+        run: sudo apt-get install --yes nodejs npm
+
+      - name: Verify system Node.js and npm test prerequisites
+        run: test -x /usr/bin/node && test -x /usr/bin/npm && /usr/bin/node --version && /usr/bin/npm --version
+
       - name: Restore Next.js build cache
         uses: actions/cache@v5
         with:

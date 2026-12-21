@@ -12,7 +12,9 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
 
     def test_executor_unit_is_disabled_until_project_store_is_ready(self):
         unit = EXECUTOR_UNIT.read_text(encoding="utf-8")
-        self.assertIn("ConditionPathExists=/run/nexbridge/project-store-ready", unit)
+        self.assertIn("ConditionPathExists=/run/nexbridge-project-store/project-store-ready", unit)
+        self.assertIn("Requires=nexbridge-project-store.service", unit)
+        self.assertIn("After=nexbridge-project-store.service", unit)
 
     def test_executor_unit_cannot_access_mutable_source_projects(self):
         unit = EXECUTOR_UNIT.read_text(encoding="utf-8")

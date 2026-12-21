@@ -233,7 +233,7 @@ The compile step is configured with `if: always()` after dependency installation
 | RELAY-005 | Critical | Unauthorized cross-device and cross-role message attempts are rejected | Negative protocol tests |
 | RELAY-006 | High | Malformed JSON, unknown message types and invalid fields fail safely without crashing the Worker | Worker contract tests |
 | RELAY-007 | High | Oversized messages and excessive connection/message rates are bounded | Worker runtime abuse tests |
-| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs` (offline/online reconnect lifecycle); stale duplicate-session cleanup assertions still required |
+| RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs::RELAY-008` verifies stale Agent replacement, close code 1012, no false offline transition, routing to the replacement session, and offline status after its final disconnect. |
 | RELAY-009 | High | One disconnected client cannot interrupt unrelated devices or sessions | Multi-device integration tests |
 | RELAY-010 | High | Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs | Existing bridge unit tests; expand where needed |
 
@@ -247,8 +247,8 @@ The compile step is configured with `if: always()` after dependency installation
 | E2E-004 | Critical | Approval denial or timeout prevents Executor launch and is observable by Dashboard | Full local integration E2E |
 | E2E-005 | Critical | Stop targets only the authorized process/workspace and final output/exit status return correctly | Full local integration E2E |
 | E2E-006 | High | Agent or Relay reconnect restores status and refreshes without duplicate process events | Dedicated system E2E fault-injection harness required |
-| E2E-007 | High | Two devices remain isolated during concurrent requests and reconnects | Worker runtime multi-device harness required |
+| E2E-007 | High | Two devices remain isolated during concurrent requests and reconnects | `agent/tests/test_full_service_graph_e2e.py::test_e2e_007_two_device_brokers_isolate_concurrent_requests_and_reconnects` starts two device requests concurrently, restarts one Broker, verifies restored process state, and rejects cross-device reads. |
 | E2E-008 | High | Git status and approved Git mutation traverse the intended route and return accurate results | Disposable repository E2E |
-| E2E-009 | High | Malformed, stale and replayed requests fail closed across component boundaries | Cross-component adversarial harness required |
+| E2E-009 | High | Malformed, stale and replayed requests fail closed across component boundaries | `agent/tests/test_full_service_graph_e2e.py::test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services` verifies replay, malformed path fields, unknown fields, missing fields, and mistyped cursor values are rejected through the real Broker service graph. |
 | E2E-010 | Critical | Crash/restart at supported transaction boundaries recovers safely without duplicate execution/publication or leaked workspace | Crash/restart system harness required |
 

@@ -17,11 +17,23 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self.assertEqual(result.testsRun, 1)
         self.assertEqual(result.errors, [])
         self.assertEqual(result.failures, [])
+        self.assertEqual(result.skipped, [])
+        self.assertEqual(result.expectedFailures, [])
+        self.assertEqual(result.unexpectedSuccesses, [])
 
     def _run_case(self, module: str, class_name: str, method: str) -> None:
         import importlib
         case_class = getattr(importlib.import_module(module), class_name)
         self._run_existing_case(case_class(method))
+    def test_readiness_adapter_rejects_skipped_underlying_test(self) -> None:
+        class SkippedCase(unittest.TestCase):
+            @unittest.skip("regression fixture")
+            def test_skipped(self) -> None:
+                self.fail("A skipped test must never be treated as passing")
+
+        with self.assertRaises(AssertionError):
+            self._run_existing_case(SkippedCase("test_skipped"))
+
     def test_os_002_peer_credentials_are_kernel_derived(self) -> None:
         """TEST-ID: OS-002"""
         self._run_existing_case(UnixIPCTest("test_reads_kernel_peer_credentials"))

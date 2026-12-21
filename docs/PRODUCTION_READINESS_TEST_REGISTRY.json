@@ -3525,7 +3525,7 @@
       "requirement": "Approved package script runs through Agent → Broker → Project Store → Executor and returns status/output to Dashboard",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Real Unix-socket integration test runs the Agent-facing Broker request through authenticated Project Store snapshot/workspace creation and the path-free Executor process handler, then verifies output and terminal status.",
+      "lifecycle_reason": "Two candidate-SHA-bound integration assertions cover the backend execution path through real Broker/Project Store/Executor sockets and the authenticated Relay/Dashboard delivery of process start, output, and terminal status.",
       "mappings": [
         {
           "mapping_id": "e2e-003-real-service-graph",
@@ -3539,6 +3539,22 @@
           "report_identity": "agent.tests.test_full_service_graph_e2e.FullServiceGraphE2ETest test_e2e_003_approved_package_script_runs_through_real_service_graph",
           "layer": "L6",
           "environment": "GitHub-hosted Ubuntu 24.04 with real local Unix sockets, Project Store, Broker, Executor and npm child process",
+          "evidence_format": "junit",
+          "requires_real_services": true,
+          "requires_target_host": false
+        },
+        {
+          "mapping_id": "e2e-003-dashboard-result-delivery",
+          "kind": "automated",
+          "test_path": "tests/e2e/dashboard-relay.spec.ts",
+          "test_selector": "E2E-003 Dashboard receives package execution status and output through authenticated Relay",
+          "assertion_id": "e2e-003.dashboard-process-output-status",
+          "command": "npm run test:dashboard:browser",
+          "ci_job": "dashboard-browser",
+          "report_path": "test-results/dashboard-junit.xml",
+          "report_identity": "e2e/dashboard-relay.spec.ts E2E-003 Dashboard receives package execution status and output through authenticated Relay",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 with local Wrangler Worker, authenticated Agent WebSocket and Playwright Dashboard",
           "evidence_format": "junit",
           "requires_real_services": true,
           "requires_target_host": false

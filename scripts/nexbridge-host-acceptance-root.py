@@ -497,7 +497,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
         shell = (
             "set -e; mount --bind \"$1\" \"$2\"; "
             "set +e; setpriv --reuid=\"$3\" --regid=\"$4\" --init-groups -- "
-            "/usr/bin/python3 \"$5\" project-store-mount \"$6\"; status=$?; "
+            "\"$5\" \"$6\" project-store-mount \"$7\"; status=$?; "
             "umount \"$2\"; exit \"$status\""
         )
         unit = "nexbridge-host-mount-" + secrets.token_hex(5) + ".service"
@@ -510,6 +510,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
             str(root / "project-store-source" / "fixture" / "mounted"),
             str(store.pw_uid),
             str(store.pw_gid),
+            str(PYTHON_BIN),
             str(worker),
             str(root),
         ]

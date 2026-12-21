@@ -840,7 +840,6 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
-      - linux-host-verification
       - architecture-validation
       - decision-engine-contract
       - evidence-ledger
@@ -848,10 +847,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download commit-bound evidence ledger
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: production-readiness-ledger
-          path: readiness-ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-readiness-ledger --dir readiness-ledger
+          ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
+          test -n "$ledger_file"
+          if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then
+            mv "$ledger_file" readiness-ledger/production-readiness-ledger.json
+          fi
       - name: Require every mandatory Test ID to have PASS evidence for this exact candidate
         env:
           CANDIDATE_SHA: ${{ github.sha }}

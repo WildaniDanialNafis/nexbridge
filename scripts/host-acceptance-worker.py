@@ -601,7 +601,7 @@ async def fail_closed(root: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("case", choices=[
-        "access-agent", "access-executor", "fd-server", "fd-client", "source-fd",
+        "access-agent", "approved-ipc", "access-executor", "fd-server", "fd-client", "source-fd",
         "landlock", "project-store-links", "project-store-mount", "process-tree",
         "executor-restart", "broker-restart", "fail-closed",
     ])

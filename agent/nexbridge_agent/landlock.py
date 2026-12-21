@@ -167,6 +167,28 @@ def apply_workspace_landlock(
         finally:
             for runtime_fd in runtime_descriptors:
                 os.close(runtime_fd)
+
+        # Git and other trusted runtimes use /dev/null as a safe sink. Grant
+        # access to this single device only; the rest of /dev remains denied.
+        null_path = Path("/dev/null")
+        if null_path.exists() and stat.S_ISCHR(null_path.stat().st_mode):
+            null_fd = os.open(
+                null_path,
+                getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0),
+            )
+            try:
+                null_rule = _PathBeneathAttr(_READ_FILE | _WRITE_FILE, null_fd, 0)
+                _syscall(
+                    libc,
+                    _LANDLOCK_ADD_RULE,
+                    ruleset_fd,
+                    _LANDLOCK_RULE_PATH_BENEATH,
+                    ctypes.byref(null_rule),
+                    0,
+                )
+            finally:
+                os.close(null_fd)
+
         if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error))

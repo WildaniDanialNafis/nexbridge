@@ -63,6 +63,24 @@ def command_available(*argv):
     except (OSError, subprocess.TimeoutExpired):
         return False
 
+def command_diagnostic(*argv):
+    executable = shutil.which(argv[0])
+    if not executable:
+        return {"supported": False, "reason": "executable-not-found"}
+    try:
+        result = subprocess.run(
+            [executable, *argv[1:]], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, timeout=15, check=False,
+        )
+        return {
+            "supported": result.returncode == 0,
+            "exit_code": result.returncode,
+            "stderr": result.stderr[-600:].strip(),
+        }
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"supported": False, "reason": type(exc).__name__}
+
 def account_details(name):
     try:
         account = pwd.getpwnam(name)
@@ -150,6 +168,40 @@ report = {
         "supplementary_group_count": len(os.getgroups()),
         "landlock_abi": landlock_abi(),
         "systemd_user_scope": systemd_user_scope,
+        "systemd_scope_sandbox": command_diagnostic(
+            "systemd-run", "--user", "--scope", "--quiet", "--collect",
+            "--property=NoNewPrivileges=yes",
+            "--property=PrivateUsers=yes",
+            "--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=/tmp",
+            "--property=PrivateTmp=yes",
+            "--property=PrivateDevices=yes",
+            "--property=ProtectKernelTunables=yes",
+            "--property=ProtectKernelModules=yes",
+            "--property=ProtectControlGroups=yes",
+            "--property=RestrictSUIDSGID=yes",
+            "--property=LockPersonality=yes",
+            "--property=RestrictRealtime=yes",
+            "--property=UMask=0077",
+            "--", "/usr/bin/true",
+        ),
+        "systemd_service_sandbox": command_diagnostic(
+            "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect",
+            "--property=NoNewPrivileges=yes",
+            "--property=PrivateUsers=yes",
+            "--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=/tmp",
+            "--property=PrivateTmp=yes",
+            "--property=PrivateDevices=yes",
+            "--property=ProtectKernelTunables=yes",
+            "--property=ProtectKernelModules=yes",
+            "--property=ProtectControlGroups=yes",
+            "--property=RestrictSUIDSGID=yes",
+            "--property=LockPersonality=yes",
+            "--property=RestrictRealtime=yes",
+            "--property=UMask=0077",
+            "--", "/usr/bin/true",
+        ),
         "systemd_system_scope": command_available(
             "systemd-run", "--system", "--wait", "--pipe", "--quiet",
             "--property=Type=exec", "/usr/bin/true"

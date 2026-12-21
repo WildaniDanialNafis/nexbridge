@@ -32,8 +32,15 @@ jobs:
       - name: Check out the explicitly selected trusted candidate
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref }}
           persist-credentials: false
+      - name: Pin checkout to the exact event candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$CANDIDATE_SHA"
+          git checkout --detach "$CANDIDATE_SHA"
       - name: Verify repository and candidate identity
         env:
           EXPECTED_REPOSITORY: WildaniDanialNafis/nexbridge

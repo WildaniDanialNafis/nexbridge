@@ -15,8 +15,7 @@ After this bootstrap change is reviewed and merged into `test/go-decision-contra
 ```bash
 cd /home/nafis/actions-runner/_work/nexbridge/nexbridge
 git fetch origin test/go-decision-contract
-git switch test/go-decision-contract
-git pull --ff-only origin test/go-decision-contract
+git switch -C test/go-decision-contract FETCH_HEAD
 sudo bash scripts/provision-host-acceptance.sh --apply --owner nafis
 ```
 

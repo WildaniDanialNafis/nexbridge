@@ -11,6 +11,7 @@ readonly OWNER_DEFAULT="nafis"
 readonly REPOSITORY="WildaniDanialNafis/nexbridge"
 readonly WORKSPACE="/home/nafis/actions-runner/_work/nexbridge/nexbridge"
 readonly HELPER_SOURCE="scripts/nexbridge-host-acceptance-root.py"
+readonly HELPER_GIT_BLOB_SHA256="229c4bd8422834019e6a0d62b4bbb2c3c3d16f7aa83b6a5c84be7cefd92af262"
 readonly HELPER_DEST="/usr/local/libexec/nexbridge-host-acceptance"
 readonly SUDOERS_DEST="/etc/sudoers.d/nexbridge-host-acceptance"
 readonly SERVICE_USERS=(nexbridge-agent nexbridge-executor nexbridge-project-store)
@@ -60,6 +61,7 @@ done
 [[ "$(git -C "$WORKSPACE" remote get-url origin)" == *"$REPOSITORY"* ]] || fail "Checkout origin is not the approved NexBridge repository."
 [[ -f "$WORKSPACE/$HELPER_SOURCE" && ! -L "$WORKSPACE/$HELPER_SOURCE" ]] || fail "Reviewed root controller source is missing or is a symlink."
 [[ "$(stat -c '%U' "$WORKSPACE/$HELPER_SOURCE")" == "$OWNER" ]] || fail "Root controller source must be owned by the runner login."
+[[ "$(git -C "$WORKSPACE" hash-object "$WORKSPACE/$HELPER_SOURCE")" == "$HELPER_GIT_BLOB_SHA256" ]] || fail "Root controller source does not match the pinned reviewed Git blob."
 
 owner_entry="$(getent passwd "$OWNER" || true)"
 [[ -n "$owner_entry" ]] || fail "Owner login does not exist: $OWNER."

@@ -45,6 +45,8 @@ ONE_SHOT_OPERATIONS = frozenset({
     "git_checkout",
 })
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_OPAQUE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _MAX_ARGV_ITEMS = 256
 _MAX_ARG_LENGTH = 16_000
 _MAX_TTL_SECONDS = 30.0

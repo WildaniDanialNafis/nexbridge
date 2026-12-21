@@ -670,7 +670,262 @@ jobs:
               RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
               RUN_INFO=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .status == "completed") | {id, conclusion}] | first // empty | [.id, .conclusion] | @tsv' <<< "$RUNS")
               if [[ -n "$RUN_INFO" ]]; then
-                IFS=$'\\t' read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
+                IFS= read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
+                if [[ "$RUN_CONCLUSION" != "success" ]]; then
+                  echo "Exact candidate push workflow $RUN_ID completed with conclusion=$RUN_CONCLUSION; refusing to wait for a success that cannot occur." >&2
+                  exit 1
+                fi
+                break
+              fi
+              sleep 10
+            done
+            if [[ -z "$RUN_ID" ]]; then
+              echo "Timed out after 5 minutes waiting for the exact candidate push workflow for $PR_HEAD_SHA." >&2
+              exit 1
+            fi
+            mkdir -p host-attestation
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            node --input-type=module <<'NODE'
+            import { readFileSync, copyFileSync } from "node:fs";
+            const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
+            const expectedSha = process.env.PR_HEAD_SHA;
+            if (evidence.candidate_sha !== expectedSha) throw new Error("Host evidence is not bound to exact PR head SHA.");
+            const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
+            const seen = new Set();
+            for (const item of evidence.cases ?? []) {
+              if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
+              seen.add(item.test_id);
+              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+            }
+            if (seen.size !== 10) throw new Error("Expected all ten HOST cases.");
+            copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
+            console.log("PASS: all ten trusted host cases verified for exact PR head.");
+          NODE
+          elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
+            bash -n scripts/provision-host-acceptance.sh
+            rm -rf /tmp/nexbridge-host-venv
+            python -m venv /tmp/nexbridge-host-venv
+            /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+            /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+            bash scripts/run-host-acceptance-fixture.sh --preflight-only
+            sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$GITHUB_SHA" /tmp/nexbridge-host-venv/bin/python
+          else
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc).isoformat()
+            sha = os.environ["GITHUB_SHA"]
+            cases = [
+                {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
+                 "reason": "Trusted target-host acceptance is restricted to approved owner pushes on the designated security and decision-contract branches.",
+                 "timestamp": now, "environment": {"candidate_sha": sha}}
+                for index in range(1, 11)
+            ]
+            with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
+                json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
+                           "candidate_sha": sha, "timestamp": now, "cases": cases},
+                          output, indent=2, sort_keys=True)
+                output.write("\n")
+            print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
+          PY
+          fi
+      - name: Upload verified target-host acceptance evidence
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-host-verification-results
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
+  evidence-ledger:
+    name: Commit-bound production evidence ledger
+    if: always()
+    needs:
+      - python-agent
+      - application-quality
+      - application-qa
+      - dashboard-browser
+      - worker-runtime
+      - full-service-graph-e2e
+      - linux-host-verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact candidate
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Download and flatten reports from all test jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("readiness-reports")
+          nested_files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and len(path.relative_to(root).parts) > 1
+          )
+          for source in nested_files:
+              relative = Path(*source.relative_to(root).parts[1:])
+              destination = root / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              if destination.exists():
+                  raise SystemExit(f"Duplicate artifact path while merging: {relative.as_posix()}")
+              source.replace(destination)
+
+          directories = sorted(
+              (path for path in root.rglob("*") if path.is_dir()),
+              key=lambda path: len(path.parts),
+              reverse=True,
+          )
+          for directory in directories:
+              try:
+                  directory.rmdir()
+              except OSError:
+                  pass
+          print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
+          PY
+      - name: Require zero skipped tests across every JUnit report
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path("readiness-reports").rglob("*.xml"))
+          if not reports:
+              raise SystemExit("FAIL: no JUnit reports were downloaded.")
+          skipped = []
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped.append(f"{report}:{case.attrib.get('classname', '')}::{case.attrib.get('name', '')}")
+          if skipped:
+              print("Skipped test cases:")
+              for item in skipped:
+                  print(" - " + item)
+              raise SystemExit(f"FAIL: {len(skipped)} skipped test case(s); zero are permitted.")
+          print(f"PASS: {len(reports)} JUnit report(s) inspected; zero skipped test cases.")
+          PY
+      - name: Build per-Test-ID evidence ledger
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
+          HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
+          HOST_EVIDENCE_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -f readiness-reports/host-acceptance-evidence.json ]; then
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json
+          elif [ -n "$HOST_EVIDENCE_JSON" ]; then
+            printf '%s' "$HOST_EVIDENCE_JSON" > host-acceptance-evidence.json
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence host-acceptance-evidence.json --output production-readiness-ledger.json
+          else
+            node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --output production-readiness-ledger.json
+          fi
+      - name: Upload commit-bound evidence ledger
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: production-readiness-ledger
+          path: production-readiness-ledger.json
+          if-no-files-found: error
+
+  readiness-gate:
+    name: Production readiness CI gate
+    if: always()
+    needs:
+      - python-agent
+      - application-quality
+      - application-qa
+      - dashboard-browser
+      - worker-runtime
+      - full-service-graph-e2e
+      - linux-host-verification
+      - architecture-validation
+      - decision-engine-contract
+      - evidence-ledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download commit-bound evidence ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-readiness-ledger --dir readiness-ledger
+          ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
+          test -n "$ledger_file"
+          if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then
+            mv "$ledger_file" readiness-ledger/production-readiness-ledger.json
+          fi
+      - name: Require every mandatory Test ID to have PASS evidence for this exact candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
+            const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
+            const nonPassing = mandatory.filter(item => item.status !== "PASS");
+            console.log("Production decision:", ledger.decision);
+            console.log("Candidate SHA:", ledger.candidate_sha);
+            console.log("Expected SHA:", process.env.CANDIDATE_SHA);
+            console.log("Inventory:", ledger.inventory_count, "Mandatory:", ledger.mandatory_count);
+            console.log("Test ID evidence:", JSON.stringify(ledger.counts));
+            if (ledger.candidate_sha !== process.env.CANDIDATE_SHA) {
+              throw new Error("Evidence ledger belongs to a different commit.");
+            }
+            if (ledger.inventory_count !== ledger.entries?.length ||
+                ledger.mandatory_count !== mandatory.length) {
+              throw new Error("Evidence ledger inventory counts are inconsistent.");
+            }
+            if (nonPassing.length) {
+              console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
+              throw new Error("Every Critical/High Test ID must have explicit PASS evidence.");
+            }
+            if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
+          '
+      - name: Report every CI job outcome and require successful execution
+        if: always()
+        env:
+          PYTHON_RESULT: ${{ needs.python-agent.result }}
+          QUALITY_RESULT: ${{ needs.application-quality.result }}
+          APP_RESULT: ${{ needs.application-qa.result }}
+          DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
+          WORKER_RESULT: ${{ needs.worker-runtime.result }}
+          E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
+          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
+          DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
+        run: |
+          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
+            "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+          test "$DECISION_ENGINE_RESULT" = success
+          test "$PYTHON_RESULT" = success
+          test "$QUALITY_RESULT" = success
+          test "$APP_RESULT" = success
+          test "$DASHBOARD_RESULT" = success
+          test "$WORKER_RESULT" = success
+          test "$E2E_RESULT" = success
+          test "$HOST_RESULT" = true
+          test "$LEDGER_RESULT" = success
+          test "$ARCHITECTURE_RESULT" = success
+
+# Trigger controlled host acceptance after administrator bootstrap and preflight.
+# Keep the fixture runtime loader path covered by the pinned root controller.
+# Revalidate host fixture prerequisites and restart diagnostics.
+\t' read -r RUN_ID RUN_CONCLUSION <<< "$RUN_INFO"
                 if [[ "$RUN_CONCLUSION" != "success" ]]; then
                   echo "Exact candidate push workflow $RUN_ID completed with conclusion=$RUN_CONCLUSION; refusing to wait for a success that cannot occur." >&2
                   exit 1

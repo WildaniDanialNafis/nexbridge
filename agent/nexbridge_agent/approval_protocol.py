@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 import stat
 import threading
 import time
@@ -507,7 +508,7 @@ class HMACGrantAuthority:
         finally:
             os.close(descriptor)
         try:
-            with sqlite3.connect(str(target), timeout=5, isolation_level=None) as database:
+            with closing(sqlite3.connect(str(target), timeout=5, isolation_level=None)) as database, database:
                 database.execute("PRAGMA journal_mode=DELETE")
                 database.execute("PRAGMA synchronous=FULL")
                 database.execute(
@@ -529,9 +530,9 @@ class HMACGrantAuthority:
             self._consumed[nonce] = expires_at
             return True
         try:
-            with sqlite3.connect(
+            with closing(sqlite3.connect(
                 str(self._consumed_store_path), timeout=5, isolation_level=None
-            ) as database:
+            )) as database, database:
                 database.execute("BEGIN IMMEDIATE")
                 database.execute("DELETE FROM consumed_grants WHERE expires_at <= ?", (now,))
                 (count,) = database.execute("SELECT COUNT(*) FROM consumed_grants").fetchone()

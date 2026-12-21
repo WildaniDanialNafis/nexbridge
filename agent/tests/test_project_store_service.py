@@ -228,7 +228,7 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.server._dispatch(request, self.executor_uid)
 
-    def test_authorized_but_unimplemented_publication_fails_closed(self):
+    def test_publication_rejects_incomplete_transaction_binding(self):
         thread = self._start()
         try:
             with patch(
@@ -248,7 +248,7 @@ class ProjectStoreUnixServerTest(unittest.TestCase):
                     },
                 })
             self.assertFalse(response["ok"])
-            self.assertEqual(response["error_code"], "operation_unavailable")
+            self.assertEqual(response["error_code"], "invalid_request")
         finally:
             self.server.stop()
             thread.join(timeout=2)

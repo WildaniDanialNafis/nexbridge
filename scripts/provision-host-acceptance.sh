@@ -50,7 +50,7 @@ info() { printf '%s\n' "$*"; }
 [[ "$OWNER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "Invalid owner login."
 [[ "$EUID" -eq 0 ]] || fail "Run this script through sudo; it must inspect the system systemd manager."
 
-for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp; do
+for command in getent id useradd groupadd usermod install visudo systemctl systemd-run git sha256sum mktemp stat; do
   command -v "$command" >/dev/null 2>&1 || fail "Required command is unavailable: $command."
 done
 

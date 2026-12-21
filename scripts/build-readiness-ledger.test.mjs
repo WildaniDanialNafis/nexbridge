@@ -93,6 +93,32 @@ test("only explicitly tagged passing JUnit cases produce PASS", async t => {
 });
 
 
+
+test("explicit FAIL or outstanding coverage declarations cannot be overridden by JUnit files", async t => {
+  const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
+    "E2E-001": { identity: "browser E2E-001 browser round trip", ci_job: "dashboard-browser" },
+  });
+  const originalMatrix = await readFile(paths.matrixPath, "utf8");
+  await writeFile(paths.matrixPath, originalMatrix.replace(
+    "| E2E-001 | Critical | Browser round trip | browser suite |",
+    "| E2E-001 | Critical | Browser round trip | browser suite; currently FAILS against the active runtime |",
+  ));
+  const failed = run(paths);
+  assert.equal(failed.status, 0, failed.stderr);
+  let ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "FAIL");
+
+  await writeFile(paths.matrixPath, originalMatrix.replace(
+    "| E2E-001 | Critical | Browser round trip | browser suite |",
+    "| E2E-001 | Critical | Browser round trip | browser suite; full integration matrix still required |",
+  ));
+  const pending = run(paths);
+  assert.equal(pending.status, 0, pending.stderr);
+  ledger = JSON.parse(await readFile(paths.output, "utf8"));
+  assert.equal(ledger.entries.find(item => item.test_id === "E2E-001").status, "NOT RUN");
+  assert.equal(ledger.decision, "NO-GO");
+});
+
 test("a passing JUnit testcase cannot override a failed owning CI job", async t => {
   const paths = await fixture(t, '<testsuite><testcase classname="browser" name="E2E-001 browser round trip"/></testsuite>', {
     "E2E-001": { identity: "browser E2E-001 browser round trip", ci_job: "dashboard-browser" },

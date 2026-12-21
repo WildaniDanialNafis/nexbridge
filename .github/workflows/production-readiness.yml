@@ -877,13 +877,14 @@ jobs:
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
           HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          HOST_FIXTURE_RESULT: ${{ needs.host-fixture-validation.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
         run: |
-          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
+          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nTrusted host: %s\nHost fixture: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
             "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \
-            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$HOST_FIXTURE_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
           test "$DECISION_ENGINE_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$QUALITY_RESULT" = success
@@ -892,6 +893,7 @@ jobs:
           test "$WORKER_RESULT" = success
           test "$E2E_RESULT" = success
           test "$HOST_RESULT" = true
+          test "$HOST_FIXTURE_RESULT" = success
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success
 

@@ -440,6 +440,7 @@ def run_broker(env: dict[str, str] | None = None) -> None:
     )
     signal.signal(signal.SIGTERM, lambda _signum, _frame: server.stop())
     signal.signal(signal.SIGINT, lambda _signum, _frame: server.stop())
+    signal.signal(signal.SIGHUP, lambda _signum, _frame: server.stop())
     print("NexBridge Owner Broker ready; keep this terminal open for owner approvals.")
     server.serve_forever()
 

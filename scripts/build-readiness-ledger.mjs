@@ -306,56 +306,6 @@ if (hostEvidencePath) {
   }
 }
 
-const entries = rows.map((row) => {
-  const [, testId, priority, requirement, coverage] = row;
-  const host = hostRecords[testId];
-  const mapped = canonicalMappingResults.get(testId) ?? [];
-  let status = "NOT RUN";
-  let evidence = [];
-  let reason = "No exact canonical registry mapping, report path and JUnit identity were all verified; a Test ID label alone is not evidence.";
-  if (testId.startsWith("HOST-")) {
-    status = host?.status ?? "BLOCKED";
-    evidence = host?.evidence ? [host.evidence] : [];
-    reason = host?.reason ?? "Target Ubuntu host evidence has not been supplied for this candidate SHA.";
-  } else if (mapped.length > 0) {
-    const missing = mapped.filter(item => !item.testcase);
-    const failures = mapped.filter(item => item.testcase?.failed);
-    const skipped = mapped.filter(item => item.testcase?.skipped);
-    const uncollected = mapped.filter(item => !item.collectionVerified);
-    evidence = [...new Set(mapped.filter(item => item.testcase).map(item => item.testcase.file))];
-    if (failures.length) {
-      status = "FAIL";
-      reason = "At least one exact canonical mapping produced a JUnit failure or error.";
-    } else if (missing.length || skipped.length || uncollected.length) {
-      status = "NOT RUN";
-      reason = uncollected.length
-        ? "A matching JUnit testcase is insufficient: every canonical selector must also appear in the SHA-bound CI test-collection manifest."
-        : "Every canonical mapping must have exactly one matching, non-skipped JUnit testcase.";
-    } else {
-      status = "PASS";
-      reason = "Every canonical mapping matched its SHA-bound collection manifest, exact report path and JUnit identity and passed.";
-    }
-  }
-  return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
-});
-
-const mappedEvidenceKeys = new Set();
-for (const results of canonicalMappingResults.values()) {
-  for (const { testcase } of results) {
-    if (testcase) mappedEvidenceKeys.add(testcase.file + "::" + testcase.identity);
-  }
-}
-const unmappedTestcases = reportCases
-  .filter(item => !mappedEvidenceKeys.has(item.file + "::" + item.identity))
-  .map(item => ({
-    report: item.file,
-    suite: item.classname,
-    testcase: item.name,
-    status: item.failed ? "FAIL" : item.skipped ? "NOT RUN" : "EXECUTED_UNMAPPED",
-    reason: "JUnit testcase did not match an exact canonical registry mapping, report path and identity; retained for diagnostics but excluded from requirement coverage.",
-  }));
-const mappedTestcaseCount = mappedEvidenceKeys.size;
-
 let ciJobResults = {};
 if (process.env.READINESS_JOB_RESULTS) {
   ciJobResults = JSON.parse(process.env.READINESS_JOB_RESULTS);
@@ -383,6 +333,70 @@ const ciJobCounts = Object.fromEntries(
     Object.values(ciJobResults).filter(result => result.result === conclusion).length,
   ]),
 );
+
+
+const entries = rows.map((row) => {
+  const [, testId, priority, requirement, coverage] = row;
+  const host = hostRecords[testId];
+  const mapped = canonicalMappingResults.get(testId) ?? [];
+  let status = "NOT RUN";
+  let evidence = [];
+  let reason = "No exact canonical registry mapping, report path and JUnit identity were all verified; a Test ID label alone is not evidence.";
+  if (testId.startsWith("HOST-")) {
+    status = host?.status ?? "BLOCKED";
+    evidence = host?.evidence ? [host.evidence] : [];
+    reason = host?.reason ?? "Target Ubuntu host evidence has not been supplied for this candidate SHA.";
+  } else if (mapped.length > 0) {
+    const missing = mapped.filter(item => !item.testcase);
+    const failures = mapped.filter(item => item.testcase?.failed);
+    const skipped = mapped.filter(item => item.testcase?.skipped);
+    const uncollected = mapped.filter(item => !item.collectionVerified);
+    const failedJobs = mapped.filter(item => ciJobResults[item.mapping.ci_job]?.result === "failure");
+    const nonExecutedJobs = mapped.filter(item =>
+      ["cancelled", "skipped"].includes(ciJobResults[item.mapping.ci_job]?.result)
+    );
+    const unknownJobs = mapped.filter(item => !ciJobResults[item.mapping.ci_job]);
+    evidence = [...new Set(mapped.filter(item => item.testcase).map(item => item.testcase.file))];
+    if (failures.length || failedJobs.length) {
+      status = "FAIL";
+      reason = failures.length
+        ? "At least one exact canonical mapping produced a JUnit failure or error."
+        : "The CI job owning at least one canonical mapping did not succeed.";
+    } else if (missing.length || skipped.length || uncollected.length || nonExecutedJobs.length) {
+      status = "NOT RUN";
+      reason = nonExecutedJobs.length
+        ? "The CI job owning at least one canonical mapping was cancelled or skipped."
+        : uncollected.length
+          ? "A matching JUnit testcase is insufficient: every canonical selector must also appear in the SHA-bound CI test-collection manifest."
+          : "Every canonical mapping must have exactly one matching, non-skipped JUnit testcase.";
+    } else if (unknownJobs.length) {
+      status = "BLOCKED";
+      reason = "The CI conclusion for at least one canonical mapping is absent; missing job evidence cannot qualify as PASS.";
+    } else {
+      status = "PASS";
+      reason = "Every canonical mapping matched its SHA-bound collection manifest, exact report path and JUnit identity; every owning CI job succeeded.";
+    }
+  }
+  return { test_id: testId, priority, requirement: requirement.trim(), declared_coverage: coverage.trim(), status, evidence, reason };
+});
+
+const mappedEvidenceKeys = new Set();
+for (const results of canonicalMappingResults.values()) {
+  for (const { testcase } of results) {
+    if (testcase) mappedEvidenceKeys.add(testcase.file + "::" + testcase.identity);
+  }
+}
+const unmappedTestcases = reportCases
+  .filter(item => !mappedEvidenceKeys.has(item.file + "::" + item.identity))
+  .map(item => ({
+    report: item.file,
+    suite: item.classname,
+    testcase: item.name,
+    status: item.failed ? "FAIL" : item.skipped ? "NOT RUN" : "EXECUTED_UNMAPPED",
+    reason: "JUnit testcase did not match an exact canonical registry mapping, report path and identity; retained for diagnostics but excluded from requirement coverage.",
+  }));
+const mappedTestcaseCount = mappedEvidenceKeys.size;
+
 
 const mandatory = entries.filter(item => item.priority === "Critical" || item.priority === "High");
 const counts = Object.fromEntries(["PASS", "FAIL", "BLOCKED", "NOT RUN"].map(status => [status, entries.filter(item => item.status === status).length]));

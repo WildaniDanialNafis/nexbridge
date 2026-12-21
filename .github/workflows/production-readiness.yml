@@ -100,31 +100,32 @@ jobs:
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
-
       - name: Check out source
         uses: actions/checkout@v5
-
-      - name: Install system Python test dependencies
-        id: python-dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes python3-pytest python3-cryptography nodejs npm
-
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Install Python Agent test dependencies
+        run: python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
       - name: Discover Python Agent test selectors
         id: discovery
         run: |
           set -o pipefail
-          PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests --collect-only -q | tee agent-test-discovery.txt
-
+          PYTHONPATH=agent python3 -W error -m pytest agent/tests --collect-only -q | tee agent-test-discovery.txt
       - name: Run complete Agent pytest suite
         id: pytest
-        run: PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
-
+        run: PYTHONPATH=agent python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml
       - name: Compile Agent source and tests
         id: compile
-        if: always() && steps.python-dependencies.outcome == 'success'
-        run: /usr/bin/python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
-
+        if: always()
+        run: python3 -W error -m compileall -q agent/nexbridge_agent agent/tests
       - name: Preserve a NOT RUN report when pytest cannot emit JUnit
         if: always()
         run: |
@@ -139,8 +140,7 @@ jobs:
             --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
             --discovery-report agent-test-discovery.txt \
             --output python-agent-collection.json \
-            --execution-command "PYTHONPATH=agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml"
-
+            --execution-command "PYTHONPATH=agent python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml"
       - name: Write Python evidence provenance
         if: always()
         run: |
@@ -195,7 +195,7 @@ jobs:
     outputs:
       lint_result: ${{ steps.lint.outcome }}
       audit_result: ${{ steps.audit.outcome }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
@@ -206,24 +206,34 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Install system Python test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes python3-pytest python3-cryptography
-      - name: Install locked dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Install locked Node dependencies
+        id: install
         run: npm ci --strict-allow-scripts
-      - name: Install pinned browser test runner types
+      - name: Install pinned Playwright test types required by the TypeScript build
         run: npm install --no-save --package-lock=false @playwright/test@1.57.0
+      - name: Install Python Agent test dependencies
+        run: python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
       - name: Discover quality contract selectors
         id: quality-discovery
         run: |
           set -o pipefail
           node --input-type=module -e 'import { readFileSync } from "node:fs"; const source = readFileSync("tests/quality-contract.test.mjs", "utf8"); for (const match of source.matchAll(/test\("([^"]+)"/g)) console.log("tests/quality-contract.test.mjs " + match[1]);' | tee quality-contract-discovery.txt
-      - name: Run quality contract assertions with JUnit
-        id: quality-contracts
+      - name: Execute quality contracts and emit JUnit evidence
+        id: quality-contract
+        env:
+          PYTHONPATH: agent
         run: |
           mkdir -p test-results
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml \
+            tests/quality-contract.test.mjs
       - name: Preserve NOT RUN report if quality runner cannot emit JUnit
         if: always()
         run: |
@@ -273,7 +283,7 @@ jobs:
               sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
             };
           }
-          if (manifest.job !== "application-quality") throw new Error("Unexpected evidence-producing job identity.");
+          if (manifest.job !== "application-quality") throw new Error("Unexpected quality evidence job identity.");
           writeFileSync("application-quality-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
           NODE
       - name: Upload quality reports and provenance
@@ -289,79 +299,12 @@ jobs:
           if-no-files-found: error
       - name: Require zero ESLint warnings
         id: lint
+        if: always() && steps.install.outcome == 'success'
         run: npx eslint . --max-warnings=0
       - name: Require no moderate-or-higher npm vulnerabilities
         id: audit
-        if: always()
+        if: always() && steps.install.outcome == 'success'
         run: npm audit --audit-level=moderate
-      - name: Execute quality contracts and emit JUnit evidence
-        id: quality-contract
-        if: always()
-        env:
-          PYTHONPATH: agent
-        run: |
-          mkdir -p test-results
-          set -o pipefail
-          node --test \
-            --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml \
-            tests/quality-contract.test.mjs 2>&1 | tee quality-contract-execution.txt
-      - name: Build quality selector collection manifest
-        if: always() && hashFiles('test-results/quality-contract-junit.xml') != ''
-        run: |
-          node scripts/build-test-collection-manifest.mjs \
-            --job application-quality \
-            --registry docs/PRODUCTION_READINESS_TEST_REGISTRY.json \
-            --discovery-report quality-contract-discovery.txt \
-            --output quality-contract-collection.json \
-            --execution-command "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs"
-      - name: Write quality evidence provenance
-        if: always() && hashFiles('test-results/quality-contract-junit.xml') != ''
-        run: |
-          node --input-type=module <<'NODE'
-          import { existsSync, readFileSync, writeFileSync } from "node:fs";
-          import { createHash } from "node:crypto";
-          const reports = ["test-results/quality-contract-junit.xml"];
-          const collection = "quality-contract-collection.json";
-          const manifest = {
-            schema_version: 2,
-            candidate_sha: process.env.GITHUB_SHA,
-            repository: process.env.GITHUB_REPOSITORY,
-            workflow: process.env.GITHUB_WORKFLOW,
-            workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
-            run_id: process.env.GITHUB_RUN_ID,
-            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
-            job: process.env.GITHUB_JOB,
-            job_id: process.env.GITHUB_JOB,
-            runner_environment: process.env.RUNNER_ENVIRONMENT,
-            runner_os: process.env.RUNNER_OS,
-            runner_arch: process.env.RUNNER_ARCH,
-            reports,
-            report_sha256: Object.fromEntries(reports.map(file => [
-              file,
-              createHash("sha256").update(readFileSync(file)).digest("hex"),
-            ])),
-          };
-          if (existsSync(collection)) {
-            manifest.collection_manifest = {
-              path: collection,
-              sha256: createHash("sha256").update(readFileSync(collection)).digest("hex"),
-            };
-          }
-          if (manifest.job !== "application-quality") throw new Error("Unexpected quality evidence job identity.");
-          writeFileSync("application-quality-evidence.json", JSON.stringify(manifest, null, 2) + "\n");
-          NODE
-      - name: Upload quality contract report and provenance
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: application-quality-results
-          path: |
-            test-results/quality-contract-junit.xml
-            quality-contract-discovery.txt
-            quality-contract-collection.json
-            application-quality-evidence.json
-          if-no-files-found: error
 
   application-qa:
     name: Application, Worker and bridge regression

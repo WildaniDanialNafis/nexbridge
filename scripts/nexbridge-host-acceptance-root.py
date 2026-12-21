@@ -513,7 +513,7 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "stdout_bytes": len(encoded),
             "exit_code": 0,
         }
-        if test_id in {"HOST-001", "HOST-005"}:
+        if test_id in {"HOST-001", "HOST-005", "HOST-009"}:
             payload_lines = [line for line in output.splitlines() if line.strip()]
             payload = json.loads(payload_lines[-1])
         if test_id == "HOST-001":
@@ -707,9 +707,12 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             "assertions": [
                 "Executor systemd service restart recovered durable process history",
                 "Broker systemd service restart rejected a previously claimed request ID",
+                "Broker runtime effective UID/GID verified",
+                "Broker runtime supplementary groups restricted to approval and Executor IPC",
             ],
             "executor_recovery": executor_result,
             "broker_replay": "blocked",
+            "broker_runtime_identity_verified": True,
         }, sort_keys=True)
     cases.append(case_result("HOST-009", systemd_recovery, env_details))
 

@@ -1,8 +1,9 @@
 [Unit]
-# Fail closed: the legacy direct-source Executor must not start. No component
-# currently creates this readiness marker; only the future Project Store may.
-Description=NexBridge Executor (DISABLED until Project Store is implemented)
-ConditionPathExists=/run/nexbridge/project-store-ready
+# Fail closed until Project Store has both authenticated sockets ready.
+Description=NexBridge Executor (requires immutable Project Store)
+Requires=nexbridge-project-store.service
+After=nexbridge-project-store.service
+ConditionPathExists=/run/nexbridge-project-store/project-store-ready
 Requires=user@%U.service
 After=user@%U.service network-online.target
 Wants=network-online.target

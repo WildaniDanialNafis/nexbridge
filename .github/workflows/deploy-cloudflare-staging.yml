@@ -59,6 +59,32 @@ jobs:
           node-version: 24
           cache: npm
 
+      # setup-node intentionally uses the hosted tool cache under /opt.
+      # The isolated Executor's Landlock policy only grants system runtimes
+      # under /usr, so install the distro-managed runtime for its E2E child
+      # processes without changing the sandbox allowlist or its tests.
+      - name: Install system Node.js and npm for isolated Executor E2E
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nodejs npm
+
+          SYSTEM_NODE="$(command -v node)"
+          SYSTEM_NPM="$(command -v npm)"
+          case "$(readlink -f "$SYSTEM_NODE")" in
+            /usr/*) ;;
+            *) echo "::error::System Node.js must resolve inside /usr."; exit 1 ;;
+          esac
+          case "$(readlink -f "$SYSTEM_NPM")" in
+            /usr/*) ;;
+            *) echo "::error::System npm must resolve inside /usr."; exit 1 ;;
+          esac
+
+          SYSTEM_NODE_VERSION="$(node --version)"
+          node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major < 20 || (major === 20 && minor < 9)) { throw new Error("System Node.js must be >=20.9.0"); }'
+          npm --version
+          echo "PASS: system Node.js $SYSTEM_NODE_VERSION and npm are installed under /usr."
+
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
 

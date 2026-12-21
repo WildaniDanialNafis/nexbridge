@@ -378,7 +378,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertEqual(recovered.get("publication_status"), "pending")
         self.assertTrue((self.store_root / "workspaces" / self.broker_server._workspace_by_process_id[process_id].workspace_id).is_dir())
 
-    def test_e2e_007_two_device_brokers_cannot_read_each_others_workspace_processes(self):
+    def test_e2e_007_two_device_brokers_isolate_concurrent_requests_and_reconnects(self):
         """TEST-ID: E2E-007"""
         other_project = self.source / "other"
         other_project.mkdir(mode=0o700)
@@ -390,6 +390,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         )
         self._start_graph()
         other_name = f"@nexbridge-full-service-e2e-other-{os.getpid()}"
+        other_state = self.root / "other-broker-state"
         other_broker = OwnerBrokerServer(
             socket_name=other_name,
             agent_uid=self.agent_uid,
@@ -400,30 +401,66 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             prompt=_AutoApprove(),
             authority=self.signer,
             project_store_client=self.project_store_client,
-            state_dir=self.root / "other-broker-state",
+            state_dir=other_state,
         )
         self.extra_servers.append(other_broker)
-        self._start(other_broker, bind=True)
-        first = asyncio.run(request_process_rpc(
-            socket_name=self.broker_socket_name,
-            broker_uid=os.getuid(),
-            action="start",
-            request_id="full-service-e2e-device-a-0001",
-            project="demo",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
-            operator_email="device-a@example.test",
-        ))
-        second = asyncio.run(request_process_rpc(
-            socket_name=other_name,
-            broker_uid=os.getuid(),
-            action="start",
-            request_id="full-service-e2e-device-b-0001",
-            project="other",
-            argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
-            operator_email="device-b@example.test",
-        ))
+        other_thread = self._start(other_broker, bind=True)
+
+        async def start_both_devices():
+            return await asyncio.gather(
+                request_process_rpc(
+                    socket_name=self.broker_socket_name,
+                    broker_uid=os.getuid(),
+                    action="start",
+                    request_id="full-service-e2e-device-a-0001",
+                    project="demo",
+                    argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+                    operator_email="device-a@example.test",
+                ),
+                request_process_rpc(
+                    socket_name=other_name,
+                    broker_uid=os.getuid(),
+                    action="start",
+                    request_id="full-service-e2e-device-b-0001",
+                    project="other",
+                    argv=[str(shutil.which("npm", path="/usr/bin:/bin")), "run", "e2e"],
+                    operator_email="device-b@example.test",
+                ),
+            )
+
+        first, second = asyncio.run(start_both_devices())
         self.assertTrue(first.get("ok"), first)
         self.assertTrue(second.get("ok"), second)
+
+        other_broker.stop()
+        other_thread.join(timeout=5)
+        self.assertFalse(other_thread.is_alive(), "Second-device Broker did not stop for reconnect.")
+        replacement = OwnerBrokerServer(
+            socket_name=other_name,
+            agent_uid=self.agent_uid,
+            executor_socket_name=str(self.executor_socket),
+            executor_uid=self.executor_uid,
+            granted_root=self.source,
+            granted_projects={"other"},
+            prompt=_AutoApprove(),
+            authority=self.signer,
+            project_store_client=self.project_store_client,
+            state_dir=other_state,
+        )
+        self.extra_servers.append(replacement)
+        self._start(replacement, bind=True)
+        restored = asyncio.run(request_process_rpc(
+            socket_name=other_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id="full-service-e2e-device-b-reconnect-read-0001",
+            project="other",
+            process_id=second["process_id"],
+            after_sequence=0,
+        ))
+        self.assertTrue(restored.get("ok"), restored)
+        self.assertEqual(restored.get("process_id"), second["process_id"])
+
         denied = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,
             broker_uid=os.getuid(),

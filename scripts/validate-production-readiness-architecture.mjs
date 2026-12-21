@@ -70,9 +70,9 @@ const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   hostRunbook.includes("candidate_sha");
 const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSION=") &&
   hostVerificationScript.includes('select(.name == "Verify trusted target-host acceptance")') &&
-  hostVerificationScript.includes('".conclusion"') &&
+  hostVerificationScript.includes(".conclusion") &&
   hostVerificationScript.includes('"workflow_dispatch"') &&
-  hostVerificationScript.includes('"head_sha"') &&
+  hostVerificationScript.includes(".head_sha") &&
   !hostVerificationScript.includes("RUN_CONCLUSION != \"success\"");
 
 // Only explicit IDs in test declarations count as executable coverage.

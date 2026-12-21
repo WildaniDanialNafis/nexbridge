@@ -356,6 +356,11 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
         "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID": str(ids["project_store_uid"]),
+        "NEXBRIDGE_EXPECTED_BROKER_UID": str(ids["broker_uid"]),
+        "NEXBRIDGE_EXPECTED_BROKER_GID": str(ids["broker_gid"]),
+        "NEXBRIDGE_APPROVAL_GID": str(ids["approval_gid"]),
+        "NEXBRIDGE_EXECUTOR_RPC_GID": str(ids["executor_rpc_gid"]),
+        "NEXBRIDGE_PROJECT_READ_GID": str(ids["project_read_gid"]),
         "NEXBRIDGE_WORKSPACE_GID": str(ids["workspace_gid"]),
         "NEXBRIDGE_PROJECT_WRITE_GID": str(ids["project_write_gid"]),
         "NEXBRIDGE_WORKER": str(root / "scripts" / "host-acceptance-worker.py"),
@@ -390,7 +395,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=WorkingDirectory={root}",
     ]
     for key, value in env.items():
-        if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     home = home_override or (root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}"))
     if not home.exists():

@@ -81,6 +81,14 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\x1b", rendered)
 
 
+    def test_lan_bootstrap_uses_development_mode_without_overriding_production(self):
+        root = Path(__file__).resolve().parents[2]
+        setup = (root / "scripts" / "setup-lan.sh").read_text(encoding="utf-8")
+        launcher = (root / "scripts" / "start-lan.sh").read_text(encoding="utf-8")
+        self.assertIn("NEXBRIDGE_EXECUTION_MODE=development", setup)
+        self.assertIn('if [[ "${NEXBRIDGE_EXECUTION_MODE:-development}" != "development" ]]; then', launcher)
+        self.assertIn("export NEXBRIDGE_EXECUTION_MODE=development", launcher)
+
     def test_lan_launcher_keeps_agent_foreground_for_tty_approval(self):
         script_path = Path(__file__).resolve().parents[2] / "scripts" / "start-lan.sh"
         script = script_path.read_text(encoding="utf-8")

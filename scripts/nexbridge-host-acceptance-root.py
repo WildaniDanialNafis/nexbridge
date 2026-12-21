@@ -195,6 +195,14 @@ def verify_identities() -> dict:
         "project_store": groups_for(store),
         "broker_owner": groups_for(owner),
     }
+    expected_service_groups = {
+        "agent": {agent.pw_gid},
+        "executor": {executor.pw_gid, executor_rpc, workspace},
+        "project_store": {store.pw_gid, approval, project_read, project_write, workspace},
+    }
+    for service_name, expected_groups in expected_service_groups.items():
+        if memberships[service_name] != expected_groups:
+            fail(f"{service_name} supplementary group set is not exact: expected {sorted(expected_groups)}, got {sorted(memberships[service_name])}.")
     if approval in memberships["agent"] or project_read in memberships["agent"] or project_write in memberships["agent"] or executor_rpc in memberships["agent"] or workspace in memberships["agent"]:
         fail("Agent has an unauthorized approval, project, Executor RPC, or workspace group membership.")
     if approval in memberships["executor"] or project_read in memberships["executor"] or project_write in memberships["executor"]:

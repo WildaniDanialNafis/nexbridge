@@ -38,13 +38,16 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   WORKFLOW_RUNS_ENDPOINT="repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/runs?branch=${TRUSTED_HOST_BRANCH}&event=workflow_dispatch&per_page=100"
   BEFORE_RUN_IDS=$(gh api "$WORKFLOW_RUNS_ENDPOINT" | jq -c '[.workflow_runs[].id]')
   DISPATCH_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  gh api --method POST \
+  DISPATCH_RESPONSE=$(gh api --method POST \
     "repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/dispatches" \
     -f "ref=${TRUSTED_HOST_BRANCH}" \
-    -f "inputs[candidate_sha]=${CANDIDATE_SHA}" >/dev/null
+    -f "inputs[candidate_sha]=${CANDIDATE_SHA}" \
+    -F "return_run_details=true")
+  TRUSTED_HOST_RUN_ID=$(jq -r '.workflow_run_id // empty' <<< "$DISPATCH_RESPONSE" 2>/dev/null || true)
 
+  # Older API behavior may still return 204; fall back to a before/after run-ID
+  # comparison rather than assuming the dispatch response always contains JSON.
   dispatch_deadline=$((SECONDS + 180))
-  TRUSTED_HOST_RUN_ID=""
   while [[ -z "$TRUSTED_HOST_RUN_ID" ]]; do
     RUNS=$(gh api "$WORKFLOW_RUNS_ENDPOINT")
     TRUSTED_HOST_RUN_ID=$(jq -r --argjson before "$BEFORE_RUN_IDS" \

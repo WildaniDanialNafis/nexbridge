@@ -109,8 +109,7 @@ test("E2E-006 Dashboard restores Agent status and process state after reconnect 
   };
 
   await page.goto("/");
-  const firstAgent = await connectAgent();
-  firstAgent.addEventListener("message", event => respond(firstAgent, event));
+  const firstAgent = await connectAgent(event => respond(event.currentTarget as WebSocket, event));
   try {
     await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
     firstAgent.send(JSON.stringify({ type: "process_started", ...process }));
@@ -127,7 +126,7 @@ test("E2E-006 Dashboard restores Agent status and process state after reconnect 
       let message: { type?: string; request_id?: string };
       try { message = JSON.parse(String(event.data)); } catch { return; }
       if (typeof message.type === "string") replacementRequests.push(message.type);
-      respond(replacement, event);
+      respond(event.currentTarget as WebSocket, event);
     });
     try {
       await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();

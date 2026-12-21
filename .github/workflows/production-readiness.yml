@@ -668,26 +668,28 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             # Pull requests never execute privileged target-host acceptance.
-            # Keep the evidence explicitly BLOCKED; the PR gate below validates
-            # every non-host mandatory Test ID while preserving production NO-GO.
-            python3 - <<'PY'
-          import json, os
-          from datetime import datetime, timezone
-          now = datetime.now(timezone.utc).isoformat()
-          sha = os.environ["GITHUB_SHA"]
-          cases = [
-              {"test_id": f"HOST-{index:03d}", "status": "BLOCKED",
-               "reason": "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
-               "timestamp": now, "environment": {"candidate_sha": sha}}
-              for index in range(1, 11)
-          ]
-          with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
-              json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"],
-                         "candidate_sha": sha, "timestamp": now, "cases": cases},
-                        output, indent=2, sort_keys=True)
-              output.write("\\n")
-            PY
-            echo "BLOCKED: privileged target-host acceptance is not run for pull_request events."
+          # Keep all ten cases explicitly BLOCKED; the production decision remains NO-GO.
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            const now = new Date().toISOString();
+            const sha = process.env.GITHUB_SHA;
+            const cases = Array.from({ length: 10 }, (_, index) => ({
+              test_id: `HOST-${String(index + 1).padStart(3, "0")}`,
+              status: "BLOCKED",
+              reason: "Privileged target-host acceptance is intentionally not executed from pull_request events; it must run on an approved owner push.",
+              timestamp: now,
+              environment: { candidate_sha: sha },
+            }));
+            const evidence = {
+              schema_version: 1,
+              repository: process.env.GITHUB_REPOSITORY,
+              candidate_sha: sha,
+              timestamp: now,
+              cases,
+            };
+            writeFileSync("host-acceptance-evidence.json", JSON.stringify(evidence, null, 2) + "\\n");
+            console.log("BLOCKED: privileged target-host acceptance is not run for pull_request events.");
+          '
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
             TRUSTED_HOST_RUN_ID="50767195504"

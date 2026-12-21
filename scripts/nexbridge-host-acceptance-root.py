@@ -286,6 +286,8 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
     os.chmod(root / "executor.sock", 0o660)
 
     create_dir(root / "executor-workspace", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "sibling-workspace", store.pw_uid, ids["project_read_gid"], 0o700)
+    write_file(root / "sibling-workspace" / "private.txt", "sibling-workspace-private", store.pw_uid, ids["project_read_gid"], 0o600)
     create_dir(root / "executor-state", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "executor-run", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "executor-restart-state", executor.pw_uid, executor.pw_gid, 0o700)
@@ -298,9 +300,8 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> socket.socket:
     create_dir(root / "landlock-workspace", executor.pw_uid, executor.pw_gid, 0o700)
     write_file(root / "landlock-workspace" / "allowed.txt", "before", executor.pw_uid, executor.pw_gid, 0o600)
 
-    # Descriptor inheritance fixture: root opens the secret, then passes only
-    # that one descriptor into an unprivileged Executor test process.
-    write_file(root / "source-fd-secret.txt", "descriptor-boundary-secret", 0, 0, 0o600)
+    # Descriptor inheritance fixture: root keeps source-root and source-file
+    # descriptors open while Executor and its real request-handler child run.
     create_dir(root / "descriptor-grants", executor.pw_uid, executor.pw_gid, 0o700)
     create_dir(root / "descriptor-grants" / "workspace", executor.pw_uid, executor.pw_gid, 0o700)
 
@@ -473,9 +474,9 @@ HOST_ASSERTIONS = {
     "HOST-001": ["distinct-service-uids", "non-login-service-shells", "least-privilege-primary-and-supplementary-groups"],
     "HOST-002": ["agent-denied-source-store-key-and-executor-socket", "executor-allowed-only-designated-ipc"],
     "HOST-003": ["project-store-peer-uid-verified", "executor-peer-uid-verified", "scm-rights-workspace-directory-fd-transfer"],
-    "HOST-004": ["controlled-source-fd-present-in-executor-parent", "actual-executor-request-handler-child", "source-fd-absent-from-child-descriptor-table"],
-    "HOST-005": ["landlock-ruleset-applied", "kernel-denied-source-read", "kernel-allowed-workspace-write"],
-    "HOST-006": ["executor-source-read-denied", "executor-workspace-read-write-allowed"],
+    "HOST-004": ["source-root-and-file-fds-absent-from-executor", "actual-executor-request-handler-child", "source-root-and-file-fds-absent-from-child"],
+    "HOST-005": ["landlock-abi-recorded", "landlock-ruleset-applied-before-child-launch", "child-inherited-landlock-restrictions", "child-source-read-denied-by-kernel", "child-authorized-workspace-write-allowed"],
+    "HOST-006": ["executor-source-read-denied", "executor-source-write-denied", "executor-sibling-workspace-denied", "executor-workspace-read-write-allowed"],
     "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
     "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-descendants", "process-table-recorded-stopped"],
     "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],
@@ -488,17 +489,30 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
     try:
         output = fn()
         encoded = output.encode("utf-8")
+        case_environment = dict(environment)
+        evidence = {
+            "assertions": HOST_ASSERTIONS[test_id],
+            "stdout_sha256": hashlib.sha256(encoded).hexdigest(),
+            "stdout_bytes": len(encoded),
+            "exit_code": 0,
+        }
+        if test_id == "HOST-005":
+            payload_lines = [line for line in output.splitlines() if line.strip()]
+            payload = json.loads(payload_lines[-1])
+            abi_assertion = next((item for item in payload.get("assertions", []) if item.startswith("landlock-abi=")), None)
+            if abi_assertion is None:
+                fail("Landlock worker did not emit its kernel ABI evidence.")
+            landlock_abi = int(abi_assertion.split("=", 1)[1])
+            if landlock_abi < 8:
+                fail("Landlock worker reported an ABI below the required version 8.")
+            evidence["landlock_abi"] = landlock_abi
+            case_environment["landlock_abi"] = landlock_abi
         return {
             "test_id": test_id,
             "status": "PASS",
             "timestamp": started,
-            "environment": environment,
-            "evidence": {
-                "assertions": HOST_ASSERTIONS[test_id],
-                "stdout_sha256": hashlib.sha256(encoded).hexdigest(),
-                "stdout_bytes": len(encoded),
-                "exit_code": 0,
-            },
+            "environment": case_environment,
+            "evidence": evidence,
             "reason": "Every declared host acceptance assertion executed successfully in the disposable target-host fixture.",
         }
     except Exception as exc:
@@ -562,42 +576,17 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
     cases.append(case_result("HOST-003", fd_transfer, env_details))
 
     def descriptor_boundary():
-        source_fd = os.open(root / "source-fd-secret.txt", os.O_RDONLY)
-        socket_path = root / "source-fd.sock"
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        errors: list[Exception] = []
+        source_root_fd = os.open(root / "source", os.O_RDONLY | os.O_DIRECTORY)
+        source_file_fd = os.open(root / "source" / "secret.txt", os.O_RDONLY)
         try:
-            listener.bind(str(socket_path))
-            os.chown(socket_path, 0, ids["executor_rpc_gid"])
-            os.chmod(socket_path, 0o660)
-            listener.listen(1)
-
-            def send_source_fd():
-                try:
-                    connection, _ = listener.accept()
-                    with connection:
-                        raw = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
-                        peer_uid = int.from_bytes(raw[4:8], byteorder=sys.byteorder, signed=False)
-                        if peer_uid != ids["executor_uid"]:
-                            fail("Source descriptor client did not authenticate as the Executor UID.")
-                        payload = array.array("i", [source_fd])
-                        connection.sendmsg([b"source-descriptor"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, payload)])
-                except Exception as exc:
-                    errors.append(exc)
-
-            sender = threading.Thread(target=send_source_fd, name="nexbridge-host-source-fd", daemon=True)
-            sender.start()
-            output = run_worker(workspace, root, ids, "nexbridge-executor", "source-fd", timeout=45)
-            sender.join(timeout=5)
-            if sender.is_alive():
-                fail("Source descriptor sender did not complete.")
-            if errors:
-                raise errors[0]
-            return output
+            if not stat.S_ISDIR(os.fstat(source_root_fd).st_mode):
+                fail("Root controller did not retain the source-root directory descriptor.")
+            if not stat.S_ISREG(os.fstat(source_file_fd).st_mode):
+                fail("Root controller did not retain the source-file descriptor.")
+            return run_worker(workspace, root, ids, "nexbridge-executor", "source-fd", timeout=45)
         finally:
-            listener.close()
-            socket_path.unlink(missing_ok=True)
-            os.close(source_fd)
+            os.close(source_file_fd)
+            os.close(source_root_fd)
     cases.append(case_result("HOST-004", descriptor_boundary, env_details))
 
     cases.append(case_result("HOST-005", lambda: run_worker(workspace, root, ids, "nexbridge-executor", "landlock"), env_details))

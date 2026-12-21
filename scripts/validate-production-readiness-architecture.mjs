@@ -48,8 +48,8 @@ try { await access(fullGraphHarness); } catch { fullGraphHarnessExists = false; 
 try { await access(hostFixture); } catch { hostFixtureExists = false; }
 
 const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
-  workflow.includes("actions/download-artifact@v6") &&
-  workflow.includes("actions/upload-artifact@v6") &&
+  workflow.includes("actions/download-artifact@v8.0.2") &&
+  workflow.includes("actions/upload-artifact@v7.0.2") &&
   workflow.includes('ledger.decision !== "GO"');
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&

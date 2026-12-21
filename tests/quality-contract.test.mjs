@@ -121,6 +121,12 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(trustedWorkflow, /uses: actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
   assert.match(trustedWorkflow, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
   assert.doesNotMatch(trustedWorkflow, /security\/pinned-root-host-bootstrap/);
+  const inventoryWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-inventory.yml"), "utf8");
+  assert.match(inventoryWorkflow, /branches:\\s*\\n\\s+- main/);
+  assert.match(inventoryWorkflow, /github\\.ref == 'refs\\/heads\\/main' && github\\.actor == 'WildaniDanialNafis'/);
+  assert.match(inventoryWorkflow, /actions\\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+  assert.match(inventoryWorkflow, /actions\\/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f/);
+  assert.doesNotMatch(inventoryWorkflow, /test\\/go-decision-contract/);
   assert.match(hostDispatch, /return_run_details=true/);
   assert.match(hostDispatch, /BEFORE_RUN_IDS/);
   assert.match(hostDispatch, /event=workflow_dispatch/);

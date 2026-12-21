@@ -305,7 +305,7 @@ jobs:
           node --test \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml \
-            tests/quality-contract.test.mjs 2>&1 | tee quality-contract-discovery.txt
+            tests/quality-contract.test.mjs 2>&1 | tee quality-contract-execution.txt
       - name: Build quality selector collection manifest
         if: always() && hashFiles('test-results/quality-contract-junit.xml') != ''
         run: |

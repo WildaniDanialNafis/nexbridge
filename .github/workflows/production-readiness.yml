@@ -629,14 +629,6 @@ jobs:
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/test/go-decision-contract' &&
        github.actor == 'WildaniDanialNafis') ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.ref == 'test/go-decision-contract' &&
-       github.event.pull_request.head.repo.full_name == 'WildaniDanialNafis/nexbridge' &&
-       github.actor == 'WildaniDanialNafis') ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.ref == 'security/host-acceptance-bootstrap' &&
-       github.event.pull_request.head.repo.full_name == 'WildaniDanialNafis/nexbridge' &&
-       github.actor == 'WildaniDanialNafis') ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref == 'refs/heads/test/go-decision-contract' &&
        github.actor == 'WildaniDanialNafis')
@@ -660,6 +652,14 @@ jobs:
           python -m venv /tmp/nexbridge-host-venv
           /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
           /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+      - name: Apply reviewed host bootstrap on trusted branch runs
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/test/go-decision-contract' &&
+          github.actor == 'WildaniDanialNafis'
+        run: |
+          set -euo pipefail
+          sudo -n bash scripts/provision-host-acceptance.sh --apply --owner nafis
       - name: Capture read-only target-host preflight
         env:
           GITHUB_SHA: \${{ github.sha }}

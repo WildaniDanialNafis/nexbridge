@@ -33,9 +33,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Validate TEST-RUN architecture contract
@@ -59,11 +59,11 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Validate privileged host bootstrap shell syntax
         run: bash -n scripts/provision-host-acceptance.sh
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Validate canonical registry schema
@@ -86,7 +86,7 @@ jobs:
           exit "$result"
       - name: Upload coverage diagnostics
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: production-coverage-diagnostics
           path: |
@@ -105,19 +105,27 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: agent/requirements.txt
       - name: Install Python Agent test dependencies
         run: python -m pip install --disable-pip-version-check --target /tmp/nexbridge-python-deps -r agent/requirements.txt pytest
+      - name: Install system Node.js and npm required by isolated executor tests
+        run: sudo apt-get install --yes nodejs npm
+      - name: Verify system Node.js and npm test prerequisites
+        run: |
+          test -x /usr/bin/node
+          test -x /usr/bin/npm
+          /usr/bin/node --version
+          /usr/bin/npm --version
       - name: Discover Python Agent test selectors
         id: discovery
         run: |
@@ -183,7 +191,7 @@ jobs:
           NODE
       - name: Upload Python test report and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-agent-results
           path: |
@@ -206,14 +214,14 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -294,7 +302,7 @@ jobs:
           NODE
       - name: Upload quality reports and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: application-quality-results
           path: |
@@ -322,14 +330,14 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
       - name: Set up Python runtime
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -359,9 +367,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -436,7 +444,7 @@ jobs:
           NODE
       - name: Upload Dashboard browser reports, traces, screenshots and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: dashboard-browser-results
           path: |
@@ -455,9 +463,9 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -524,7 +532,7 @@ jobs:
           NODE
       - name: Upload Worker runtime report and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: worker-runtime-results
           path: |
@@ -541,15 +549,15 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Python test runtime
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: agent/requirements.txt
       - name: Set up Node test runtime
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Install Python Agent test dependencies
@@ -617,7 +625,7 @@ jobs:
           NODE
       - name: Upload full service graph reports and provenance
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: full-service-graph-e2e-results
           path: |
@@ -677,7 +685,7 @@ jobs:
             core.setOutput("run-id", String(matchedRun.id));
             core.setOutput("head-sha", expectedSha);
       - name: Download exact-run host acceptance evidence
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8.0.2
         with:
           name: linux-host-contract-results
           repository: ${{ github.repository }}
@@ -712,7 +720,7 @@ jobs:
           if (seen.size !== expected.length) throw new Error("Host evidence is missing a mandatory case.");
           NODE
       - name: Publish verified host evidence for the PR ledger
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-host-contract-results
           path: host-attestation/host-acceptance-evidence.json
@@ -733,11 +741,11 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Validate host bootstrap shell syntax
         run: bash -n scripts/provision-host-acceptance.sh
       - name: Set up Python for isolated host workers
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
       - name: Create disposable host-test virtual environment
@@ -779,7 +787,7 @@ jobs:
           fi
       - name: Upload target-host evidence and preflight
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-host-contract-results
           path: |
@@ -805,13 +813,13 @@ jobs:
       - name: Configure Git SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Download reports from all test jobs
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: "*-results"
           path: readiness-reports
@@ -833,7 +841,7 @@ jobs:
           fi
       - name: Upload commit-bound evidence ledger
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: production-readiness-ledger
           path: production-readiness-ledger.json
@@ -858,7 +866,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download commit-bound evidence ledger
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8.0.2
         with:
           name: production-readiness-ledger
           path: readiness-ledger

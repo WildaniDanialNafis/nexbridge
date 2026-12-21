@@ -19,7 +19,7 @@ done
 fail() { echo "BLOCKED: $*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 
-[[ "$EUID" -eq 0 ]] || fail "Run this narrow identity bootstrap with sudo/root."
+[[ "$MODE" != "apply" || "$EUID" -eq 0 ]] || fail "Run --apply with sudo/root; --check is read-only."
 [[ -n "$OWNER_USER" ]] || fail "Cannot infer the owner Broker account; pass --owner USER."
 [[ "$OWNER_USER" != root ]] || fail "The Broker must use the non-root owner login."
 getent passwd "$OWNER_USER" >/dev/null || fail "Owner Broker account does not exist."

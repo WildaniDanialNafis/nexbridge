@@ -11,7 +11,6 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -42,10 +41,8 @@ class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
         super().__init__(**kwargs)
         self.test_peer_uid = peer_uid
 
-    def handle_connection(self, connection):
-        peer = PeerCredentials(pid=os.getpid(), uid=self.test_peer_uid, gid=os.getgid())
-        with patch("nexbridge_agent.project_store_service.peer_credentials", return_value=peer):
-            super().handle_connection(connection)
+    def _peer_credentials(self, connection):
+        return PeerCredentials(pid=os.getpid(), uid=self.test_peer_uid, gid=os.getgid())
 
 
 class FullServiceGraphE2ETest(unittest.TestCase):

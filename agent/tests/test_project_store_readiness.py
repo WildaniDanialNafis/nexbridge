@@ -46,7 +46,7 @@ class ProjectStoreReadinessTests(unittest.TestCase):
     def test_readiness_cleanup_does_not_remove_replaced_marker(self):
         marker = self.runtime / "project-store-ready"
         identity = _create_project_store_ready_marker(marker)
-        marker.unlink()
+        marker.rename(self.runtime / "original-marker")
         marker.write_text("replacement", encoding="ascii")
         _remove_project_store_ready_marker(marker, identity)
         self.assertEqual(marker.read_text(encoding="ascii"), "replacement")

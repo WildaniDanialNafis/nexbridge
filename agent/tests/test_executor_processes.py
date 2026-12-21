@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import time
@@ -72,7 +73,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         finally:
             recovered.shutdown()
 
-        with sqlite3.connect(history) as database:
+        with closing(sqlite3.connect(history)) as database, database:
             database.execute(
                 "UPDATE process_history SET status='running', exit_code=NULL WHERE process_id=?",
                 (started["process_id"],),
@@ -137,7 +138,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         self.assertIn("recovery-output", [line["line"] for line in result["lines"]])
         table.shutdown()
 
-        with sqlite3.connect(history) as database:
+        with closing(sqlite3.connect(history)) as database, database:
             database.execute(
                 "UPDATE process_history SET status='running', exit_code=NULL WHERE process_id=?",
                 (started["process_id"],),

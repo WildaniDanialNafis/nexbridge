@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""Root-owned controller for disposable NexBridge host acceptance tests.
+
+Security boundary: this controller never imports or executes repository Python
+code as root. It validates the exact trusted checkout, creates disposable
+fixtures, and launches the repository worker only as the dedicated unprivileged
+service identities. The only root-side candidate operation is read-only Git
+identity verification.
+"""
+from __future__ import annotations
+
+import grp
+import hashlib
+import json
+import os
+import platform
+import pwd
+import secrets
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+EXPECTED_WORKSPACE = Path("/home/nafis/actions-runner/_work/nexbridge/nexbridge")
+EXPECTED_REPOSITORY = "WildaniDanialNafis/nexbridge"
+RUNNER_NAME = "nafis"
+DEPS_ROOT = Path("/tmp/nexbridge-host-deps")
+INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
+WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
+REPORT_NAME = "host-acceptance-evidence.json"
+
+
+def fail(message: str) -> None:
+    raise RuntimeError(message)
+
+
+def run_checked(argv: list[str], *, timeout: int = 30, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout,
+        check=False,
+        env=env,
+    )
+    if result.returncode != 0:
+        fail(f"Command failed ({result.returncode}): {argv[0]}: {(result.stderr or result.stdout)[-2500:]}")
+    return result
+
+
+def safe_git_env() -> dict[str, str]:
+    return {
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/root",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_VALUE_1": "/dev/null",
+        "GIT_CONFIG_KEY_2": "safe.directory",
+        "GIT_CONFIG_VALUE_2": str(EXPECTED_WORKSPACE),
+    }
+
+
+def verify_controller_and_checkout(workspace_arg: str, candidate_sha: str) -> tuple[Path, pwd.struct_passwd]:
+    if os.geteuid() != 0:
+        fail("Host acceptance controller must be invoked through the narrowly scoped root permission.")
+    try:
+        installed = INSTALL_PATH.lstat()
+    except FileNotFoundError:
+        fail("Root-owned host acceptance controller is not installed.")
+    if not stat.S_ISREG(installed.st_mode) or installed.st_uid != 0 or stat.S_IMODE(installed.st_mode) & 0o022:
+        fail("Installed host acceptance controller must be a root-owned, non-group/world-writable regular file.")
+
+    runner = pwd.getpwnam(RUNNER_NAME)
+    workspace = Path(workspace_arg)
+    if workspace != EXPECTED_WORKSPACE:
+        fail("Unexpected self-hosted runner workspace path.")
+    if not workspace.is_absolute() or workspace.is_symlink():
+        fail("Runner workspace must be an absolute non-symlink directory.")
+    resolved = workspace.resolve(strict=True)
+    if resolved != EXPECTED_WORKSPACE:
+        fail("Runner workspace resolved outside the approved checkout path.")
+    info = workspace.stat(follow_symlinks=False)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != runner.pw_uid:
+        fail("Runner workspace must be owned by the dedicated runner login.")
+    if not (len(candidate_sha) == 64 and all(ch in "0123456789abcdef" for ch in candidate_sha)):
+        fail("Candidate SHA must be a full lowercase SHA-256 Git object ID.")
+
+    git_env = safe_git_env()
+    head = run_checked(["/usr/bin/git", "-C", str(workspace), "rev-parse", "HEAD"], env=git_env).stdout.strip()
+    object_format = run_checked(["/usr/bin/git", "-C", str(workspace), "rev-parse", "--show-object-format"], env=git_env).stdout.strip()
+    remote = run_checked(["/usr/bin/git", "-C", str(workspace), "remote", "get-url", "origin"], env=git_env).stdout.strip()
+    if head != candidate_sha or object_format != "sha256":
+        fail("Checkout HEAD or Git object format does not match the exact candidate.")
+    if EXPECTED_REPOSITORY not in remote:
+        fail("Checkout origin does not identify the approved NexBridge repository.")
+    worker = workspace / WORKER_RELATIVE
+    worker_info = worker.lstat()
+    if not stat.S_ISREG(worker_info.st_mode) or worker.is_symlink() or worker_info.st_uid != runner.pw_uid:
+        fail("Unprivileged host worker must be a regular runner-owned source file.")
+    if not DEPS_ROOT.is_dir() or DEPS_ROOT.is_symlink() or DEPS_ROOT.stat().st_uid != runner.pw_uid:
+        fail("Pinned host-test Python dependencies are missing or not runner-owned.")
+    return workspace, runner
+
+
+def group_id(name: str) -> int:
+    return grp.getgrnam(name).gr_gid
+
+
+def account(name: str) -> pwd.struct_passwd:
+    return pwd.getpwnam(name)
+
+
+def groups_for(user: pwd.struct_passwd) -> set[int]:
+    return set(os.getgrouplist(user.pw_name, user.pw_gid))
+
+
+def create_dir(path: Path, uid: int, gid: int, mode: int) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    os.chown(path, uid, gid)
+    os.chmod(path, mode)
+
+
+def write_file(path: Path, content: str, uid: int, gid: int, mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), mode)
+    try:
+        os.fchown(descriptor, uid, gid)
+        os.fchmod(descriptor, mode)
+        os.write(descriptor, content.encode("utf-8"))
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def verify_identities() -> dict:
+    agent = account("nexbridge-agent")
+    executor = account("nexbridge-executor")
+    store = account("nexbridge-project-store")
+    owner = account(RUNNER_NAME)
+    identities = [agent, executor, store, owner]
+    if len({item.pw_uid for item in identities}) != len(identities) or any(item.pw_uid == 0 for item in identities):
+        fail("Agent, Executor, Project Store and Broker owner must have distinct non-root UIDs.")
+    for service in (agent, executor, store):
+        if service.pw_shell not in {"/usr/sbin/nologin", "/sbin/nologin", "/bin/false"}:
+            fail(f"{service.pw_name} must not have an interactive login shell.")
+
+    approval = group_id("nexbridge-approval")
+    project_read = group_id("nexbridge-project-read")
+    project_write = group_id("nexbridge-project-write")
+    workspace = group_id("nexbridge-workspace")
+    executor_rpc = group_id("nexbridge-executor-rpc")
+    memberships = {
+        "agent": groups_for(agent),
+        "executor": groups_for(executor),
+        "project_store": groups_for(store),
+        "broker_owner": groups_for(owner),
+    }
+    if approval in memberships["agent"] or project_read in memberships["agent"] or project_write in memberships["agent"] or executor_rpc in memberships["agent"] or workspace in memberships["agent"]:
+        fail("Agent has an unauthorized approval, project, Executor RPC, or workspace group membership.")
+    if approval in memberships["executor"] or project_read in memberships["executor"] or project_write in memberships["executor"]:
+        fail("Executor has unauthorized approval or source-project group membership.")
+    if executor_rpc not in memberships["executor"] or workspace not in memberships["executor"]:
+        fail("Executor is missing its dedicated IPC/workspace groups.")
+    if executor_rpc in memberships["project_store"] or workspace not in memberships["project_store"] or project_write not in memberships["project_store"]:
+        fail("Project Store group membership does not match the source/workspace boundary.")
+    if approval not in memberships["broker_owner"] or executor_rpc not in memberships["broker_owner"]:
+        fail("Owner Broker login is missing its approval or Executor RPC group.")
+
+    return {
+        "agent_uid": agent.pw_uid,
+        "agent_gid": agent.pw_gid,
+        "executor_uid": executor.pw_uid,
+        "executor_gid": executor.pw_gid,
+        "project_store_uid": store.pw_uid,
+        "project_store_gid": store.pw_gid,
+        "broker_uid": owner.pw_uid,
+        "broker_gid": owner.pw_gid,
+        "workspace_gid": workspace,
+        "project_write_gid": project_write,
+        "executor_rpc_gid": executor_rpc,
+        "approval_gid": approval,
+    }
+
+
+def setup_fixture(root: Path, ids: dict) -> socket.socket:
+    agent = account("nexbridge-agent")
+    executor = account("nexbridge-executor")
+    store = account("nexbridge-project-store")
+    owner = account(RUNNER_NAME)
+    root.chmod(0o711)
+
+    # Source and private service data are readable only by Project Store.
+    create_dir(root / "source", store.pw_uid, ids["project_write_gid"], 0o700)
+    write_file(root / "source" / "secret.txt", "mutable-source-secret", store.pw_uid, ids["project_write_gid"], 0o600)
+    create_dir(root / "store-private", store.pw_uid, store.pw_gid, 0o700)
+    write_file(root / "store-private" / "metadata.db", "private-store-data", store.pw_uid, store.pw_gid, 0o600)
+    write_file(root / "approval-key", "synthetic-test-signing-key-only", 0, ids["approval_gid"], 0o640)
+
+    # Executor IPC is reachable by the Executor RPC group, never by Agent.
+    create_dir(root / "executor-socket-dir", 0, ids["executor_rpc_gid"], 0o750)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(root / "executor.sock"))
+    listener.listen(8)
+    os.chown(root / "executor.sock", 0, ids["executor_rpc_gid"])
+    os.chmod(root / "executor.sock", 0o660)
+
+    create_dir(root / "executor-workspace", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "executor-state", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "executor-run", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "executor-restart-state", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "executor-restart-run", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "home-executor", executor.pw_uid, executor.pw_gid, 0o700)
+
+    # A separate Landlock fixture is readable before policy application.
+    create_dir(root / "landlock-source", executor.pw_uid, executor.pw_gid, 0o700)
+    write_file(root / "landlock-source" / "secret.txt", "landlock-source-secret", executor.pw_uid, executor.pw_gid, 0o600)
+    create_dir(root / "landlock-workspace", executor.pw_uid, executor.pw_gid, 0o700)
+    write_file(root / "landlock-workspace" / "allowed.txt", "before", executor.pw_uid, executor.pw_gid, 0o600)
+
+    # Descriptor inheritance fixture: root opens the secret, then passes only
+    # that one descriptor into an unprivileged Executor test process.
+    write_file(root / "source-fd-secret.txt", "descriptor-boundary-secret", 0, 0, 0o600)
+    create_dir(root / "descriptor-grants", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "descriptor-grants" / "workspace", executor.pw_uid, executor.pw_gid, 0o700)
+
+    # Project Store snapshot fixture and the workspace-FD transfer fixture.
+    create_dir(root / "project-store-source", store.pw_uid, ids["project_write_gid"], 0o700)
+    create_dir(root / "project-store-source" / "fixture", store.pw_uid, ids["project_write_gid"], 0o700)
+    write_file(root / "project-store-source" / "fixture" / "package.json", '{"name":"host-fixture"}', store.pw_uid, ids["project_write_gid"], 0o600)
+    create_dir(root / "project-store-store", store.pw_uid, store.pw_gid, 0o700)
+    write_file(root / "project-store-external.txt", "external-file", store.pw_uid, store.pw_gid, 0o600)
+    create_dir(root / "project-store-source" / "fixture" / "mounted", store.pw_uid, ids["project_write_gid"], 0o700)
+    create_dir(root / "mount-source", store.pw_uid, ids["project_write_gid"], 0o700)
+    write_file(root / "mount-source" / "crossing.txt", "bind-mount-crossing", store.pw_uid, ids["project_write_gid"], 0o600)
+
+    create_dir(root / "fd-transfer-dir", store.pw_uid, ids["executor_rpc_gid"], 0o710)
+    create_dir(root / "fd-transfer-workspace", store.pw_uid, ids["workspace_gid"], 0o770)
+    write_file(root / "fd-transfer-workspace" / "workspace-marker.txt", "workspace-fd-transfer-ok", store.pw_uid, ids["workspace_gid"], 0o640)
+
+    # Broker systemd restart fixture. It uses an ephemeral HMAC key in worker
+    # memory and a disposable durable state database under the fixture root.
+    create_dir(root / "broker-restart-state", owner.pw_uid, owner.pw_gid, 0o700)
+    create_dir(root / "broker-restart-grants", owner.pw_uid, owner.pw_gid, 0o700)
+    create_dir(root / "broker-restart-run", owner.pw_uid, owner.pw_gid, 0o700)
+
+    # Sandbox fail-closed fixture. The fake backend is a root-owned executable
+    # that always fails; the actual NexBridge sandbox preflight must reject it.
+    create_dir(root / "fail-closed-project", executor.pw_uid, executor.pw_gid, 0o700)
+    create_dir(root / "fakebin", 0, 0, 0o755)
+    write_file(root / "fakebin" / "systemd-run", "#!/bin/sh\nexit 1\n", 0, 0, 0o755)
+
+    return listener
+
+
+def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
+    worker = workspace / WORKER_RELATIVE
+    return {
+        "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": f"{workspace / 'agent'}:{DEPS_ROOT}",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
+        "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
+        "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID": str(ids["project_store_uid"]),
+        "NEXBRIDGE_WORKSPACE_GID": str(ids["workspace_gid"]),
+        "NEXBRIDGE_PROJECT_WRITE_GID": str(ids["project_write_gid"]),
+        "NEXBRIDGE_WORKER": str(worker),
+        "NEXBRIDGE_FIXTURE_ROOT": str(root),
+    }
+
+
+def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env: dict[str, str], *, private_mounts: bool = False) -> list[str]:
+    primary_group = grp.getgrgid(user.pw_gid).gr_name
+    properties = [
+        "--property=Type=exec",
+        f"--property=User={user.pw_name}",
+        f"--property=Group={primary_group}",
+        "--property=NoNewPrivileges=yes",
+        "--property=ProtectSystem=strict",
+        "--property=ProtectHome=read-only",
+        f"--property=ReadWritePaths={root}",
+        "--property=PrivateTmp=no",
+        "--property=PrivateDevices=yes",
+        "--property=ProtectKernelTunables=yes",
+        "--property=ProtectKernelModules=yes",
+        "--property=ProtectControlGroups=yes",
+        "--property=RestrictSUIDSGID=yes",
+        "--property=LockPersonality=yes",
+        "--property=RestrictRealtime=yes",
+        "--property=UMask=0077",
+        f"--property=WorkingDirectory={workspace}",
+    ]
+    for key, value in env.items():
+        if key in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+            properties.append(f"--property=Environment={key}={value}")
+    home = root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}")
+    if not home.exists():
+        create_dir(home, user.pw_uid, user.pw_gid, 0o700)
+    properties.append(f"--property=Environment=HOME={home}")
+    if private_mounts:
+        properties.append("--property=PrivateMounts=yes")
+    return properties
+
+
+def run_worker(
+    workspace: Path,
+    root: Path,
+    ids: dict,
+    user_name: str,
+    case: str,
+    *,
+    timeout: int = 45,
+    extra_env: dict[str, str] | None = None,
+    path_override: str | None = None,
+) -> str:
+    user = account(user_name)
+    env = base_environment(workspace, root, ids)
+    if extra_env:
+        env.update(extra_env)
+    if path_override:
+        env["PATH"] = path_override
+    properties = systemd_properties(user, root, workspace, env)
+    for key, value in env.items():
+        if key not in {"PATH", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+            properties.append(f"--property=Environment={key}={value}")
+    unit = "nexbridge-host-" + secrets.token_hex(6)
+    command = [
+        "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
+        f"--unit={unit}", *properties, "--",
+        "/usr/bin/python3", str(workspace / WORKER_RELATIVE), case, str(root),
+    ]
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout, check=False)
+    if result.returncode != 0:
+        fail(f"{case} as {user_name} failed ({result.returncode}): {(result.stderr or result.stdout)[-3500:]}")
+    return result.stdout.strip()
+
+
+def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, case: str) -> str:
+    user = account(user_name)
+    env = base_environment(workspace, root, ids)
+    properties = systemd_properties(user, root, workspace, env)
+    unit = "nexbridge-host-" + secrets.token_hex(6) + ".service"
+    command = [
+        "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
+        *properties, "--", "/usr/bin/python3", str(workspace / WORKER_RELATIVE), case, str(root),
+    ]
+    run_checked(command, timeout=20)
+    return unit
+
+
+def wait_for_file(path: Path, timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_file():
+            return
+        time.sleep(0.1)
+    fail(f"Timed out waiting for host fixture marker: {path.name}")
+
+
+def stop_unit(unit: str) -> None:
+    subprocess.run(["/usr/bin/systemctl", "stop", unit], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
+
+
+def case_result(test_id: str, fn, environment: dict) -> dict:
+    started = datetime.now(timezone.utc).isoformat()
+    try:
+        output = fn()
+        encoded = output.encode("utf-8")
+        return {
+            "test_id": test_id,
+            "status": "PASS",
+            "timestamp": started,
+            "environment": environment,
+            "evidence": {
+                "assertions": output.splitlines()[-4:],
+                "stdout_sha256": hashlib.sha256(encoded).hexdigest(),
+                "exit_code": 0,
+            },
+            "reason": "Every declared host acceptance assertion executed successfully in the disposable target-host fixture.",
+        }
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}"
+        return {
+            "test_id": test_id,
+            "status": "FAIL",
+            "timestamp": started,
+            "environment": environment,
+            "evidence": {"error": detail},
+            "reason": detail,
+        }
+
+
+def run_host_cases(workspace: Path, root: Path, ids: dict) -> list[dict]:
+    env_details = {
+        "kernel": platform.release(),
+        "architecture": platform.machine(),
+        "landlock_abi": None,
+        "fixture": str(root),
+        "runner_uid": pwd.getpwnam(RUNNER_NAME).pw_uid,
+        "service_uids": {
+            "agent": ids["agent_uid"],
+            "executor": ids["executor_uid"],
+            "project_store": ids["project_store_uid"],
+            "broker": ids["broker_uid"],
+        },
+        "systemd_manager": "system",
+        "candidate_sha": os.environ.get("GITHUB_SHA"),
+    }
+    cases: list[dict] = []
+
+    def identity():
+        return json.dumps({"assertions": ["distinct-service-uids", "non-login-shells", "least-privilege-group-memberships"], "uids": env_details["service_uids"]}, sort_keys=True)
+    cases.append(case_result("HOST-001", identity, env_details))
+
+    def boundaries():
+        outputs = [
+            run_worker(workspace, root, ids, "nexbridge-agent", "access-agent"),
+            run_worker(workspace, root, ids, "nexbridge-executor", "access-executor"),
+        ]
+        return "\n".join(outputs)
+    cases.append(case_result("HOST-002", boundaries, env_details))
+
+    def fd_transfer():
+        server_user = account("nexbridge-project-store")
+        socket_path = root / "fd-transfer-dir" / "fd-transfer.sock"
+        unit = start_worker_unit(workspace, root, ids, server_user.pw_name, "fd-server")
+        try:
+            wait_for_file(socket_path)
+            os.chown(socket_path, -1, ids["executor_rpc_gid"])
+            os.chmod(socket_path, 0o660)
+            client_output = run_worker(workspace, root, ids, "nexbridge-executor", "fd-client")
+            return client_output + "\nSCM_RIGHTS server ran under Project Store UID and validated Executor SO_PEERCRED."
+        finally:
+            stop_unit(unit)
+    cases.append(case_result("HOST-003", fd_transfer, env_details))
+
+    def descriptor_boundary():
+        source_fd = os.open(root / "source-fd-secret.txt", os.O_RDONLY)
+        try:
+            env = base_environment(workspace, root, ids)
+            env["NEXBRIDGE_SOURCE_FD"] = str(source_fd)
+            command = [
+                "/usr/bin/setpriv",
+                f"--reuid={ids['executor_uid']}",
+                f"--regid={ids['executor_gid']}",
+                "--init-groups",
+                "--",
+                "/usr/bin/python3",
+                str(workspace / WORKER_RELATIVE),
+                "source-fd",
+                str(root),
+            ]
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False, env=env, pass_fds=(source_fd,))
+            if result.returncode != 0:
+                fail(f"Executor descriptor-boundary worker failed: {(result.stderr or result.stdout)[-3000:]}")
+            return result.stdout
+        finally:
+            os.close(source_fd)
+    cases.append(case_result("HOST-004", descriptor_boundary, env_details))
+
+    cases.append(case_result("HOST-005", lambda: run_worker(workspace, root, ids, "nexbridge-executor", "landlock"), env_details))
+    cases.append(case_result("HOST-006", lambda: run_worker(workspace, root, ids, "nexbridge-executor", "access-executor"), env_details))
+
+    def mount_crossing():
+        store = account("nexbridge-project-store")
+        worker = workspace / WORKER_RELATIVE
+        shell = (
+            "set -e; mount --bind \"$1\" \"$2\"; "
+            "set +e; setpriv --reuid=\"$3\" --regid=\"$4\" --init-groups -- "
+            "/usr/bin/python3 \"$5\" project-store-mount \"$6\"; status=$?; "
+            "umount \"$2\"; exit \"$status\""
+        )
+        unit = "nexbridge-host-mount-" + secrets.token_hex(5) + ".service"
+        command = [
+            "/usr/bin/systemd-run", "--system", "--wait", "--pipe", "--collect",
+            f"--unit={unit}", "--property=Type=exec", "--property=PrivateMounts=yes",
+            "--property=ProtectSystem=strict", f"--property=ReadWritePaths={root}",
+            "--", "/usr/bin/bash", "-c", shell, "nexbridge-host-mount",
+            str(root / "mount-source"),
+            str(root / "project-store-source" / "fixture" / "mounted"),
+            str(store.pw_uid),
+            str(store.pw_gid),
+            str(worker),
+            str(root),
+        ]
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False)
+        if result.returncode != 0:
+            fail(f"Bind-mount crossing acceptance failed ({result.returncode}): {(result.stderr or result.stdout)[-3000:]}")
+        return result.stdout
+
+    def unsafe_links():
+        return run_worker(workspace, root, ids, "nexbridge-project-store", "project-store-links") + "\n" + mount_crossing()
+    cases.append(case_result("HOST-007", unsafe_links, env_details))
+
+    cases.append(case_result("HOST-008", lambda: run_worker(workspace, root, ids, "nexbridge-executor", "process-tree", timeout=60), env_details))
+
+    def systemd_recovery():
+        executor_unit = start_worker_unit(workspace, root, ids, "nexbridge-executor", "executor-restart")
+        executor_started = root / "executor-restart-run" / "started.json"
+        executor_recovered = root / "executor-restart-run" / "recovered.json"
+        try:
+            wait_for_file(executor_started)
+            run_checked(["/usr/bin/systemctl", "restart", executor_unit], timeout=30)
+            wait_for_file(executor_recovered)
+            executor_result = json.loads(executor_recovered.read_text(encoding="utf-8"))
+        finally:
+            stop_unit(executor_unit)
+
+        broker_unit = start_worker_unit(workspace, root, ids, RUNNER_NAME, "broker-restart")
+        broker_started = root / "broker-restart-run" / "first-started"
+        broker_recovered = root / "broker-restart-run" / "replay-blocked"
+        try:
+            wait_for_file(broker_started)
+            run_checked(["/usr/bin/systemctl", "restart", broker_unit], timeout=30)
+            wait_for_file(broker_recovered)
+        finally:
+            stop_unit(broker_unit)
+
+        if executor_result.get("status") != "failed" or executor_result.get("exit_code") != 255:
+            fail("Executor did not recover the interrupted process as failed after systemd restart.")
+        return json.dumps({
+            "assertions": [
+                "Executor systemd service restart recovered durable process history",
+                "Broker systemd service restart rejected a previously claimed request ID",
+            ],
+            "executor_recovery": executor_result,
+            "broker_replay": "blocked",
+        }, sort_keys=True)
+    cases.append(case_result("HOST-009", systemd_recovery, env_details))
+
+    def fail_closed():
+        return run_worker(
+            workspace,
+            root,
+            ids,
+            "nexbridge-executor",
+            "fail-closed",
+            extra_env={"PATH": str(root / "fakebin") + ":/usr/bin:/bin"},
+        )
+    cases.append(case_result("HOST-010", fail_closed, env_details))
+
+    return cases
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        fail("Usage: nexbridge-host-acceptance <exact-workspace> <candidate-sha>")
+    workspace, runner = verify_controller_and_checkout(sys.argv[1], sys.argv[2])
+    ids = verify_identities()
+    root = Path(tempfile.mkdtemp(prefix="nexbridge-host-acceptance.", dir="/run"))
+    os.chmod(root, 0o711)
+    listener = None
+    try:
+        listener = setup_fixture(root, ids)
+        cases = run_host_cases(workspace, root, ids)
+        report = {
+            "schema_version": 1,
+            "repository": EXPECTED_REPOSITORY,
+            "candidate_sha": sys.argv[2],
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "host": {
+                "kernel": platform.release(),
+                "architecture": platform.machine(),
+                "landlock_abi": None,
+                "root_helper_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            },
+            "cases": cases,
+        }
+        report_path = workspace / REPORT_NAME
+        try:
+            existing = report_path.lstat()
+        except FileNotFoundError:
+            existing = None
+        if existing is not None:
+            if not stat.S_ISREG(existing.st_mode) or existing.st_uid != runner.pw_uid:
+                fail("Existing host evidence output is not a runner-owned regular file.")
+            report_path.unlink()
+        temporary = workspace / (REPORT_NAME + ".tmp")
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        try:
+            os.write(fd, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            os.fsync(fd)
+            os.fchown(fd, runner.pw_uid, runner.pw_gid)
+            os.fchmod(fd, 0o644)
+        finally:
+            os.close(fd)
+        os.replace(temporary, report_path)
+        failures = [item for item in cases if item["status"] != "PASS"]
+        print(json.dumps({
+            "candidate_sha": sys.argv[2],
+            "host_cases": {item["test_id"]: item["status"] for item in cases},
+            "report": str(report_path),
+            "failures": [item["test_id"] for item in failures],
+        }, indent=2, sort_keys=True))
+        return 1 if failures else 0
+    finally:
+        if listener is not None:
+            listener.close()
+        # Fixture contents are synthetic and confined to this unique /run path.
+        shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"nexbridge host acceptance controller: {type(exc).__name__}: {exc}", file=sys.stderr)
+        raise

@@ -21,13 +21,13 @@ The controller does **not** run repository-controlled Python as root, change per
 Run these commands in the local NexBridge checkout after the branch has the reviewed host-acceptance controller:
 
 ```bash
+set -euo pipefail
 cd ~/Downloads/nexbridge
 git fetch origin test/go-decision-contract
-git checkout test/go-decision-contract
-git pull --ff-only
+git show FETCH_HEAD:scripts/nexbridge-host-acceptance-root.py > /tmp/nexbridge-host-acceptance-root.py
 
 sudo install -o root -g root -m 0755 \
-  scripts/nexbridge-host-acceptance-root.py \
+  /tmp/nexbridge-host-acceptance-root.py \
   /usr/local/libexec/nexbridge-host-acceptance
 
 printf '%s\n' \
@@ -36,11 +36,12 @@ printf '%s\n' \
 
 sudo chmod 0440 /etc/sudoers.d/nexbridge-host-acceptance
 sudo visudo -cf /etc/sudoers.d/nexbridge-host-acceptance
+rm -f /tmp/nexbridge-host-acceptance-root.py
 ```
 
 The sudoers rule is intentionally limited to the root-owned helper at the exact path shown. The helper rejects any workspace other than the registered runner checkout, requires the candidate SHA to equal the checked-out `HEAD`, and requires the installed helper bytes to match the helper source in that candidate. It accepts only the workflow-created interpreter at `/tmp/nexbridge-host-venv/bin/python`.
 
-After installation, the next trusted Production Readiness run invokes the helper with `sudo -n`. If the helper source changes in a later commit, repeat only the `sudo install ...` line before expecting host evidence from that new candidate.
+After installation, open **Actions → NexBridge Production Readiness → Run workflow**, select branch `test/go-decision-contract`, and start the run. The trusted workflow-dispatch path invokes the helper with `sudo -n`. If the helper source changes in a later commit, repeat the fetch/show/install portion before expecting host evidence from that new candidate.
 
 ## Expected result
 

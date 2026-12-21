@@ -1,0 +1,3 @@
+# Install as /etc/sudoers.d/nexbridge-executor-sandbox (root:root 0440).
+# Membership in this dedicated group grants only the validated sandbox launcher.
+%nexbridge-executor ALL=(root) NOPASSWD: /usr/local/libexec/nexbridge-executor-sandbox

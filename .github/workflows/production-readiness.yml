@@ -668,32 +668,33 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
-            PR_BASE_SHA=$(jq -r '.pull_request.base.sha' "$GITHUB_EVENT_PATH")
-            TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
-            TRUSTED_HOST_RUN_ID="50767195504"
-            mapfile -t CHANGED_FILES < <(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
-            if [[ "${#CHANGED_FILES[@]}" -ne 2 ]] ||
-               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq ".github/workflows/production-readiness.yml" ||
-               ! printf '%s\n' "${CHANGED_FILES[@]}" | grep -Fxq "agent/tests/test_full_service_graph_e2e.py"; then
-              echo "FAIL: trusted host evidence reuse for this PR is limited to the service-graph test and this validation workflow." >&2
+            TRUSTED_HOST_SHA="$PR_HEAD_SHA"
+            TRUSTED_BRANCH_SHA=$(git ls-remote origin refs/heads/security/pinned-root-host-bootstrap | awk 'NR == 1 {print $1}')
+            if [[ "$TRUSTED_BRANCH_SHA" != "$TRUSTED_HOST_SHA" ]]; then
+              echo "FAIL: trusted host branch must point to the exact pull-request head SHA." >&2
               exit 1
             fi
-            mapfile -t TRUSTED_DIFF < <(git diff --name-only "${TRUSTED_HOST_SHA}...${PR_HEAD_SHA}")
-            for changed in "${TRUSTED_DIFF[@]}"; do
-              if [[ "$changed" != "GOLDEN_BASELINE.md" && "$changed" != ".github/workflows/production-readiness.yml" && "$changed" != "agent/tests/test_full_service_graph_e2e.py" ]]; then
-                echo "FAIL: candidate changes application/source files outside the trusted host attestation scope: $changed" >&2
-                exit 1
-              fi
-            done
+            PR_TREE=$(git rev-parse "${PR_HEAD_SHA}^{tree}")
+            MERGE_TREE=$(git rev-parse "${GITHUB_SHA}^{tree}")
+            if [[ "$PR_TREE" != "$MERGE_TREE" ]]; then
+              echo "FAIL: PR merge tree differs from the host-attested PR head tree." >&2
+              exit 1
+            fi
+            TRUSTED_RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?branch=security/pinned-root-host-bootstrap&event=workflow_dispatch&head_sha=$TRUSTED_HOST_SHA&status=completed&per_page=100")
+            TRUSTED_HOST_RUN_ID=$(jq -r --arg sha "$TRUSTED_HOST_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "security/pinned-root-host-bootstrap" and .event == "workflow_dispatch" and .conclusion == "success")] | sort_by(.run_number) | last | .id // empty' <<< "$TRUSTED_RUNS")
+            if [[ -z "$TRUSTED_HOST_RUN_ID" ]]; then
+              echo "FAIL: no successful trusted-branch host-attestation run exists for the exact PR head SHA." >&2
+              exit 1
+            fi
             RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
-            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
-              echo "FAIL: pinned trusted-host workflow run is not successful or has a different source SHA." >&2
+            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" || "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "security/pinned-root-host-bootstrap" ]]; then
+              echo "FAIL: trusted-host workflow run is not successful or is bound to a different source SHA/branch." >&2
               exit 1
             fi
             RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
             HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
             if [[ "$HOST_CONCLUSION" != "success" ]]; then
-              echo "FAIL: pinned trusted-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
+              echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
               exit 1
             fi
             mkdir -p host-attestation
@@ -702,18 +703,22 @@ jobs:
             node --input-type=module <<'NODE'
             import { readFileSync, copyFileSync } from "node:fs";
             const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
-            if (evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) throw new Error("Host evidence is not bound to the pinned trusted source SHA.");
+            if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) {
+              throw new Error("Host evidence is not bound to this repository and exact PR head SHA.");
+            }
             const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
             const seen = new Set();
             for (const item of evidence.cases ?? []) {
               if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
               seen.add(item.test_id);
-              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+              if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) {
+                throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+              }
             }
             if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-            console.log("PASS: all ten trusted host cases verified against the unchanged source tree.");
-          NODE
+            console.log("PASS: all ten host cases verified against the exact PR source tree and trusted workflow run.");
+            NODE
             HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
           elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
             TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"

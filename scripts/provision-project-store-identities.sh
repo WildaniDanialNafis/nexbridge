@@ -145,11 +145,14 @@ done
 for group in nexbridge-approval nexbridge-executor-rpc; do
   id -nG "$OWNER_USER" | tr ' ' '\n' | grep -Fxq "$group" || fail "Broker missing $group."
 done
-for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc; do
+for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc nexbridge-executor nexbridge-project-store; do
   ! id -nG nexbridge-agent | tr ' ' '\n' | grep -Fxq "$group" || fail "Agent unexpectedly belongs to $group."
 done
-for group in nexbridge-approval nexbridge-project-read nexbridge-project-write; do
+for group in nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-agent nexbridge-project-store; do
   ! id -nG nexbridge-executor | tr ' ' '\n' | grep -Fxq "$group" || fail "Executor unexpectedly belongs to $group."
+done
+for group in nexbridge-executor-rpc nexbridge-agent nexbridge-executor; do
+  ! id -nG nexbridge-project-store | tr ' ' '\n' | grep -Fxq "$group" || fail "Project Store unexpectedly belongs to $group."
 done
 
 info ""

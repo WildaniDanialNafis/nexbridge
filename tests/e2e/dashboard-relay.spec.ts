@@ -139,3 +139,53 @@ test("E2E-006 Dashboard restores Agent status and process state after reconnect 
     if (firstAgent.readyState === WebSocket.OPEN) firstAgent.close();
   }
 });
+
+
+test("E2E-003 Dashboard receives package execution status and output through authenticated Relay", async ({ page }) => {
+  await page.goto("/");
+  const agent = await connectAgent(event => {
+    const socket = event.currentTarget as WebSocket;
+    let message: { type?: string; request_id?: string };
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (message.type === "list_projects") {
+      socket.send(JSON.stringify({ type: "projects_list", request_id: message.request_id, projects: [] }));
+    } else if (message.type === "list_processes") {
+      socket.send(JSON.stringify({ type: "processes_list", request_id: message.request_id, processes: [] }));
+    } else if (message.type === "list_folders") {
+      socket.send(JSON.stringify({ type: "folder_list", request_id: message.request_id, folders: [] }));
+    }
+  });
+  try {
+    await expect(page.getByText("ONLINE", { exact: false }).first()).toBeVisible();
+    const processId = "e2e-package-result-00000001";
+    agent.send(JSON.stringify({
+      type: "process_started",
+      process_id: processId,
+      project: "demo",
+      script: "e2e",
+      package_manager: "npm",
+      command: "npm run e2e",
+      cwd: "/workspace/demo",
+      pid: 4313,
+      started_at: "2026-12-21T00:00:00.000Z",
+      kind: "script",
+    }));
+    agent.send(JSON.stringify({
+      type: "process_log",
+      process_id: processId,
+      line: "full-service-graph-e2e-ok",
+    }));
+    agent.send(JSON.stringify({
+      type: "process_exit",
+      process_id: processId,
+      status: "completed",
+      exit_code: 0,
+    }));
+    await page.getByRole("button", { name: /processes/i }).first().click();
+    await expect(page.getByText("npm run e2e", { exact: false })).toHaveCount(1);
+    await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible();
+    await expect(page.getByText("full-service-graph-e2e-ok", { exact: true })).toBeVisible();
+  } finally {
+    agent.close();
+  }
+});

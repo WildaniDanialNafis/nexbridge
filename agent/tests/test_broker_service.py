@@ -95,7 +95,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 }))
             self.assertTrue(result["ok"])
             self.assertEqual(store_client.calls, [("sample", "build")])
-            self.assertEqual(prompt.calls, 0)
+            self.assertEqual(prompt.calls, 1)
             prompt_command = prompt.commands[0]
             self.assertIn("echo trusted immutable snapshot", prompt_command)
             self.assertNotIn("source script must not be displayed", prompt_command)
@@ -272,7 +272,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 ))
                 self.assertFalse(replay["ok"])
                 self.assertEqual(replay["error"], "PermissionError")
-                self.assertEqual(prompt.calls, 1)
+                self.assertEqual(prompt.calls, 0)
             finally:
                 broker_server.stop()
                 executor_server.stop()

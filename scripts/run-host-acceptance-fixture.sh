@@ -76,6 +76,7 @@ def command_diagnostic(*argv):
         return {
             "supported": result.returncode == 0,
             "exit_code": result.returncode,
+            "stdout": result.stdout[-600:].strip(),
             "stderr": result.stderr[-600:].strip(),
         }
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -184,6 +185,21 @@ report = {
             "--property=RestrictRealtime=yes",
             "--property=UMask=0077",
             "--", "/usr/bin/true",
+        ),
+        "systemd_service_minimal": command_diagnostic(
+            "systemd-run", "--user", "--wait", "--pipe",
+            "--property=Type=exec", "--property=NoNewPrivileges=yes",
+            "--", "/usr/bin/true",
+        ),
+        "systemd_service_private_users": command_diagnostic(
+            "systemd-run", "--user", "--wait", "--pipe",
+            "--property=Type=exec", "--property=NoNewPrivileges=yes",
+            "--property=PrivateUsers=yes", "--", "/usr/bin/true",
+        ),
+        "systemd_service_protect_system": command_diagnostic(
+            "systemd-run", "--user", "--wait", "--pipe",
+            "--property=Type=exec", "--property=NoNewPrivileges=yes",
+            "--property=ProtectSystem=strict", "--", "/usr/bin/true",
         ),
         "systemd_service_sandbox": command_diagnostic(
             "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect",

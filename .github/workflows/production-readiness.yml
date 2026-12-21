@@ -662,6 +662,9 @@ jobs:
 
   linux-host-verification:
     name: Verify trusted target-host acceptance
+    permissions:
+      actions: write
+      contents: read
     outputs:
       evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
     runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}

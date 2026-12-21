@@ -633,6 +633,10 @@ jobs:
        github.event.pull_request.head.ref == 'test/go-decision-contract' &&
        github.event.pull_request.head.repo.full_name == 'WildaniDanialNafis/nexbridge' &&
        github.actor == 'WildaniDanialNafis') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.ref == 'security/host-acceptance-bootstrap' &&
+       github.event.pull_request.head.repo.full_name == 'WildaniDanialNafis/nexbridge' &&
+       github.actor == 'WildaniDanialNafis') ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref == 'refs/heads/test/go-decision-contract' &&
        github.actor == 'WildaniDanialNafis')
@@ -643,6 +647,8 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
       - name: Check out exact candidate
         uses: actions/checkout@v5
+      - name: Validate host bootstrap shell syntax
+        run: bash -n scripts/provision-host-acceptance.sh
       - name: Set up Python for isolated host workers
         uses: actions/setup-python@v6
         with:

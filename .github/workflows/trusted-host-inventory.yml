@@ -24,8 +24,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git config --global init.defaultObjectFormat sha256
-          test "$(git config --global --get init.defaultObjectFormat)" = sha256
+          {
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=init.defaultObjectFormat"
+            echo "GIT_CONFIG_VALUE_0=sha256"
+          } >> "$GITHUB_ENV"
       - name: Check out the explicitly selected trusted candidate
         uses: actions/checkout@v5
         with:
@@ -41,6 +44,7 @@ jobs:
           test "$GITHUB_REPOSITORY" = "$EXPECTED_REPOSITORY"
           test "$GITHUB_REF" = "$EXPECTED_REF"
           test "$GITHUB_ACTOR" = "$EXPECTED_ACTOR"
+          test "$(git rev-parse --show-object-format)" = "sha256"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Run fixture-confined read-only host preflight
         env:

@@ -1,49 +1,54 @@
 # Linux service identity bootstrap
 
-This bootstrap prepares the OS identities used by the isolated runtime templates in `deploy/systemd/`.
+This bootstrap prepares only the OS accounts and supplementary groups required by the immutable Project Store runtime. It does not install or activate production services.
 
-## Identity model
+## Identity contract
 
-| Identity | Role | Required groups |
+| Identity | Required membership | Must not belong to |
 |---|---|---|
-| Existing owner login | Interactive Broker; owns project data and approves commands through the controlling TTY | `nexbridge-approval` |
-| `nexbridge-agent` | Relay-facing Agent; sees only the root-owned metadata mirror | Private primary group only |
-| `nexbridge-executor` | Executor service and its dedicated systemd user manager | `nexbridge-workspace`; must not belong to `nexbridge-approval`, `nexbridge-project-read`, or `nexbridge-project-write` |
-| `nexbridge-approval` | Protects the grant key and Executor service socket | Owner login; used as the Executor system service's primary group |
-| `nexbridge-project-read` / `nexbridge-project-write` | Source-project access groups; Executor must not join either | Project Store source-read identity uses read only | 
-| `nexbridge-workspace` | Dedicated access to copied workspaces only | Project Store and Executor |
+| Owner login / Broker | `nexbridge-approval`, `nexbridge-executor-rpc` | — |
+| `nexbridge-agent` | Private primary group only | approval, project-read, project-write, workspace, Executor RPC |
+| `nexbridge-project-store` | approval, project-read, project-write, workspace | Executor RPC |
+| `nexbridge-executor` | Private primary group, workspace, Executor RPC | approval, project-read, project-write |
 
-The owner login is the Broker identity; the script does not create a separate Broker user. The Agent must not receive real project ACL-group membership or approval-key access. The Executor account must not belong to the approval group or either source-project group. The Executor system service receives the approval group only as its primary service group for the existing grant protocol, and `nexbridge-workspace` as a supplementary group for copied workspace I/O. The Project Store service receives `nexbridge-project-read` and `nexbridge-workspace` as supplementary groups; only its trusted process can traverse the private workspace parent and open an approved workspace FD.
+The Project Store is the only service identity allowed into the source-project read/write groups. It reads granted source projects to create immutable snapshots and publishes validated workspaces. The Executor receives only its assigned workspace and Broker RPC access; it must never retain source-project group membership. The Agent receives neither source access nor workspace/Executor access.
 
-## Review and check
+## Read-only check
 
 From the repository checkout:
 
 ```bash
-sed -n '1,280p' scripts/provision-linux-identities.sh
-bash scripts/provision-linux-identities.sh --check --owner nafis
+bash scripts/provision-project-store-identities.sh --check --owner nafis
 ```
 
-Replace `nafis` with the actual interactive Ubuntu login that will own the Broker and approve commands. `--check` is read-only. It verifies the exact service users/groups, group memberships, Executor linger state, and directory metadata.
+Replace `nafis` with the interactive Ubuntu login that runs the owner Broker. Check mode does not modify the host and can run without root. It fails if any required account, group, or membership is missing or unsafe.
 
-## Apply
+## Apply the identity correction
 
-The existing `--apply` mode is intentionally disabled because its previous account model granted Executor direct source-project access. Do not run it with sudo. The script currently supports read-only `--check` only. A replacement provisioning change must be separately reviewed and approved before any host account/group membership is modified.
+The prior `scripts/provision-linux-identities.sh --apply` is permanently disabled because its old model gave Executor direct access to source projects. Do not use it.
 
-The required workspace group is `nexbridge-workspace`. Before production activation, the Project Store service identity must be a member of `nexbridge-project-read` and `nexbridge-workspace`; the Executor identity must be a member of `nexbridge-workspace` only (apart from its private primary group). The Executor must not belong to either source-project group or the approval group.
+The replacement is deliberately narrow:
+
+```bash
+sudo bash scripts/provision-project-store-identities.sh --apply --owner nafis
+```
+
+It creates the missing `nexbridge-project-store`, `nexbridge-workspace`, and `nexbridge-executor-rpc` identities if absent; adds the required supplementary memberships; and removes Agent/Executor from forbidden groups. It does **not** change any project directory, project ACL, source file, key, environment file, systemd unit, service state, firewall, network, SSH, or Cloudflare configuration. It does not grant the Project Store access to any real project path. The script is idempotent and verifies the final NSS membership contract.
+
+Because this modifies OS accounts and group memberships, run it only on the intended NexBridge Ubuntu host. Existing service processes must be restarted separately to adopt the new supplementary groups; this script intentionally does not restart them.
 
 ## Explicitly not performed
 
 This bootstrap does **not**:
 
-- Copy or move project source from `~/Downloads` or any other owner directory.
-- Apply real-project ACLs or create the metadata mirror's per-project entries.
-- Generate the grant key or create `agent.env`, `broker.env`, or `executor.env`.
-- Install, enable, start, stop, or restart NexBridge systemd units.
-- Change Cloudflare, GitHub, network, firewall, or SSH configuration.
+- Copy or move project source from `~/Downloads` or another owner directory.
+- Create or change `/srv/nexbridge/projects`, project ACLs, or the metadata mirror.
+- Generate grant keys or environment files.
+- Install, enable, start, stop, or restart NexBridge services.
+- Change network, firewall, SSH, or Cloudflare configuration.
 
-Project source remains on the Ubuntu computer under the explicit local project root `/srv/nexbridge/projects`; populating it and granting each project is a separate reviewed operation. The Agent sees only the metadata mirror mounted by its systemd unit. Never grant the Agent access to the real project groups or recursively expose all of `~/Downloads`.
+The Project Store runtime still requires an explicit project allowlist, a dedicated source root with the configured project-write group, a separate private storage root, service socket directories, and reviewed systemd service configuration. None of those production resources are created by the identity bootstrap.
 
 ## Validation boundary
 
-A successful identity preflight does not prove project ACLs, metadata mirror correctness, Broker/Executor IPC, systemd sandboxing, snapshot ownership, or multi-UID behavior. It is only the OS account/group bootstrap. Keep production NO-GO until the remaining host setup and adversarial Ubuntu tests have passed.
+A successful identity check proves only account/group configuration. It does not prove source-path permissions, snapshot publication, SCM_RIGHTS descriptor transfer, Landlock enforcement, process cleanup, systemd restart recovery, or fail-closed behavior. Production remains NO-GO until every HOST acceptance case has actual target-host evidence tied to the exact candidate commit.

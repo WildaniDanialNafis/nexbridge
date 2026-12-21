@@ -691,7 +691,7 @@ jobs:
             if (seen.size !== 10) throw new Error("Expected all ten HOST cases.");
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
             console.log("PASS: all ten trusted host cases verified for exact PR head.");
-            NODE
+          NODE
           else
             bash -n scripts/provision-host-acceptance.sh
             rm -rf /tmp/nexbridge-host-venv

@@ -1401,9 +1401,7 @@
           "assertion_id": "auth-008.behavior"
         }
       ],
-      "required_for_test_go": true,
-      "test_selector": "ReadinessRequirementMappingTests::test_agent_legacy_execution_is_rejected_without_exposing_grant",
-      "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_agent_legacy_execution_is_rejected_without_exposing_grant"
+      "required_for_test_go": true
     },
     {
       "test_id": "AUTH-009",

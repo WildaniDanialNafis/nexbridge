@@ -388,6 +388,9 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
         "PATH": "/usr/bin:/bin",
         "PYTHONPATH": os.pathsep.join((str(root / "agent"), str(PYTHON_SITE_PACKAGES))),
         "PYTHONHOME": str(PYTHON_RUNTIME_HOME),
+        # setup-python's shared libpython is outside the system loader cache.
+        # The runtime is bind-mounted read-only at PYTHON_RUNTIME_HOME.
+        "LD_LIBRARY_PATH": str(PYTHON_RUNTIME_HOME / "lib"),
         "PYTHONDONTWRITEBYTECODE": "1",
         "NEXBRIDGE_EXPECTED_AGENT_UID": str(ids["agent_uid"]),
         "NEXBRIDGE_EXPECTED_EXECUTOR_UID": str(ids["executor_uid"]),
@@ -432,7 +435,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=WorkingDirectory={root}",
     ]
     for key, value in env.items():
-        if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
+        if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
     home = home_override or (root / ("home-executor" if user.pw_name == "nexbridge-executor" else f"home-{user.pw_name}"))
     if not home.exists():
@@ -702,6 +705,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             f"--property=ReadWritePaths={root}", f"--property=WorkingDirectory={root}",
             f"--property=Environment=PYTHONPATH={os.pathsep.join((str(root / 'agent'), str(PYTHON_SITE_PACKAGES)))}",
             f"--property=Environment=PYTHONHOME={PYTHON_RUNTIME_HOME}",
+            f"--property=Environment=LD_LIBRARY_PATH={PYTHON_RUNTIME_HOME / 'lib'}",
             "--property=Environment=PYTHONDONTWRITEBYTECODE=1",
             f"--property=Environment=HOME={root / 'home-nexbridge-project-store'}",
             f"--property=Environment=NEXBRIDGE_WORKSPACE_GID={ids['workspace_gid']}",

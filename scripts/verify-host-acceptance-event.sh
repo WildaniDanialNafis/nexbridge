@@ -26,29 +26,48 @@ if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
   '
 elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
   TRUSTED_HOST_BRANCH="security/pinned-root-host-bootstrap"
+  TRUSTED_WORKFLOW="trusted-host-acceptance.yml"
+  CANDIDATE_SHA="$GITHUB_SHA"
+
   git fetch --no-tags origin "refs/heads/${TRUSTED_HOST_BRANCH}:refs/remotes/origin/${TRUSTED_HOST_BRANCH}"
   TRUSTED_HOST_SHA=$(git rev-parse "refs/remotes/origin/${TRUSTED_HOST_BRANCH}")
-  TRUSTED_HOST_TREE=$(git rev-parse "${TRUSTED_HOST_SHA}^{tree}")
-  CANDIDATE_TREE=$(git rev-parse "${GITHUB_SHA}^{tree}")
-  if [[ "$TRUSTED_HOST_TREE" != "$CANDIDATE_TREE" ]]; then
-    echo "FAIL: trusted-host attestation tree does not exactly match the main candidate tree." >&2
+
+  echo "Dispatching trusted host acceptance for main candidate ${CANDIDATE_SHA}."
+  DISPATCH_RESPONSE=$(gh api --method POST \
+    "repos/${GITHUB_REPOSITORY}/actions/workflows/${TRUSTED_WORKFLOW}/dispatches" \
+    -f "ref=${TRUSTED_HOST_BRANCH}" \
+    -f "inputs[candidate_sha]=${CANDIDATE_SHA}")
+  TRUSTED_HOST_RUN_ID=$(jq -r '.workflow_run_id // empty' <<< "$DISPATCH_RESPONSE")
+  if [[ ! "$TRUSTED_HOST_RUN_ID" =~ ^[0-9]+$ ]]; then
+    echo "FAIL: GitHub did not return a trusted host workflow run ID: $DISPATCH_RESPONSE" >&2
     exit 1
   fi
 
-  TRUSTED_RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?branch=$TRUSTED_HOST_BRANCH&event=workflow_dispatch&head_sha=$TRUSTED_HOST_SHA&status=completed&per_page=100")
-  TRUSTED_HOST_RUN_ID=$(jq -r --arg sha "$TRUSTED_HOST_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "security/pinned-root-host-bootstrap" and .event == "workflow_dispatch" and .conclusion == "success" and .actor.login == "WildaniDanialNafis")] | sort_by(.run_number) | last | .id // empty' <<< "$TRUSTED_RUNS")
-  if [[ -z "$TRUSTED_HOST_RUN_ID" ]]; then
-    echo "FAIL: no successful owner-dispatched trusted-host run exists for the exact trusted source SHA." >&2
+  echo "Trusted host acceptance run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}"
+  deadline=$((SECONDS + 1200))
+  while true; do
+    RUN_INFO=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}")
+    RUN_STATUS=$(jq -r '.status // empty' <<< "$RUN_INFO")
+    RUN_CONCLUSION=$(jq -r '.conclusion // empty' <<< "$RUN_INFO")
+    if [[ "$RUN_STATUS" == "completed" ]]; then
+      break
+    fi
+    if (( SECONDS >= deadline )); then
+      echo "FAIL: trusted host acceptance timed out; run status=${RUN_STATUS:-unknown}." >&2
+      exit 1
+    fi
+    sleep 10
+  done
+
+  if [[ "$RUN_CONCLUSION" != "success" ||
+        "$(jq -r '.event' <<< "$RUN_INFO")" != "workflow_dispatch" ||
+        "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "$TRUSTED_HOST_BRANCH" ||
+        "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
+    echo "FAIL: trusted host workflow identity or conclusion is invalid (status=$RUN_STATUS, conclusion=${RUN_CONCLUSION:-missing})." >&2
     exit 1
   fi
 
-  RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
-  if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" || "$(jq -r '.head_branch' <<< "$RUN_INFO")" != "$TRUSTED_HOST_BRANCH" || "$(jq -r '.event' <<< "$RUN_INFO")" != "workflow_dispatch" || "$(jq -r '.actor.login' <<< "$RUN_INFO")" != "WildaniDanialNafis" ]]; then
-    echo "FAIL: trusted-host workflow run identity, actor, branch, or source SHA is invalid." >&2
-    exit 1
-  fi
-
-  RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
+  RUN_JOBS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}/jobs?per_page=100")
   HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
   if [[ "$HOST_CONCLUSION" != "success" ]]; then
     echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
@@ -56,28 +75,30 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   fi
 
   mkdir -p host-attestation
-  gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
-  export TRUSTED_HOST_SHA
+  gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+    --name "linux-host-verification-${CANDIDATE_SHA}" --dir host-attestation
   node --input-type=module -e '
     import { readFileSync, copyFileSync } from "node:fs";
     const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
-    if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) {
-      throw new Error("Host evidence is not bound to this repository and exact trusted source SHA.");
+    if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.GITHUB_SHA) {
+      throw new Error("Trusted host evidence is not bound to this exact main candidate.");
     }
     const expected = Array.from({ length: 10 }, (_, index) => `HOST-${String(index + 1).padStart(3, "0")}`);
     const seen = new Set();
     for (const item of evidence.cases ?? []) {
-      if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate host case.");
+      if (!expected.includes(item.test_id) || seen.has(item.test_id)) throw new Error("Unknown or duplicate trusted host case.");
       seen.add(item.test_id);
-      if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) {
-        throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
+      if (item.status !== "PASS" || !item.evidence || !item.timestamp ||
+          Number.isNaN(Date.parse(item.timestamp)) || !item.environment ||
+          item.environment.candidate_sha !== process.env.GITHUB_SHA) {
+        throw new Error(`Trusted host case is not a fully evidenced PASS: ${item.test_id}`);
       }
     }
     if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
     copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-    console.log("PASS: all ten trusted host cases verified against the exact main candidate tree.");
+    console.log("PASS: all ten trusted host cases verified for the exact main candidate.");
   '
-  HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
+  HOST_EVIDENCE_CANDIDATE_SHA="$CANDIDATE_SHA"
 elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
   bash -n scripts/provision-host-acceptance.sh
   rm -rf /tmp/nexbridge-host-venv

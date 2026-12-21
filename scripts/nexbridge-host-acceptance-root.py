@@ -497,6 +497,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
         root_user = account("root")
         properties = systemd_properties(root_user, root, workspace, env, home_override=root / "home-nafis")
         properties.append("--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID")
+        properties.append("--property=AmbientCapabilities=CAP_SETUID CAP_SETGID")
         command = [
             "/usr/bin/systemd-run", "--system", "--no-block", f"--unit={unit}",
             *properties, "--", "/usr/bin/setpriv",

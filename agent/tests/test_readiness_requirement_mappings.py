@@ -37,7 +37,9 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
     def test_os_002_peer_credentials_are_kernel_derived(self) -> None:
         """TEST-ID: OS-002"""
         self._run_existing_case(UnixIPCTest("test_reads_kernel_peer_credentials"))
-        self._run_existing_case(UnixIPCTest("test_rejects_wrong_peer_uid"))
+        self._run_existing_case(
+            WorkspaceExecutorRequestHandlerTests("test_real_unix_socket_rejects_kernel_peer_with_unconfigured_uid")
+        )
 
     def test_run_004_project_store_delivers_bound_workspace_descriptor(self) -> None:
         """TEST-ID: RUN-004"""

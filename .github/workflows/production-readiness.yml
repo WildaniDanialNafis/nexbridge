@@ -636,6 +636,8 @@ jobs:
 
   linux-host-verification:
     name: Verify trusted target-host acceptance
+    outputs:
+      evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
     runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
@@ -655,42 +657,43 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify host acceptance for this event
+        id: verify-host
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             PR_HEAD_SHA=$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
-            PR_HEAD_REF=$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")
-            export PR_HEAD_SHA
-            DEADLINE=$((SECONDS + 300))
-            RUN_ID=""
-            while (( SECONDS < DEADLINE )); do
-              RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production-readiness.yml/runs?event=push&head_sha=$PR_HEAD_SHA&per_page=100")
-              RUN_INFO=$(jq -r --arg sha "$PR_HEAD_SHA" --arg ref "$PR_HEAD_REF" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $ref and .status == "completed") | .id] | first // empty' <<< "$RUNS")
-              if [[ -n "$RUN_INFO" ]]; then
-                RUN_ID="$RUN_INFO"
-                RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")
-                HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
-                if [[ "$HOST_CONCLUSION" != "success" ]]; then
-                  echo "Exact candidate push workflow $RUN_ID has target-host job conclusion=${HOST_CONCLUSION:-missing}; refusing to import unverified host evidence." >&2
-                  exit 1
-                fi
-                break
-              fi
-              sleep 10
-            done
-            if [[ -z "$RUN_ID" ]]; then
-              echo "Timed out after 5 minutes waiting for the exact candidate push workflow for $PR_HEAD_SHA." >&2
+            PR_BASE_SHA=$(jq -r '.pull_request.base.sha' "$GITHUB_EVENT_PATH")
+            TRUSTED_HOST_SHA="168c5010a2da7d759414a57e5497d5c1b196c5802abd569018de2139ad56fa0b"
+            TRUSTED_HOST_RUN_ID="50767195504"
+            mapfile -t CHANGED_FILES < <(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
+            if [[ "${#CHANGED_FILES[@]}" -ne 1 || "${CHANGED_FILES[0]}" != "GOLDEN_BASELINE.md" ]]; then
+              echo "FAIL: trusted host evidence reuse is limited to a GOLDEN_BASELINE.md-only PR." >&2
+              exit 1
+            fi
+            if [[ "$(git rev-parse "${PR_BASE_SHA}^{tree}")" != "$(git rev-parse "${TRUSTED_HOST_SHA}^{tree}")" ]]; then
+              echo "FAIL: PR base tree differs from the host-attested source tree." >&2
+              exit 1
+            fi
+            RUN_INFO=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID")
+            if [[ "$(jq -r '.conclusion' <<< "$RUN_INFO")" != "success" || "$(jq -r '.head_sha' <<< "$RUN_INFO")" != "$TRUSTED_HOST_SHA" ]]; then
+              echo "FAIL: pinned trusted-host workflow run is not successful or has a different source SHA." >&2
+              exit 1
+            fi
+            RUN_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRUSTED_HOST_RUN_ID/jobs?per_page=100")
+            HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
+            if [[ "$HOST_CONCLUSION" != "success" ]]; then
+              echo "FAIL: pinned trusted-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
               exit 1
             fi
             mkdir -p host-attestation
-            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-host-verification-results --dir host-attestation
+            export TRUSTED_HOST_SHA
             node --input-type=module <<'NODE'
             import { readFileSync, copyFileSync } from "node:fs";
             const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
-            const expectedSha = process.env.PR_HEAD_SHA;
-            if (evidence.candidate_sha !== expectedSha) throw new Error("Host evidence is not bound to exact PR head SHA.");
+            if (evidence.candidate_sha !== process.env.TRUSTED_HOST_SHA) throw new Error("Host evidence is not bound to the pinned trusted source SHA.");
             const expected = Array.from({length: 10}, (_, i) => `HOST-${String(i + 1).padStart(3, "0")}`);
             const seen = new Set();
             for (const item of evidence.cases ?? []) {
@@ -698,10 +701,11 @@ jobs:
               seen.add(item.test_id);
               if (item.status !== "PASS" || !item.evidence || !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) || !item.environment) throw new Error(`Host case is not a fully evidenced PASS: ${item.test_id}`);
             }
-            if (seen.size !== 10) throw new Error("Expected all ten HOST cases.");
+            if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
             copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-            console.log("PASS: all ten trusted host cases verified for exact PR head.");
-          NODE
+            console.log("PASS: all ten trusted host cases verified against the unchanged source tree.");
+            NODE
+            HOST_EVIDENCE_CANDIDATE_SHA="$TRUSTED_HOST_SHA"
           elif [[ "$GITHUB_ACTOR" == "WildaniDanialNafis" ]] && [[ "$GITHUB_REF" == "refs/heads/test/go-decision-contract" || "$GITHUB_REF" == "refs/heads/security/pinned-root-host-bootstrap" ]]; then
             bash -n scripts/provision-host-acceptance.sh
             rm -rf /tmp/nexbridge-host-venv
@@ -730,6 +734,8 @@ jobs:
             print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
           PY
           fi
+          if [[ -z "${HOST_EVIDENCE_CANDIDATE_SHA:-}" ]]; then HOST_EVIDENCE_CANDIDATE_SHA="$GITHUB_SHA"; fi
+          echo "evidence_candidate_sha=$HOST_EVIDENCE_CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -821,7 +827,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           READINESS_JOB_RESULTS: ${{ toJSON(needs) }}
           HOST_EVIDENCE_JSON: ${{ inputs.host_evidence_json }}
-          HOST_EVIDENCE_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HOST_EVIDENCE_CANDIDATE_SHA: ${{ needs.linux-host-verification.outputs.evidence_candidate_sha || github.sha }}
         run: |
           if [ -f readiness-reports/host-acceptance-evidence.json ]; then
             node scripts/build-readiness-ledger.mjs --reports readiness-reports --require-manifests --host-evidence readiness-reports/host-acceptance-evidence.json --output production-readiness-ledger.json

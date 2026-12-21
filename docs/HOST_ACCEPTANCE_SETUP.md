@@ -40,7 +40,7 @@ After the one-time apply, run:
 sudo bash scripts/provision-host-acceptance.sh --check --owner nafis
 ```
 
-The second command is intentionally expected to reject the incomplete argument list; it only checks that the scoped sudoers rule resolves to the root-owned helper. The actual workflow invokes the helper with its exact workspace, candidate SHA, and disposable test interpreter.
+The workflow invokes the helper with its exact workspace, candidate SHA, and disposable test interpreter.
 
 Then open **Actions → NexBridge Production Readiness → Run workflow**, select `test/go-decision-contract`, and start the workflow. The trusted workflow-dispatch path executes the isolated host acceptance suite.
 

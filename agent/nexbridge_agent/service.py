@@ -221,6 +221,65 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     finally:
         process_table.shutdown()
 
+
+def _prepare_project_store_socket_parent(parent: Path, *, expected_gid: int) -> None:
+    info = parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or parent.is_symlink() or info.st_uid != os.geteuid():
+        raise PermissionError("Project Store socket runtime directory must be a real service-owned directory.")
+    reject_extended_acl(parent, "Project Store socket runtime directory")
+    if info.st_gid != expected_gid:
+        os.chown(parent, -1, expected_gid, follow_symlinks=False)
+    os.chmod(parent, 0o710, follow_symlinks=False)
+    verified = parent.lstat()
+    if verified.st_uid != os.geteuid() or verified.st_gid != expected_gid or stat.S_IMODE(verified.st_mode) != 0o710:
+        raise PermissionError("Project Store socket runtime directory ownership or mode is invalid.")
+
+
+def _create_project_store_ready_marker(path: Path) -> tuple[int, int]:
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        0o444,
+    )
+    try:
+        payload = f"pid={os.getpid()}\\n".encode("ascii")
+        if os.write(descriptor, payload) != len(payload):
+            raise OSError("Project Store readiness marker write was incomplete.")
+        os.fchmod(descriptor, 0o444)
+        os.fsync(descriptor)
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o444:
+            raise PermissionError("Project Store readiness marker ownership or mode is invalid.")
+        identity = (info.st_dev, info.st_ino)
+    finally:
+        os.close(descriptor)
+    parent_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        os.fsync(parent_fd)
+    finally:
+        os.close(parent_fd)
+    return identity
+
+
+def _remove_project_store_ready_marker(path: Path, identity: tuple[int, int] | None) -> None:
+    if identity is None:
+        return
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.geteuid()
+        and (info.st_dev, info.st_ino) == identity
+    ):
+        path.unlink()
+        parent_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+
 def run_project_store(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = load_project_store_config(values)
@@ -242,6 +301,11 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
     validate_named_group_id("nexbridge-project-write", config.project_write_gid)
     _require_group(config.workspace_gid, "workspace")
     _require_group(config.project_write_gid, "project-write")
+
+    _prepare_project_store_socket_parent(config.socket_path.parent, expected_gid=config.socket_gid)
+    _prepare_project_store_socket_parent(config.executor_socket_path.parent, expected_gid=config.workspace_gid)
+    if config.ready_marker.exists() or config.ready_marker.is_symlink():
+        raise FileExistsError("Project Store readiness marker already exists; stale readiness requires explicit inspection.")
 
     store = ProjectStore(
         source_root=config.source_root,
@@ -265,26 +329,57 @@ def run_project_store(env: dict[str, str] | None = None) -> None:
         executor_uid=config.executor_uid,
         socket_gid=config.workspace_gid,
     )
-    signal.signal(signal.SIGTERM, lambda _signum, _frame: (broker_server.stop(), executor_server.stop()))
-    signal.signal(signal.SIGINT, lambda _signum, _frame: (broker_server.stop(), executor_server.stop()))
-    executor_thread = threading.Thread(
-        target=executor_server.serve_forever,
-        name="nexbridge-project-store-executor-socket",
-        daemon=True,
+    stop_requested = threading.Event()
+    server_errors: list[BaseException] = []
+    marker_identity: tuple[int, int] | None = None
+
+    def stop_servers() -> None:
+        stop_requested.set()
+        broker_server.stop()
+        executor_server.stop()
+
+    def serve(server: ProjectStoreUnixServer) -> None:
+        try:
+            server.serve_forever()
+        except BaseException as exc:
+            server_errors.append(exc)
+            stop_servers()
+        finally:
+            if not stop_requested.is_set():
+                stop_servers()
+
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: stop_servers())
+    signal.signal(signal.SIGINT, lambda _signum, _frame: stop_servers())
+    broker_thread = threading.Thread(
+        target=serve, args=(broker_server,),
+        name="nexbridge-project-store-broker-socket", daemon=True,
     )
-    executor_thread.start()
-    if not executor_server.wait_until_ready(5.0):
-        executor_server.stop()
-        executor_thread.join(timeout=5)
-        raise RuntimeError("Project Store Executor socket endpoint failed to become ready.")
-    print("NexBridge Project Store ready; Broker and Executor use separate authenticated sockets.")
+    executor_thread = threading.Thread(
+        target=serve, args=(executor_server,),
+        name="nexbridge-project-store-executor-socket", daemon=True,
+    )
+    threads = (broker_thread, executor_thread)
     try:
-        broker_server.serve_forever()
+        broker_thread.start()
+        executor_thread.start()
+        if not broker_server.wait_until_ready(5.0) or not executor_server.wait_until_ready(5.0):
+            raise RuntimeError("Project Store Broker and Executor socket endpoints did not both become ready.")
+        marker_identity = _create_project_store_ready_marker(config.ready_marker)
+        print("NexBridge Project Store ready; both authenticated sockets are live and the readiness marker is published.")
+        while not stop_requested.wait(0.25):
+            if not all(thread.is_alive() for thread in threads):
+                stop_servers()
+                break
     finally:
-        executor_server.stop()
-        executor_thread.join(timeout=5)
-        if executor_thread.is_alive():
-            raise RuntimeError("Project Store Executor socket server did not stop cleanly.")
+        stop_servers()
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join(timeout=5)
+        _remove_project_store_ready_marker(config.ready_marker, marker_identity)
+    if any(thread.is_alive() for thread in threads):
+        raise RuntimeError("Project Store socket server did not stop cleanly.")
+    if server_errors:
+        raise RuntimeError("Project Store socket server terminated unexpectedly.") from server_errors[0]
 
 
 def run_broker(env: dict[str, str] | None = None) -> None:

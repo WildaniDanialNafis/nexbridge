@@ -1,5 +1,54 @@
 # NexBridge Golden Baseline
 
+> **Current Golden Baseline — accepted 2026-12-21**
+>
+> - Repository: `WildaniDanialNafis/nexbridge`
+> - Canonical branch: `main` (protected)
+> - Immutable baseline commit: `642bc3225d8f2ebc0d180da5b04e716fc565448850a242c04cf2d42a742174c3`
+> - Establishing change: [PR #72](https://github.com/WildaniDanialNafis/nexbridge/pull/72), merged
+> - Branch inventory after cleanup: `main` only; no other remote branches
+> - Production deployment: **not performed**
+>
+> This commit is the accepted comparison point for future development. Do not amend, reset, rebase over, force-push, or otherwise rewrite it. Do not silently replace this baseline. Any future baseline change requires explicit Product Owner acceptance after evidence-based validation.
+
+## Current engineering and readiness evidence (2026-12-21)
+
+The accepted baseline is the consolidated result of PR #72. The recorded final validation evidence for that consolidation is:
+
+- GitHub PR readiness: [workflow run](https://github.com/WildaniDanialNafis/nexbridge/actions/runs/50767195504) — 24/24 check runs passed, zero annotations.
+- Production Readiness: 11/11 jobs passed.
+- Readiness ledger: 141/141 PASS, 0 FAIL, 0 BLOCKED, 0 NOT RUN.
+- Test suite: 538 testcases, 0 failures, 0 errors, 0 skipped.
+- ESLint: 0 warnings.
+- Local QA suite: passed.
+- Dependency audit: no unresolved moderate-or-higher vulnerabilities.
+
+These results support the engineering/readiness baseline represented by the pinned commit. They do not mean the application has been deployed to production or that a production deployment has been approved.
+
+## Baseline invariants and change control
+
+1. Treat the pinned commit above as the immutable regression-comparison point.
+2. Keep `main` as the canonical integration branch. It is currently marked protected by GitHub.
+3. Deliver subsequent code changes through pull requests; do not push routine implementation directly to `main`.
+4. Require relevant CI, security, regression, and readiness checks to pass before merge. A skipped, blocked, missing, or warning-producing required check is not a PASS.
+5. Compare behavior and test outcomes against this baseline. Any regression must be explained and resolved or explicitly accepted by the Product Owner.
+6. Do not rewrite history, force-push, reset, or silently replace the baseline.
+7. A new Golden Baseline requires explicit Product Owner acceptance after review of complete validation evidence.
+8. Staging and production deployment are separate from this source baseline. No production deployment is authorized by this record.
+
+Follow the repository's detailed controls:
+- [Baseline protection](docs/BASELINE_PROTECTION.md)
+- [Change control](docs/CHANGE_CONTROL.md)
+- [Feature compatibility contract](docs/FEATURE_COMPATIBILITY.md)
+- [Regression test plan](docs/REGRESSION_TEST_PLAN.md)
+- [AI agent rules](docs/AI_AGENT_RULES.md)
+
+---
+
+## Historical operational staging baseline (2026-12-19)
+
+The following record is retained as historical evidence and is not replaced by the newer engineering baseline.
+
 **Status:** Accepted operational Golden Baseline  
 **Accepted:** 2026-12-19  
 **Repository:** `WildaniDanialNafis/nexbridge`  

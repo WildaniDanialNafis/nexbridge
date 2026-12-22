@@ -99,7 +99,7 @@ jobs:
           set -euo pipefail
           rm -rf /tmp/nexbridge-host-venv
           python -m venv /tmp/nexbridge-host-venv
-          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
           /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
 
       - name: Validate fixture preflight without changing host configuration

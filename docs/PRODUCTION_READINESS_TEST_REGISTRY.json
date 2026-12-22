@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "4d43313e7879b0f81b631b540d91f520bbbda322f89563dafc3639cf06930161",
+  "matrix_blob_sha": "1bcaf4279cbbd265ea505a47de5533f3a55cd8e2c3820f31463db7168d4c361d",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -2893,7 +2893,7 @@
     {
       "test_id": "HOST-010",
       "priority": "High",
-      "requirement": "Workspace execution fails closed when system-manager preflight or workspace-FD validation fails",
+      "requirement": "Root helper rejects invalid workspace-FD/record bindings and system-manager property failures without fallback",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",

@@ -55,3 +55,12 @@ test("COMP-GO-004 rejects a tampered component evidence file", async t => {
   const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", data.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
 });
+
+test("COMP-GO-005 preserves every referenced trusted-host evidence file across artifact handoff", async () => {
+  const handoff = await (await import("node:fs/promises")).readFile("scripts/verify-host-acceptance-event.sh", "utf8");
+  const workflow = await (await import("node:fs/promises")).readFile(".github/workflows/production-readiness.yml", "utf8");
+  for (const file of ["runner-identity.json", "agent-host-acceptance.junit"]) {
+    assert.ok(handoff.includes('copyFileSync("host-attestation/" + file, file)'), "handoff must copy " + file);
+    assert.ok(workflow.includes("            " + file + "\\n"), "downstream artifact must include " + file);
+  }
+});

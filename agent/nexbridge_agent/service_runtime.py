@@ -627,6 +627,8 @@ class SystemManagerExecutorSandbox(ExecutorCommandSandbox):
     def verify(self, project_path: Path, *, timeout_seconds: int = 35) -> None:
         project = Path(project_path).resolve(strict=True)
         cache = self.cache_for(project)
+        # Materialize and validate sibling caches before the helper hides them.
+        self._hidden_paths_for(project)
         command = [
             str(self.sudo_path), "-n", str(self.helper_path),
             "--verify", "--project", str(project), "--cache", str(cache),

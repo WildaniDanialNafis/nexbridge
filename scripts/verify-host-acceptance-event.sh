@@ -129,7 +129,6 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     --name "linux-host-verification-${CANDIDATE_SHA}" --dir host-attestation
   node --input-type=module -e '
     import { readFileSync, copyFileSync } from "node:fs";
-    const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
     const component = JSON.parse(readFileSync("host-attestation/component-go-evidence.json", "utf8"));
     if (component.repository !== process.env.GITHUB_REPOSITORY ||
         component.candidate_sha !== process.env.GITHUB_SHA || component.schema_version !== 1) {
@@ -158,6 +157,7 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     }
     if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
     copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
+    copyFileSync("host-attestation/component-go-evidence.json", "component-go-evidence.json");
     console.log("PASS: all ten trusted host cases verified for the exact main candidate.");
   '
   HOST_EVIDENCE_CANDIDATE_SHA="$CANDIDATE_SHA"

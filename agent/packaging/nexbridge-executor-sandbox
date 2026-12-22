@@ -351,34 +351,37 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
 
     unit = f"{_SCOPE_PREFIX}{process_id}.scope"
     systemctl = _trusted_executable(str(_SYSTEMCTL), "systemctl")
-    try:
-        description = subprocess.run(
-            [str(systemctl), "show", "--property=Description", "--value", unit],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        fail("systemd scope identity could not be inspected")
-    if description.returncode != 0:
-        fail("systemd scope identity inspection failed")
-    actual_description = description.stdout.decode("utf-8", errors="replace").strip()
-    if not actual_description:
-        return
-    if actual_description != f"NexBridge workspace process {process_id}":
-        fail("systemd scope does not belong to this NexBridge process ID")
+    environment = {"PATH": "/usr/bin:/bin", "LANG": "C"}
 
-    try:
-        initial_state = subprocess.run(
-            [str(systemctl), "show", "--property=ActiveState", "--value", unit],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        fail("systemd scope activity could not be inspected")
-    if initial_state.returncode != 0:
-        fail("systemd scope activity inspection failed")
-    active_state = initial_state.stdout.decode("utf-8", errors="replace").strip()
-    if active_state in {"", "inactive", "failed"}:
+    def show(property_name: str) -> str | None:
+        try:
+            result = subprocess.run(
+                [str(systemctl), "show", f"--property={property_name}", "--value", unit],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=environment, timeout=3, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            fail("systemd scope state could not be inspected")
+        value = result.stdout.decode("utf-8", errors="replace").strip()
+        if result.returncode != 0:
+            detail = result.stderr.decode("utf-8", errors="replace").lower()
+            if "could not be found" in detail or "not found" in detail or value == "not-found":
+                return None
+            fail("systemd scope state inspection failed")
+        return value or None
+
+    load_state = show("LoadState")
+    if load_state in {None, "not-found"}:
+        return
+    if load_state != "loaded":
+        fail("systemd scope has an unexpected load state")
+    description = show("Description")
+    if description is None:
+        return
+    if description != f"NexBridge workspace process {process_id}":
+        fail("systemd scope does not belong to this NexBridge process ID")
+    active_state = show("ActiveState")
+    if active_state in {None, "inactive", "failed"}:
         return
     if active_state not in {"active", "activating", "deactivating"}:
         fail("systemd scope returned an unexpected activity state")
@@ -387,47 +390,34 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
         result = subprocess.run(
             [str(systemctl), "kill", "--kill-whom=all", f"--signal=SIG{signal_name}", unit],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=5, check=False,
+            env=environment, timeout=5, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         fail("systemd scope signal could not be delivered")
     if result.returncode != 0:
-        # The transient scope may have disappeared between inspection and signal.
-        try:
-            current = subprocess.run(
-                [str(systemctl), "show", "--property=Description", "--value", unit],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            fail("systemd scope state could not be rechecked")
-        if current.returncode != 0:
-            fail("systemd scope state could not be rechecked")
-        if current.stdout.strip():
-            current_state = subprocess.run(
-                [str(systemctl), "show", "--property=ActiveState", "--value", unit],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
-            )
-            current_active_state = current_state.stdout.decode("utf-8", errors="replace").strip()
-            if current_state.returncode != 0 or current_active_state not in {"", "inactive", "failed"}:
-                detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
-                fail("systemd scope signal failed" + (f": {detail}" if detail else ""))
+        current_load = show("LoadState")
+        if current_load in {None, "not-found"}:
+            return
+        if current_load != "loaded":
+            fail("systemd scope load state changed unexpectedly")
+        current_state = show("ActiveState")
+        if current_state not in {None, "inactive", "failed"}:
+            detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
+            fail("systemd scope signal failed" + (f": {detail}" if detail else ""))
 
     if signal_name == "KILL":
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            try:
-                state = subprocess.run(
-                    [str(systemctl), "show", "--property=ActiveState", "--value", unit],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                fail("systemd scope termination state could not be verified")
-            active_state = state.stdout.decode("utf-8", errors="replace").strip()
-            if state.returncode == 0 and active_state in {"", "inactive", "failed"}:
+            current_load = show("LoadState")
+            if current_load in {None, "not-found"}:
                 return
+            if current_load != "loaded":
+                fail("systemd scope load state changed unexpectedly")
+            current_state = show("ActiveState")
+            if current_state in {None, "inactive", "failed"}:
+                return
+            if current_state not in {"active", "activating", "deactivating"}:
+                fail("systemd scope returned an unexpected activity state")
             time.sleep(0.05)
         fail("systemd scope remained active after SIGKILL")
 

@@ -62,6 +62,31 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_fixed_preflight_uses_authenticated_workspace_fd_and_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch(
+                    "nexbridge_agent.workspace_process_launcher.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 0, b"", b""),
+                ) as run:
+                    workspace_process_launcher.verify_workspace_sandbox(descriptor)
+                command = run.call_args.args[0]
+                self.assertEqual(command[0:4], [
+                    "/usr/bin/sudo", "-n", "/usr/local/libexec/nexbridge-executor-sandbox", "--verify"
+                ])
+                self.assertEqual(command[4:6], ["--workspace-pid", str(os.getpid())])
+                self.assertEqual(command[6:8], ["--workspace-fd", str(descriptor)])
+                self.assertNotIn("--", command)
+                with patch(
+                    "nexbridge_agent.workspace_process_launcher.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 126, b"", b"property rejected"),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "property rejected"):
+                        workspace_process_launcher.verify_workspace_sandbox(descriptor)
+            finally:
+                os.close(descriptor)
+
     def test_spawn_waits_until_root_helper_pins_workspace_fd(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)

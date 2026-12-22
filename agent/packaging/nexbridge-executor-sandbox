@@ -54,7 +54,9 @@ _PROBE = (
     " try: os.stat(name)\n"
     " except OSError: continue\n"
     " raise SystemExit('protected host path is accessible: '+name)\n"
-    "fd=os.open('/etc/passwd',os.O_WRONLY) if False else None\n"
+    "try: fd=os.open('/etc/passwd',os.O_WRONLY)\n"
+    "except OSError: pass\n"
+    "else: os.close(fd); raise SystemExit('host system files remained writable')\n"
 )
 
 def reject_extended_acl(path: Path, label: str) -> None:

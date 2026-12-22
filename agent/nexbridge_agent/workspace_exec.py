@@ -52,10 +52,14 @@ def _verify_system_manager_scope(hidden_paths: list[str]) -> None:
 
     for path in hidden_paths:
         try:
-            os.stat(path)
+            descriptor = os.open(
+                path,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0),
+            )
         except OSError:
             continue
-        raise PermissionError(f"System-manager scope exposed protected host path: {path}")
+        os.close(descriptor)
+        raise PermissionError(f"System-manager scope exposed protected host directory: {path}")
 
 
 def main() -> int:

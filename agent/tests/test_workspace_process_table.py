@@ -1003,5 +1003,99 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
 
 
+    def test_start_persists_recovery_reservation_before_launcher_invocation(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            table = WorkspaceProcessTable(history_path=history_path)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+
+            def starter(*, workspace_fd, argv, environment, process_id):
+                import sqlite3
+                with sqlite3.connect(history_path) as database:
+                    row = database.execute(
+                        "SELECT status, pid, scope_managed FROM workspace_processes WHERE process_id = ?",
+                        (process_id,),
+                    ).fetchone()
+                self.assertEqual(row, ("starting", 0, 1))
+                return _test_workspace_process_starter(
+                    workspace_fd=workspace_fd,
+                    argv=argv,
+                    environment=environment,
+                    process_id=process_id,
+                )
+
+            try:
+                with patch(
+                    "nexbridge_agent.workspace_process_table.start_workspace_process",
+                    side_effect=starter,
+                ):
+                    started = table.start(
+                        identity=identity(),
+                        workspace_fd=fd,
+                        argv=["/usr/bin/python3", "-c", "print('reservation-ok')"],
+                        environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                    )
+            finally:
+                os.close(fd)
+
+            deadline = time.monotonic() + 3
+            result = table.read(process_id=str(started["process_id"]), identity=identity())
+            while result["status"] == "running" and time.monotonic() < deadline:
+                time.sleep(0.01)
+                result = table.read(process_id=str(started["process_id"]), identity=identity())
+            self.assertEqual(result["status"], "completed")
+            table.shutdown()
+
+    def test_starting_history_is_cleaned_and_remains_recoverable(self) -> None:
+        from unittest.mock import patch
+        import signal
+
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            WorkspaceProcessTable(history_path=history_path)
+            process_id = "process_1234567890"
+            import sqlite3
+            with sqlite3.connect(history_path) as database:
+                database.execute(
+                    """
+                    INSERT INTO workspace_processes (
+                        process_id, workspace_id, project_id, snapshot_id,
+                        snapshot_digest, source_generation, script, package_manager,
+                        pid, scope_managed, started_at_utc, status, exit_code,
+                        output_json, next_sequence
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        process_id, identity().workspace_id, identity().project_id,
+                        identity().snapshot_id, identity().snapshot_digest,
+                        identity().source_generation, "dev", "npm", 0, 1,
+                        "2026-12-23T00:00:00+00:00", "starting", None, "[]", 1,
+                    ),
+                )
+
+            with patch(
+                "nexbridge_agent.workspace_process_table.signal_workspace_process"
+            ) as cleanup:
+                recovered = WorkspaceProcessTable(history_path=history_path)
+            cleanup.assert_called_once_with(process_id, signal.SIGKILL)
+            self.assertEqual(
+                recovered.read(process_id=process_id, identity=identity())["status"],
+                "interrupted",
+            )
+
+            with patch(
+                "nexbridge_agent.workspace_process_table.signal_workspace_process"
+            ) as retry_cleanup:
+                recovered_again = WorkspaceProcessTable(history_path=history_path)
+            retry_cleanup.assert_called_once_with(process_id, signal.SIGKILL)
+            self.assertEqual(
+                recovered_again.read(process_id=process_id, identity=identity())["status"],
+                "interrupted",
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()

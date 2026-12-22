@@ -23,7 +23,7 @@ for (let index = 1; index <= 10; index++) {
   const id = "HOST-" + String(index).padStart(3, "0");
   if (hostCases.get(id)?.status !== "PASS") fail("Required host acceptance did not PASS: " + id);
 }
-const suite = [...agentXml.matchAll(/<testsuite\\b([^>]*)>/g)].map(match => match[1]);
+const suite = [...agentXml.matchAll(/<testsuite\b([^>]*)>/g)].map(match => match[1]);
 if (!suite.length) fail("Agent JUnit report contains no testsuite.");
 const attributes = suite.map(value => Object.fromEntries([...value.matchAll(/([a-zA-Z_]+)="([0-9]+)"/g)].map(match => [match[1], Number(match[2])])));
 const totals = attributes.reduce((sum, item) => ({
@@ -71,5 +71,5 @@ const evidence = {
     },
   },
 };
-await writeFile("component-go-evidence.json", JSON.stringify(evidence, null, 2) + "\\n");
+await writeFile("component-go-evidence.json", JSON.stringify(evidence, null, 2) + "\n");
 console.log("PASS: Runner, Agent, Executor and host integration GO evidence built for " + candidateSha);

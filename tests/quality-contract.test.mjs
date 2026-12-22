@@ -6,6 +6,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const root = process.cwd();
+const python = existsSync(path.join(root, "agent", ".venv", "bin", "python"))
+  ? path.join(root, "agent", ".venv", "bin", "python")
+  : "/usr/bin/python3";
 function run(command, args, timeout = 900_000) {
   const result = spawnSync(command, args, {
     cwd: root,
@@ -55,7 +58,7 @@ test("QUAL-001 Full repository QA passes on the exact candidate SHA", async () =
 });
 
 test("QUAL-002 All Python Agent tests pass with warnings treated as errors", { timeout: 600_000 }, () => {
-  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run(python, ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
 });
 
 test("QUAL-003 Python compileall passes with warnings treated as errors", () => {
@@ -129,6 +132,7 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(hostDispatch, /sudo -n|security\/pinned-root-host-bootstrap/);
   assert.match(trustedWorkflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(trustedWorkflow, /require_ancestor "Candidate commit" "\$CANDIDATE_SHA" "\$MAIN_SHA"/);
+  assert.match(trustedWorkflow, /require_equal "Dispatch candidate\/current main" "\$GITHUB_SHA" "\$MAIN_SHA"/);
   assert.match(trustedWorkflow, /require_commit "Workflow source SHA" "\$GITHUB_WORKFLOW_SHA"/);
   assert.match(trustedWorkflow, /SOURCE_WORKFLOW_BLOB="\$\(git rev-parse "\$GITHUB_WORKFLOW_SHA:\.github\/workflows\/trusted-host-acceptance\.yml"\)"/);
   assert.match(trustedWorkflow, /require_equal "Workflow source file blob" "\$SOURCE_WORKFLOW_BLOB" "\$CANDIDATE_WORKFLOW_BLOB"/);
@@ -160,7 +164,9 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });
 
-test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", () => {
+test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", {
+  skip: process.env.GITHUB_ACTIONS !== "true",
+}, () => {
   const sha = process.env.GITHUB_SHA;
   assert.match(sha ?? "", /^[a-f0-9]{40,64}$/i);
   const checkedOut = run("git", ["rev-parse", "HEAD"]).stdout.trim();
@@ -172,6 +178,6 @@ test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate a
 
 test("BASE-008 Full repository QA passes on the candidate SHA", { timeout: 1_200_000 }, () => {
   run("npm", ["run", "qa:ci"]);
-  run("/usr/bin/python3", ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
+  run(python, ["-W", "error", "-m", "pytest", "agent/tests", "-q"], 600_000);
   run("/usr/bin/python3", ["-W", "error", "-m", "compileall", "-q", "agent/nexbridge_agent", "agent/tests"]);
 });

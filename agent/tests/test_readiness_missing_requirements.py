@@ -111,6 +111,7 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
             environment = dict(os.environ)
             environment["PYTHONPATH"] = str(repository_root / "agent")
             environment["PYTHONNOUSERSITE"] = "1"
+            base_python = getattr(sys, "_base_executable", sys.executable)
             try:
                 result = subprocess.run(
                     [
@@ -119,7 +120,7 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
                         "nexbridge_agent.workspace_exec",
                         str(workspace_fd),
                         "--",
-                        sys.executable,
+                        base_python,
                         "-c",
                         "import os; print(os.geteuid())",
                     ],

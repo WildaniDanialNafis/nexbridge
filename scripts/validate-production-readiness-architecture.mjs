@@ -9,7 +9,10 @@ const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
 const trustedHostWorkflowPath = ".github/workflows/trusted-host-acceptance.yml";
 const trustedHostInventoryPath = ".github/workflows/trusted-host-inventory.yml";
 const provisionerPath = "scripts/provision-host-acceptance.sh";
-const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory, provisioner] = await Promise.all([
+const componentGoBuilderPath = "scripts/build-component-go-evidence.mjs";
+const componentGoValidatorPath = "scripts/validate-component-go-evidence.mjs";
+const componentGoTestPath = "scripts/validate-component-go-evidence.test.mjs";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory, provisioner, componentGoBuilder, componentGoValidator, componentGoTests] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
@@ -18,7 +21,12 @@ const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trus
   readFile(trustedHostWorkflowPath, "utf8"),
   readFile(trustedHostInventoryPath, "utf8"),
   readFile(provisionerPath, "utf8"),
+  readFile(componentGoBuilderPath, "utf8"),
+  readFile(componentGoValidatorPath, "utf8"),
+  readFile(componentGoTestPath, "utf8"),
 ]);
+
+const hostDispatchVerifier = hostVerificationScript;
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
 // mentioned in prose while accepting all matrix sections, including E2E.
@@ -119,18 +127,38 @@ const trustedHostInventoryValid = trustedHostInventory.includes("branches:\n    
   trustedHostInventory.includes('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"') &&
   !trustedHostInventory.includes("GITHUB_WORKFLOW_SHA") &&
   !trustedHostInventory.includes("test/go-decision-contract");
+const componentGoContractValid =
+  componentGoBuilder.includes("runner_environment === \"self-hosted\"") &&
+  componentGoBuilder.includes("agent-host-acceptance") &&
+  componentGoBuilder.includes("HOST-003") &&
+  componentGoValidator.includes("--require-go") &&
+  componentGoValidator.includes("createHash(\"sha256\")") &&
+  componentGoTests.includes("COMP-GO-001") &&
+  componentGoTests.includes("COMP-GO-004") &&
+  trustedHostWorkflow.includes("Verify self-hosted Runner identity and service") &&
+  trustedHostWorkflow.includes("actions.runner.WildaniDanialNafis-nexbridge.nafis.service") &&
+  trustedHostWorkflow.includes("Run complete Agent suite on trusted Ubuntu host") &&
+  trustedHostWorkflow.includes("Build candidate-bound component GO evidence") &&
+  trustedHostWorkflow.includes("component-go-evidence.json") &&
+  hostDispatchVerifier.includes("host-attestation/component-go-evidence.json") &&
+  hostDispatchVerifier.includes("component-go-evidence.json") &&
+  workflow.includes("component-go-evidence.json") &&
+  workflow.includes("node scripts/validate-component-go-evidence.mjs") &&
+  workflow.includes("node --test scripts/validate-component-go-evidence.test.mjs");
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&
   trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
   trustedHostWorkflow.includes("github.ref == 'refs/heads/main'") &&
   trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
   trustedHostWorkflow.includes('require_equal "Dispatch event SHA" "$GITHUB_SHA" "$CANDIDATE_SHA"') &&
+  trustedHostWorkflow.includes('require_equal "Dispatch candidate/current main" "$GITHUB_SHA" "$MAIN_SHA"') &&
   trustedHostWorkflow.includes("GITHUB_WORKFLOW_SHA") &&
   trustedHostWorkflow.includes("git fetch --no-tags origin main") &&
   trustedHostWorkflow.includes('require_ancestor "Candidate commit" "$CANDIDATE_SHA" "$MAIN_SHA"') &&
   trustedHostWorkflow.includes('require_commit "Workflow source SHA" "$GITHUB_WORKFLOW_SHA"') &&
   trustedHostWorkflow.includes('SOURCE_WORKFLOW_BLOB="$(git rev-parse "$GITHUB_WORKFLOW_SHA:.github/workflows/trusted-host-acceptance.yml")"') &&
   trustedHostWorkflow.includes('require_equal "Workflow source file blob" "$SOURCE_WORKFLOW_BLOB" "$CANDIDATE_WORKFLOW_BLOB"') &&
+  !trustedHostWorkflow.includes('git merge-base --is-ancestor "$GITHUB_WORKFLOW_SHA" "$MAIN_SHA"') &&
   trustedHostWorkflow.includes("persist-credentials: false") &&
   trustedHostWorkflow.includes("FETCH_HEAD") &&
   trustedHostWorkflow.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
@@ -228,6 +256,7 @@ if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is no
 if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA dispatched run identity and dedicated host job conclusion.");
 if (!automatedHostDispatchValid) problems.push("Main readiness workflow does not automatically dispatch and await candidate-bound trusted host acceptance.");
 if (!trustedHostWorkflowValid) problems.push("Trusted host workflow is missing exact-candidate checkout, pinned root-controller verification, or candidate-bound evidence upload.");
+if (!componentGoContractValid) problems.push("Runner, Agent, Executor and integration component GO evidence is not fully wired to trusted-host acceptance and the production ledger.");
 if (!trustedHostInventoryValid) problems.push("Trusted host inventory must run only on protected main with pinned actions and exact-SHA checkout.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
@@ -237,6 +266,7 @@ console.log("Host runbook cases: " + hostIds.length);
 console.log("Test IDs explicitly referenced by executable sources: " + executableIds.size + "/" + ids.length);
 console.log("Full service-graph E2E harness: " + (fullGraphHarnessExists ? "present" : "MISSING"));
 console.log("Controlled host fixture: " + (hostFixtureExists ? "present" : "MISSING"));
+console.log("Runner/Agent/Executor component GO contract: " + (componentGoContractValid ? "wired" : "MISSING"));
 console.log("Machine-readable report wiring: " + (reportWiringValid ? "present" : "MISSING"));
 console.log("Commit-bound evidence ledger: " + (ledgerWired ? "wired" : "MISSING"));
 if (problems.length) {

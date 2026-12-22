@@ -56,6 +56,8 @@ jobs:
         run: node --test scripts/build-test-collection-manifest.test.mjs
       - name: Test evidence ledger and JUnit parser contracts
         run: node --test scripts/build-readiness-ledger.test.mjs
+      - name: Test Runner, Agent and Executor component GO evaluator
+        run: node --test scripts/validate-component-go-evidence.test.mjs
 
   architecture-validation:
     name: Testing architecture integrity and coverage diagnostics
@@ -696,7 +698,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
-          path: host-acceptance-evidence.json
+          path: |
+            host-acceptance-evidence.json
+            component-go-evidence.json
           if-no-files-found: error
  
   main-trusted-host-dispatch:
@@ -730,7 +734,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
-          path: host-acceptance-evidence.json
+          path: |
+            host-acceptance-evidence.json
+            component-go-evidence.json
+            runner-identity.json
+            agent-host-acceptance.junit
           if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger
@@ -790,6 +798,16 @@ jobs:
                   pass
           print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
           PY
+      - name: Validate candidate-bound component GO evidence
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          args=(readiness-reports/component-go-evidence.json --candidate-sha "$CANDIDATE_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
+            args+=(--require-go)
+          fi
+          node scripts/validate-component-go-evidence.mjs "${args[@]}"
       - name: Require zero skipped tests across every JUnit report
         run: |
           python3 - <<'PY'

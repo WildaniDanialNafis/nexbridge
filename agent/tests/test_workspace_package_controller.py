@@ -66,6 +66,9 @@ class WorkspacePackageControllerTests(unittest.TestCase):
             authority=self.authority,
             process_table=self.table,  # type: ignore[arg-type]
         )
+        # Most controller unit tests isolate grant/workspace behavior; the
+        # dedicated launcher tests cover the external system-manager preflight.
+        self.controller._sandbox_verified = True
 
     def _approved_request(self, manifest: bytes | None = None) -> WorkspaceApprovalRequest:
         return WorkspaceApprovalRequest.create(
@@ -114,6 +117,33 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         self.assertNotIn("cwd", self.table.started)
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
+
+    def test_sandbox_preflight_failure_does_not_consume_approval_grant(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        self.controller._sandbox_verified = False
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_bytes(self.raw_manifest)
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", return_value=os.dup(original_fd)),
+                    patch(
+                        "nexbridge_agent.workspace_package_controller.verify_workspace_sandbox",
+                        side_effect=RuntimeError("system-manager policy rejected"),
+                    ),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "policy rejected"):
+                        self.controller.start(
+                            workspace=self.workspace,
+                            request=request,
+                            grant=grant,
+                            argv=self.argv,
+                        )
+            finally:
+                os.close(original_fd)
+        self.assertTrue(self.authority.consume(grant, request))
+        self.assertIsNone(self.table.started)
 
     def test_workspace_descriptor_owner_is_project_store_not_executor(self) -> None:
         request = self._approved_request()

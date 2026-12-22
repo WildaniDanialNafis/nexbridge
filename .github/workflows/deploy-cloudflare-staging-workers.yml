@@ -91,6 +91,20 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
           test "$(git rev-parse HEAD 2>/dev/null || printf '%s' "$SOURCE_REF")" = "$SOURCE_REF"
 
+      - name: Isolate staging Relay Worker name
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("worker/wrangler.toml")
+          text = path.read_text()
+          old = 'name = "nexbridge-relay"'
+          new = 'name = "nexbridge-relay-staging"'
+          if text.count(old) != 1:
+              raise SystemExit(f"Expected exactly one {old!r} in {path}")
+          path.write_text(text.replace(old, new))
+          PY
+
       - name: Deploy isolated staging Relay
         uses: cloudflare/wrangler-action@v4
         with:

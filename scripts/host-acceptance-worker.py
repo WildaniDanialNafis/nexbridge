@@ -614,7 +614,7 @@ async def fail_closed(root: Path) -> None:
         argv = [str(part) for part in command]
         require("/usr/local/libexec/nexbridge-executor-sandbox" in argv and "--verify" in argv,
                 "Fail-closed probe did not invoke the pinned root-owned sandbox helper in verification mode.")
-        return subprocess.CompletedProcess(command, 126, stdout="", stderr="PrivateUsers unavailable")
+        return subprocess.CompletedProcess(command, 126, stdout=b"", stderr=b"PrivateUsers unavailable")
 
     try:
         # Deterministically exercise the Executor preflight's fail-closed path.

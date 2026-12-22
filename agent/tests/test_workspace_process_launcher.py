@@ -265,5 +265,85 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         self.assertNotIn('"--user"', source)
 
 
+    def test_scope_signal_kills_all_control_group_members_and_confirms_inactive(self) -> None:
+        from types import SimpleNamespace
+        import signal
+
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        process_id = "process_1234567890"
+        active_states = iter((b"active", b"inactive"))
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[1] == "show":
+                prop = command[2].split("=", 1)[1]
+                if prop == "LoadState":
+                    return subprocess.CompletedProcess(command, 0, b"loaded", b"")
+                if prop == "Description":
+                    return subprocess.CompletedProcess(
+                        command, 0, f"NexBridge workspace process {process_id}".encode(), b""
+                    )
+                if prop == "ActiveState":
+                    return subprocess.CompletedProcess(command, 0, next(active_states), b"")
+            if command[1] == "kill":
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+            self.fail(f"Unexpected systemctl invocation: {command}")
+
+        with (
+            patch.dict(os.environ, {"SUDO_UID": "993"}),
+            patch.object(namespace["pwd"], "getpwnam", return_value=SimpleNamespace(pw_uid=993, pw_gid=968)),
+            patch.object(namespace["grp"], "getgrnam", return_value=SimpleNamespace(gr_gid=968)),
+            patch.dict(namespace, {"_trusted_executable": lambda _path, _label: Path("/usr/bin/systemctl")}),
+            patch.object(namespace["subprocess"], "run", side_effect=run),
+        ):
+            namespace["_signal_scope"](
+                {"executor_user": "nexbridge-executor", "executor_group": "nexbridge-executor"},
+                process_id,
+                "KILL",
+            )
+
+        kill = next(command for command in calls if command[1] == "kill")
+        self.assertEqual(
+            kill,
+            [
+                "/usr/bin/systemctl", "kill", "--kill-whom=all",
+                "--signal=SIGKILL", f"nexbridge-workspace-{process_id}.scope",
+            ],
+        )
+
+    def test_scope_signal_refuses_a_unit_with_mismatched_description(self) -> None:
+        from types import SimpleNamespace
+
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+
+        def run(command, **kwargs):
+            prop = command[2].split("=", 1)[1]
+            value = b"loaded" if prop == "LoadState" else b"unrelated systemd unit"
+            return subprocess.CompletedProcess(command, 0, value, b"")
+
+        with (
+            patch.dict(os.environ, {"SUDO_UID": "993"}),
+            patch.object(namespace["pwd"], "getpwnam", return_value=SimpleNamespace(pw_uid=993, pw_gid=968)),
+            patch.object(namespace["grp"], "getgrnam", return_value=SimpleNamespace(gr_gid=968)),
+            patch.dict(namespace, {"_trusted_executable": lambda _path, _label: Path("/usr/bin/systemctl")}),
+            patch.object(namespace["subprocess"], "run", side_effect=run) as run_systemctl,
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                namespace["_signal_scope"](
+                    {"executor_user": "nexbridge-executor", "executor_group": "nexbridge-executor"},
+                    "process_1234567890",
+                    "KILL",
+                )
+
+        self.assertEqual(raised.exception.code, 126)
+        self.assertEqual(run_systemctl.call_count, 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()

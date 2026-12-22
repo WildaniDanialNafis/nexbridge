@@ -698,7 +698,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
-          path: host-acceptance-evidence.json
+          path: |
+            host-acceptance-evidence.json
+            component-go-evidence.json
           if-no-files-found: error
  
   main-trusted-host-dispatch:

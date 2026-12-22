@@ -149,6 +149,13 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_invalid_project_and_snapshot_identifiers"))
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_non_normalized_unicode_path_names"))
 
+    def test_iso_007_mount_crossings_are_rejected(self) -> None:
+        """TEST-ID: ISO-007"""
+        from test_project_store import ProjectStoreSnapshotTest
+        self._run_existing_case(
+            ProjectStoreSnapshotTest("test_rejects_bind_mount_crossing_inside_source_project")
+        )
+
     def test_iso_008_snapshot_resource_limits_are_enforced(self) -> None:
         """TEST-ID: ISO-008"""
         from test_project_store import ProjectStoreSnapshotTest

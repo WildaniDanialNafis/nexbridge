@@ -962,5 +962,46 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self.assertEqual(record.exit_code, 0)
 
 
+    def test_shutdown_retries_cleanup_for_failed_scope_after_leader_exit(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import signal
+
+        class ExitedProcess:
+            returncode = 1
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            process=ExitedProcess(),
+            scope_managed=True,
+            status="failed",
+            stop_requested=False,
+            exit_code=1,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+        table._records[record.process_id] = record
+
+        with patch.object(table, "_persist_record"), patch(
+            "nexbridge_agent.workspace_process_table.signal_workspace_process"
+        ) as signal_scope:
+            table.shutdown()
+
+        self.assertEqual(
+            [call.args[1] for call in signal_scope.call_args_list],
+            [signal.SIGTERM, signal.SIGKILL],
+        )
+        self.assertEqual(record.status, "failed")
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -374,11 +374,14 @@ def setup_fixture(root: Path, ids: dict, workspace: Path) -> tuple[socket.socket
     create_dir(root / "broker-restart-grants", owner.pw_uid, owner.pw_gid, 0o700)
     create_dir(root / "broker-restart-run", owner.pw_uid, owner.pw_gid, 0o700)
 
-    # Sandbox fail-closed fixture. The fake backend denies only the mandatory
-    # PrivateUsers property; the actual NexBridge preflight must reject it.
+    # HOST-010 uses disposable root-owned executable metadata fixtures. The
+    # worker mocks the sudo-policy and systemd rejection responses, so it does
+    # not require or alter host sudo alternatives or production helper policy.
     create_dir(root / "fail-closed-project", executor.pw_uid, executor.pw_gid, 0o700)
-    create_dir(root / "fakebin", 0, 0, 0o755)
-    write_file(root / "fakebin" / "systemd-run", "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--property=PrivateUsers=yes\" ]; then\n    echo \"PrivateUsers unavailable\" >&2\n    exit 1\n  fi\ndone\nexit 0\n", 0, 0, 0o755)
+    create_dir(root / "fail-closed-tools", 0, 0, 0o755)
+    write_file(root / "fail-closed-tools" / "sudo", "#!/bin/sh\nexit 0\n", 0, 0, 0o4755)
+    write_file(root / "fail-closed-tools" / "systemd-run", "#!/bin/sh\nexit 0\n", 0, 0, 0o755)
+    write_file(root / "fail-closed-tools" / "nexbridge-executor-sandbox", "#!/bin/sh\nexit 0\n", 0, 0, 0o755)
 
     return listener, unapproved_listener
 

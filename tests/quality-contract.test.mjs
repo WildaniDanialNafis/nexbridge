@@ -117,6 +117,12 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(privilegedDispatch, /uses: actions\/[^@\s]+@v[0-9]/);
   const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");
   const trustedWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
+  const provisioner = await readFile(path.join(root, "scripts/provision-host-acceptance.sh"), "utf8");
+  const expectedControllerBlob = trustedWorkflow.match(/EXPECTED_ROOT_CONTROLLER_BLOB:\s*([a-f0-9]{64})/)?.[1];
+  const provisionerControllerBlob = provisioner.match(/readonly HELPER_GIT_BLOB_SHA256="([a-f0-9]{64})"/)?.[1];
+  assert.ok(expectedControllerBlob, "Trusted workflow must declare a full root-controller blob pin");
+  assert.equal(provisionerControllerBlob, expectedControllerBlob, "Provisioner and trusted workflow must pin the same root-controller blob");
+  assert.match(trustedWorkflow, /grep -Fq "readonly HELPER_GIT_BLOB_SHA256=\\"\$\{EXPECTED_ROOT_CONTROLLER_BLOB\}\\""/);
   assert.match(all, /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/);
   assert.match(hostDispatch, /TRUSTED_HOST_BRANCH="main"/);
   assert.match(hostDispatch, /-f "ref=main"/);

@@ -60,7 +60,7 @@ for (const name of required) {
       }
       const bytes = await verifyFile({path:component.evidence.junit_path,sha256:component.evidence.junit_sha256},"Agent");
       const xml = bytes.toString("utf8");
-      const suites = [...xml.matchAll(/<testsuite\\b([^>]*)>/g)].map(match => match[1]);
+      const suites = [...xml.matchAll(/<testsuite\b([^>]*)>/g)].map(match => match[1]);
       const counts = suites.map(value => Object.fromEntries([...value.matchAll(/([a-zA-Z_]+)="([0-9]+)"/g)].map(match => [match[1], Number(match[2])])));
       const totals = counts.reduce((sum, item) => ({
         tests: sum.tests + (item.tests ?? 0), failures: sum.failures + (item.failures ?? 0),

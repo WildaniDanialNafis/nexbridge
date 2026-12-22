@@ -577,7 +577,11 @@ class WorkspaceProcessTable:
                 self._signal_record(record, signal.SIGKILL)
                 process.wait(timeout=5)
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                signal_error = signal_error or exc
+                signal_error = exc
+            else:
+                # A successful whole-scope SIGKILL supersedes a failed TERM
+                # request: cleanup has now been positively confirmed.
+                signal_error = None
 
         current_thread = threading.current_thread()
         for worker in (record.reader, record.watcher):

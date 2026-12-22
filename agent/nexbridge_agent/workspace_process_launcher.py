@@ -31,6 +31,24 @@ def validate_workspace_sandbox_helper() -> None:
             or not os.access(resolved, os.X_OK)
         ):
             raise PermissionError(f"{label} must be root-owned, non-writable, and executable.")
+    try:
+        permission = subprocess.run(
+            [_SUDO, "-n", "-l", _HELPER],
+            env={"PATH": os.defpath},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Executor sudo policy could not be checked.") from exc
+    if permission.returncode != 0:
+        detail = permission.stderr.decode("utf-8", errors="replace")[-800:].strip()
+        raise PermissionError(
+            "Executor sudo policy does not authorize the fixed sandbox helper."
+            + (f" {detail}" if detail else "")
+        )
 
 
 

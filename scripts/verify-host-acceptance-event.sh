@@ -75,7 +75,18 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   echo "Trusted host acceptance run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}"
   deadline=$((SECONDS + 1200))
   while true; do
-    RUN_INFO=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}")
+    if ! RUN_INFO=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}" 2>&1); then
+      if [[ "$RUN_INFO" == *"HTTP 404"* || "$RUN_INFO" == *"Not Found"* ]]; then
+        if (( SECONDS >= deadline )); then
+          echo "FAIL: trusted host acceptance run remained unavailable after dispatch (run_id=${TRUSTED_HOST_RUN_ID})." >&2
+          exit 1
+        fi
+        sleep 5
+        continue
+      fi
+      echo "FAIL: could not read trusted host acceptance run ${TRUSTED_HOST_RUN_ID}: $RUN_INFO" >&2
+      exit 1
+    fi
     RUN_STATUS=$(jq -r '.status // empty' <<< "$RUN_INFO")
     RUN_CONCLUSION=$(jq -r '.conclusion // empty' <<< "$RUN_INFO")
     if [[ "$RUN_STATUS" == "completed" ]]; then

@@ -11,9 +11,9 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 async function fixture(t, executorStatus = "PASS", candidate = sha) {
   const root = await mkdtemp(path.join(os.tmpdir(), "nexbridge-component-go-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const runnerBytes = JSON.stringify({ service_active: true });
+  const runnerBytes = JSON.stringify({ runner_name: "nafis", runner_environment: "self-hosted", service_active: true, candidate_sha: candidate, service_user: "nafis", process_user: "nafis", process_uid: 1000, expected_uid: 1000 });
   const agentBytes = "<testsuites><testsuite tests=\"3\" failures=\"0\" errors=\"0\" skipped=\"0\"></testsuite></testsuites>";
-  const hostBytes = JSON.stringify({ candidate_sha: candidate, cases: [] });
+  const hostBytes = JSON.stringify({ repository: "WildaniDanialNafis/nexbridge", candidate_sha: candidate, cases: Array.from({length:10}, (_,index) => ({ test_id: "HOST-" + String(index+1).padStart(3,"0"), status: "PASS", evidence: { exit_code: 0 }, environment: { candidate_sha: candidate } })) });
   await Promise.all([
     writeFile(path.join(root, "runner-identity.json"), runnerBytes),
     writeFile(path.join(root, "agent.junit"), agentBytes),
@@ -24,7 +24,7 @@ async function fixture(t, executorStatus = "PASS", candidate = sha) {
     schema_version: 1, repository: "WildaniDanialNafis/nexbridge", candidate_sha: candidate,
     timestamp: "2026-12-22T00:00:00.000Z",
     components: {
-      runner: { status: "PASS", evidence: { path: "runner-identity.json", sha256: digest(runnerBytes) } },
+      runner: { status: "PASS", evidence: { path: "runner-identity.json", sha256: digest(runnerBytes), runner_name: "nafis" } },
       agent: { status: "PASS", evidence: { junit_path: "agent.junit", junit_sha256: digest(agentBytes), tests: 3, failures: 0, errors: 0, skipped: 0, host_test_ids: ["HOST-001","HOST-002"] } },
       executor: { status: executorStatus, evidence: executorStatus === "PASS" ? { host_report_path: "host-acceptance-evidence.json", host_report_sha256: digest(hostBytes), host_test_ids: hostIds } : { candidate_sha: candidate } },
       integration: { status: "PASS", evidence: { host_report_path: "host-acceptance-evidence.json", host_report_sha256: digest(hostBytes), agent_junit_sha256: digest(agentBytes), required_host_cases: 10 } },

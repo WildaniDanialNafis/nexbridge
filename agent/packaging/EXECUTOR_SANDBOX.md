@@ -21,6 +21,10 @@ The trusted `workspace_exec` launcher opens the fixed `/workspace` working direc
 
 Both long-running package scripts and one-shot workspace Git operations use this launcher. The long-running path waits for a helper acknowledgement that the workspace FD has been pinned before the Project Store FD may be closed. A failed helper, invalid workspace record, rejected systemd property, or failed preflight aborts execution; there is no `systemd-run --user` or direct-execution fallback.
 
+## Scope boundary
+
+This system-manager helper is for the production path-free Workspace Executor only. The development Agent path selected by `NEXBRIDGE_EXECUTION_MODE=development` retains its separate user-manager sandbox preflight. This change does not bypass or weaken that development preflight; on hosts where the user manager rejects its required properties, development Agent execution continues to fail closed until that separate development-mode adapter is addressed.
+
 ## Root-owned policy
 
 Install the helper at `/usr/local/libexec/nexbridge-executor-sandbox` (root:root 0755), the policy at `/etc/nexbridge/executor-sandbox.json` (root:root 0600), and the sudoers rule at `/etc/sudoers.d/nexbridge-executor-sandbox` (root:root 0440). Run `install-executor-sandbox.sh` as root, then replace the example numeric IDs and paths with the actual dedicated service identities and Project Store paths.

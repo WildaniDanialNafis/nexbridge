@@ -200,7 +200,7 @@ report = {
             "--", "/usr/bin/true",
         ),
         "systemd_service_private_users": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes", "--", "/usr/bin/true",
         ),

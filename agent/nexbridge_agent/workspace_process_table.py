@@ -392,7 +392,7 @@ class WorkspaceProcessTable:
 
             try:
                 self._signal_record(record, signal.SIGKILL)
-            except OSError:
+            except (OSError, RuntimeError):
                 pass
 
             try:
@@ -430,7 +430,7 @@ class WorkspaceProcessTable:
             timed_out = True
             try:
                 self._signal_record(record, signal.SIGKILL)
-            except OSError:
+            except (OSError, RuntimeError):
                 # Keep the timeout terminal even when signal delivery fails.
                 pass
             try:
@@ -452,6 +452,9 @@ class WorkspaceProcessTable:
                     record.status = "failed"
         if record.reader is not None:
             record.reader.join(timeout=5)
+            if record.reader.is_alive():
+                with record.lock:
+                    record.status = "failed"
         with record.lock:
             record.exit_code = code
             if record.status != "failed":
@@ -508,10 +511,11 @@ class WorkspaceProcessTable:
                 record.status = "stopping"
 
         # Signal first: a history failure must not leave the child running.
+        signal_error: Exception | None = None
         try:
             self._signal_record(record, signal.SIGTERM)
-        except OSError:
-            pass
+        except (OSError, RuntimeError) as exc:
+            signal_error = exc
 
         try:
             self._persist_record(record)
@@ -524,9 +528,9 @@ class WorkspaceProcessTable:
             process.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
             try:
-                self._signal_group(record, signal.SIGKILL)
-            except OSError:
-                pass
+                self._signal_record(record, signal.SIGKILL)
+            except (OSError, RuntimeError) as exc:
+                signal_error = signal_error or exc
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired as exc:
@@ -535,11 +539,11 @@ class WorkspaceProcessTable:
                 ) from exc
 
         if record.scope_managed:
-            self._signal_record(record, signal.SIGKILL)
             try:
+                self._signal_record(record, signal.SIGKILL)
                 process.wait(timeout=5)
-            except subprocess.TimeoutExpired as exc:
-                raise RuntimeError("Workspace process scope remained alive after forced termination.") from exc
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                signal_error = signal_error or exc
 
         current_thread = threading.current_thread()
         for worker in (record.reader, record.watcher):
@@ -550,10 +554,14 @@ class WorkspaceProcessTable:
 
         with record.lock:
             record.exit_code = process.returncode
-            if record.status != "failed":
+            if signal_error is not None or record.status == "failed":
+                record.status = "failed"
+            else:
                 record.status = "stopped"
 
         self._persist_record(record)
+        if signal_error is not None:
+            raise RuntimeError("Workspace process scope cleanup could not be confirmed.") from signal_error
         return self._public(record)
 
     def list(self, *, identity: WorkspaceProcessIdentity) -> list[dict[str, object]]:
@@ -617,7 +625,7 @@ class WorkspaceProcessTable:
 
             try:
                 self._signal_record(record, signal.SIGTERM)
-            except OSError as exc:
+            except (OSError, RuntimeError) as exc:
                 failures.append(f"{record.process_id}: SIGTERM: {exc}")
 
         for record in active:
@@ -630,7 +638,7 @@ class WorkspaceProcessTable:
             except subprocess.TimeoutExpired:
                 try:
                     self._signal_record(record, signal.SIGKILL)
-                except OSError as exc:
+                except (OSError, RuntimeError) as exc:
                     failures.append(f"{record.process_id}: SIGKILL: {exc}")
 
                 try:

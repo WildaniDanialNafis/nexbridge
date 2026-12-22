@@ -481,7 +481,10 @@ class ExecutorCommandSandbox:
         )
 
     def verify(self, project_path: Path, *, timeout_seconds: int = 20) -> None:
-        project = Path(project_path).resolve(strict=True)
+        project_input = Path(project_path)
+        if project_input.is_symlink():
+            raise PermissionError("Executor project path must not be a symlink.")
+        project = project_input.resolve(strict=True)
         cache = self.cache_for(project)
         hidden = self._hidden_paths_for(project)
         markers: list[Path] = []
@@ -589,9 +592,14 @@ class SystemManagerExecutorSandbox(ExecutorCommandSandbox):
         for executable, label in ((self.helper_path, "Executor sandbox helper"), (self.sudo_path, "sudo")):
             if not executable.is_absolute() or executable.is_symlink():
                 raise ValueError(f"{label} path must be absolute and must not be a symlink.")
-            metadata = executable.stat()
+            try:
+                resolved_executable = executable.resolve(strict=True)
+                metadata = resolved_executable.stat()
+            except OSError as exc:
+                raise PermissionError(f"{label} is unavailable.") from exc
             if (
-                not stat.S_ISREG(metadata.st_mode)
+                resolved_executable != executable
+                or not stat.S_ISREG(metadata.st_mode)
                 or metadata.st_uid != 0
                 or stat.S_IMODE(metadata.st_mode) & 0o022
                 or not os.access(executable, os.X_OK)
@@ -625,7 +633,10 @@ class SystemManagerExecutorSandbox(ExecutorCommandSandbox):
         ]
 
     def verify(self, project_path: Path, *, timeout_seconds: int = 35) -> None:
-        project = Path(project_path).resolve(strict=True)
+        project_input = Path(project_path)
+        if project_input.is_symlink():
+            raise PermissionError("Executor project path must not be a symlink.")
+        project = project_input.resolve(strict=True)
         cache = self.cache_for(project)
         # Materialize and validate sibling caches before the helper hides them.
         self._hidden_paths_for(project)

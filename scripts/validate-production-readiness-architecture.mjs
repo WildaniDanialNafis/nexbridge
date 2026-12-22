@@ -138,7 +138,7 @@ const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch
   trustedHostWorkflow.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
   !trustedHostWorkflow.includes("security/pinned-root-host-bootstrap") &&
   (() => {
-    const workflowPin = trustedHostWorkflow.match(/EXPECTED_ROOT_CONTROLLER_BLOB:\\s*([0-9a-f]{64})/)?.[1];
+    const workflowPin = trustedHostWorkflow.match(/EXPECTED_ROOT_CONTROLLER_BLOB:\s*([0-9a-f]{64})/)?.[1];
     const provisionerPin = provisioner.match(/HELPER_GIT_BLOB_SHA256="([0-9a-f]{64})"/)?.[1];
     return Boolean(workflowPin && provisionerPin && workflowPin === provisionerPin);
   })() &&

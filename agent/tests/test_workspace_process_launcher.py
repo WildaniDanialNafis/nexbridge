@@ -157,7 +157,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"PrivateUsers=yes"',
             '"ProtectSystem=strict"',
             '"PrivateTmp=yes"',
-            '"BindPaths="',
+            'BindPaths=',
             '"ReadWritePaths=/workspace"',
             '"InaccessiblePaths="',
             '"KillMode=control-group"',

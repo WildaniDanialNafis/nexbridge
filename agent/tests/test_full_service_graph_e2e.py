@@ -68,7 +68,7 @@ def _test_workspace_launcher_argv(workspace_fd, argv):
     ]
 
 
-def _test_workspace_process_starter(*, workspace_fd, argv, environment):
+def _test_workspace_process_starter(*, workspace_fd, argv, environment, process_id):
     command = [
         sys.executable, "-c", _TEST_WORKSPACE_EXEC,
         str(os.getpid()), str(workspace_fd), "--ready", "--", *argv,

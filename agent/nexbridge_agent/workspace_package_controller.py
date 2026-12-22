@@ -7,6 +7,7 @@ import re
 import stat
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from .approval_protocol import Ed25519GrantVerifier, SignedApprovalGrant, Worksp
 from .project_store_client import BoundWorkspace, ProjectStoreClient
 from .workspace_process_identity import WorkspaceProcessIdentity
 from .workspace_process_table import WorkspaceProcessTable
-from .workspace_process_launcher import workspace_launcher_argv, _READY
+from .workspace_process_launcher import workspace_launcher_argv, verify_workspace_sandbox, _READY
 
 _MAX_PACKAGE_JSON_BYTES = 1_048_576
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
@@ -46,6 +47,17 @@ class WorkspacePackageScriptController:
         self.executor_uid = executor_uid
         self.authority = authority
         self.process_table = process_table or WorkspaceProcessTable()
+        self._sandbox_verified = False
+        self._sandbox_verify_lock = threading.Lock()
+
+    def _ensure_workspace_sandbox(self, workspace_fd: int) -> None:
+        if self._sandbox_verified:
+            return
+        with self._sandbox_verify_lock:
+            if self._sandbox_verified:
+                return
+            verify_workspace_sandbox(workspace_fd)
+            self._sandbox_verified = True
 
     @staticmethod
     def _read_workspace_manifest(workspace_fd: int) -> tuple[bytes, dict[str, Any]]:
@@ -134,6 +146,8 @@ class WorkspacePackageScriptController:
                 or not isinstance(scripts.get(script_name), str)
             ):
                 raise PermissionError("Requested package script is absent from the approved workspace snapshot.")
+            # Verify the real system-manager policy before consuming the one-time grant.
+            self._ensure_workspace_sandbox(workspace_fd)
             expected = WorkspaceApprovalRequest.create(
                 request_id=request.request_id,
                 argv=argv,
@@ -294,6 +308,7 @@ class WorkspacePackageScriptController:
             info = os.fstat(workspace_fd)
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.project_store_client.expected_uid:
                 raise PermissionError("Project Store returned an untrusted Git workspace descriptor.")
+            self._ensure_workspace_sandbox(workspace_fd)
             command = workspace_launcher_argv(workspace_fd, [git_path, *argv])
             environment = {
                 "PATH": os.defpath,
@@ -365,6 +380,15 @@ class WorkspacePackageScriptController:
         )
         if request != expected or request.operation != "git_operation":
             raise PermissionError("Git mutation grant does not match the exact workspace and argv.")
+        # A failed sandbox preflight must not consume a valid one-time grant.
+        preflight_fd = self.project_store_client.open_workspace(workspace)
+        try:
+            preflight_info = os.fstat(preflight_fd)
+            if not stat.S_ISDIR(preflight_info.st_mode) or preflight_info.st_uid != self.project_store_client.expected_uid:
+                raise PermissionError("Project Store returned an untrusted Git preflight descriptor.")
+            self._ensure_workspace_sandbox(preflight_fd)
+        finally:
+            os.close(preflight_fd)
         if not self.authority.consume(grant, request):
             raise PermissionError("Git mutation grant is invalid, expired, mismatched, or already consumed.")
         return self._run_workspace_git(

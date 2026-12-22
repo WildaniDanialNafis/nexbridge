@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import re
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -12,6 +14,8 @@ _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _SYSTEMD_RUN = "/usr/bin/systemd-run"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
+_PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_SCOPE_PREFIX = "nexbridge-workspace-"
 
 _STARTUP_ACK_TIMEOUT_SECONDS = 10.0
 _MAX_STARTUP_ACK_BYTES = 256
@@ -156,15 +160,17 @@ def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
     ]
 
 
-def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]:
-    """Build a shell-free system-manager launch bound to one Project Store FD."""
+def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str], *, process_id: str) -> list[str]:
+    """Build a shell-free system-manager launch bound to one Project Store FD and process ID."""
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        raise ValueError("Workspace process ID is invalid.")
     if (
         not isinstance(argv, (list, tuple))
         or not argv
         or any(not isinstance(part, str) or not part or "\x00" in part for part in argv)
     ):
         raise ValueError("Workspace command arguments are invalid.")
-    return [*_helper_prefix(workspace_fd, mode="--workspace"), "--", *argv]
+    return [*_helper_prefix(workspace_fd, mode="--workspace"), "--process-id", process_id, "--", *argv]
 
 
 def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) -> None:
@@ -224,6 +230,7 @@ def start_workspace_process(
     workspace_fd: int,
     argv: Sequence[str],
     environment: Mapping[str, str],
+    process_id: str,
 ) -> subprocess.Popen[bytes]:
     """Start a process through the privileged helper, retaining FD identity until pinned.
 
@@ -240,7 +247,7 @@ def start_workspace_process(
         for key, value in environment.items()
     ):
         raise ValueError("Workspace process environment is invalid.")
-    command = workspace_launcher_argv(workspace_fd, argv)
+    command = workspace_launcher_argv(workspace_fd, argv, process_id=process_id)
     child_environment = dict(environment)
     package_root = str(Path(__file__).resolve().parents[1])
     inherited_pythonpath = child_environment.get("PYTHONPATH", "")
@@ -280,4 +287,36 @@ def start_workspace_process(
             "Workspace sandbox helper failed before pinning the Project Store FD."
             + (f" {detail}" if detail else "")
         )
+    process.scope_unit = f"{_SCOPE_PREFIX}{process_id}.scope"
     return process
+
+ 
+def signal_workspace_process(process_id: str, sig: int) -> None:
+    """Ask the root-owned helper to signal every process in the managed scope."""
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        raise ValueError("Workspace process ID is invalid.")
+    if sig not in {signal.SIGTERM, signal.SIGKILL}:
+        raise ValueError("Workspace process signal is not permitted.")
+    command = [
+        _SUDO, "-n", _HELPER, "--signal",
+        "--process-id", process_id,
+        "--signal", "TERM" if sig == signal.SIGTERM else "KILL",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Workspace systemd scope could not be signalled safely.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
+        raise RuntimeError(
+            "Workspace systemd scope signal failed."
+            + (f" {detail}" if detail else "")
+        )

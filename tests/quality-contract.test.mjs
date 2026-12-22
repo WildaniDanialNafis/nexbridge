@@ -168,13 +168,16 @@ test("QUAL-011 Trusted-host Agent acceptance uses the system Python runtime", as
   const workflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
   const projectStoreTests = await readFile(path.join(root, "agent/tests/test_project_store.py"), "utf8");
   const executorTests = await readFile(path.join(root, "agent/tests/test_executor_processes.py"), "utf8");
-  assert.match(workflow, /Prepare isolated host-test Python environment[\\s\\S]*?python -m venv \/tmp\/nexbridge-host-venv/);
-  assert.match(workflow, /Prepare system-runtime Agent test environment[\\s\\S]*?\/usr\/bin\/python3 -m venv \/tmp\/nexbridge-agent-venv/);
-  assert.match(workflow, /\/tmp\/nexbridge-agent-venv\/bin\/python -W error -m pytest agent\/tests -q --junitxml=agent-host-acceptance\\.junit/);
-  assert.match(projectStoreTests, /TEST-ID: ISO-007[\\s\\S]*?patch\\.object\\(ProjectStore, "_mount_id_for_fd"/);
+  assert.ok(workflow.includes("Prepare isolated host-test Python environment"));
+  assert.ok(workflow.includes("python -m venv /tmp/nexbridge-host-venv"));
+  assert.ok(workflow.includes("Prepare system-runtime Agent test environment"));
+  assert.ok(workflow.includes("/usr/bin/python3 -m venv /tmp/nexbridge-agent-venv"));
+  assert.ok(workflow.includes("/tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit"));
+  assert.ok(projectStoreTests.includes('TEST-ID: ISO-007'));
+  assert.ok(projectStoreTests.includes('patch.object(ProjectStore, "_mount_id_for_fd"'));
   assert.doesNotMatch(projectStoreTests, /sudo.*(?:mount|umount)/);
-  assert.match(executorTests, /SYSTEM_PYTHON = str\\(Path\\(sys\\.executable\\)\\.resolve\\(\\)\\)/);
-  assert.doesNotMatch(executorTests, /argv=\\[sys\\.executable/);
+  assert.ok(executorTests.includes("SYSTEM_PYTHON = str(Path(sys.executable).resolve())"));
+  assert.ok(!executorTests.includes("argv=[sys.executable"));
 });
 
 test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", {

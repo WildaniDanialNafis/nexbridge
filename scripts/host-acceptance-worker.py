@@ -600,29 +600,41 @@ def broker_restart(root: Path) -> None:
 
 async def fail_closed(root: Path) -> None:
     import subprocess
-    from nexbridge_agent.workspace_process_launcher import (
-        validate_workspace_sandbox_helper,
-        verify_workspace_sandbox,
-    )
+    from nexbridge_agent import workspace_process_launcher as launcher
 
     project = fixture_path(root, "fail-closed-project")
-    validate_workspace_sandbox_helper()
-    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    # HOST-010 is a controlled fail-closed contract test, not a production
+    # installation test. Use root-owned disposable executable fixtures so
+    # this acceptance suite never depends on (or mutates) /usr/bin/sudo or the
+    # production Executor helper being installed on the host.
+    fixture_tools = root / "fail-closed-tools"
+    launcher_paths = {
+        "_SUDO": str(fixture_tools / "sudo"),
+        "_SYSTEMD_RUN": str(fixture_tools / "systemd-run"),
+        "_HELPER": str(fixture_tools / "nexbridge-executor-sandbox"),
+    }
+    original_paths = {name: getattr(launcher, name) for name in launcher_paths}
     original_run = subprocess.run
+    for name, value in launcher_paths.items():
+        setattr(launcher, name, value)
 
     def reject_mandatory_private_users(command, *args, **kwargs):
         argv = [str(part) for part in command]
-        require("/usr/local/libexec/nexbridge-executor-sandbox" in argv and "--verify" in argv,
-                "Fail-closed probe did not invoke the pinned root-owned sandbox helper in verification mode.")
+        if "-l" in argv:
+            require(argv[:2] == [launcher_paths["_SUDO"], "-n"] and argv[-1] == launcher_paths["_HELPER"],
+                    "Sudo policy probe did not use the fixed fixture executable paths.")
+            return subprocess.CompletedProcess(command, 0, stdout=b"fixture policy accepted", stderr=b"")
+        require(launcher_paths["_HELPER"] in argv and "--verify" in argv,
+                "Fail-closed probe did not invoke the fixture sandbox helper in verification mode.")
         return subprocess.CompletedProcess(command, 126, stdout=b"", stderr=b"PrivateUsers unavailable")
 
+    descriptor = -1
     try:
-        # Deterministically exercise the Executor preflight's fail-closed path.
-        # The pinned root helper is validated above; no host executable, policy,
-        # service, or filesystem configuration is replaced or modified.
         subprocess.run = reject_mandatory_private_users
+        launcher.validate_workspace_sandbox_helper()
+        descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
         try:
-            verify_workspace_sandbox(descriptor)
+            launcher.verify_workspace_sandbox(descriptor)
         except RuntimeError as exc:
             diagnostic = str(exc)
             require("PrivateUsers unavailable" in diagnostic,
@@ -631,10 +643,13 @@ async def fail_closed(root: Path) -> None:
             raise AssertionError("Executor accepted an unavailable mandatory PrivateUsers sandbox property.")
     finally:
         subprocess.run = original_run
-        os.close(descriptor)
+        for name, value in original_paths.items():
+            setattr(launcher, name, value)
+        if descriptor >= 0:
+            os.close(descriptor)
     report(
-        "root-owned-system-manager-helper-and-sudo-policy-verified",
-        "mandatory-private-users-rejection-propagated-by-executor-preflight",
+        "root-owned-sandbox-executable-metadata-validated-in-disposable-fixture",
+        "sudo-policy-probe-and-private-users-rejection-propagated-by-executor-preflight",
         "no-user-manager-or-direct-execution-fallback",
     )
 

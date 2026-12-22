@@ -414,7 +414,7 @@ class WorkspaceProcessTable:
 
     @staticmethod
     def _signal_record(record: _WorkspaceRecord, sig: int) -> None:
-        if record.scope_managed:
+        if getattr(record, "scope_managed", False):
             signal_workspace_process(record.process_id, sig)
         else:
             WorkspaceProcessTable._signal_group(record, sig)
@@ -503,7 +503,7 @@ class WorkspaceProcessTable:
             return self._public(record)
 
         with record.lock:
-            if process.poll() is not None and not record.scope_managed:
+            if process.poll() is not None and not getattr(record, "scope_managed", False):
                 return self._public(record)
 
             record.stop_requested = True

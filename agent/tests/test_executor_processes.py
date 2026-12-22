@@ -7,10 +7,10 @@ import time
 import unittest
 from pathlib import Path
 
+from nexbridge_agent.executor_processes import ExecutorProcessTable
+
 
 SYSTEM_PYTHON = str(Path(sys.executable).resolve())
-
-from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
 def _test_command_builder(argv, _project, _environment):

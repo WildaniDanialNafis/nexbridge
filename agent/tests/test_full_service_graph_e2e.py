@@ -55,7 +55,7 @@ _TEST_WORKSPACE_EXEC = (
     "argv=sys.argv[index+1:]\n"
     "fd=os.open(f'/proc/{parent_pid}/fd/{workspace_fd}',os.O_RDONLY|os.O_DIRECTORY)\n"
     "os.fchdir(fd); apply_workspace_landlock(fd); os.close(fd)\n"
-    "if ready: os.write(1,b'NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\\n')\n"
+    "if ready: os.write(1,b'NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\n')\n"
     "os.execvpe(argv[0],argv,os.environ)\n"
 )
 

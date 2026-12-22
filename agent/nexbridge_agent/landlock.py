@@ -99,6 +99,7 @@ def apply_workspace_landlock(
     workspace_fd: int,
     *,
     runtime_paths: tuple[str, ...] = _DEFAULT_RUNTIME_PATHS,
+    private_tmp: bool = False,
 ) -> int:
     """Confine project filesystem access to the workspace plus read-only system runtimes."""
     if type(workspace_fd) is not int or workspace_fd < 0:
@@ -140,6 +141,31 @@ def apply_workspace_landlock(
             ctypes.byref(rule),
             0,
         )
+        if type(private_tmp) is not bool:
+            raise ValueError("Private tmp policy flag must be boolean.")
+        if private_tmp:
+            # The system-manager scope has already mounted a per-unit PrivateTmp.
+            # Only that isolated /tmp receives write access outside the workspace.
+            tmp_path = Path("/tmp").resolve(strict=True)
+            tmp_fd = os.open(
+                tmp_path,
+                getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0),
+            )
+            try:
+                tmp_info = os.fstat(tmp_fd)
+                if not stat.S_ISDIR(tmp_info.st_mode):
+                    raise ValueError("Private tmp must be a directory.")
+                tmp_rule = _PathBeneathAttr(allowed, tmp_fd, 0)
+                _syscall(
+                    libc,
+                    _LANDLOCK_ADD_RULE,
+                    ruleset_fd,
+                    _LANDLOCK_RULE_PATH_BENEATH,
+                    ctypes.byref(tmp_rule),
+                    0,
+                )
+            finally:
+                os.close(tmp_fd)
         runtime_rights = _EXECUTE | _READ_FILE | _READ_DIR
         seen_runtime_inodes = {(info.st_dev, info.st_ino)}
         runtime_descriptors: list[int] = []

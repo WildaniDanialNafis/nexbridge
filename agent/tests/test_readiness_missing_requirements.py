@@ -81,7 +81,7 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
             workspace_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 with patch.object(workspace_process_launcher.subprocess, "Popen") as popen:
-                    popen.return_value.stdout.readline.return_value = b"NEXBRIDGE_WORKSPACE_FD_PINNED\\n"
+                    popen.return_value.stdout.readline.return_value = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
                     workspace_process_launcher.start_workspace_process(
                         workspace_fd=workspace_fd,
                         argv=["/usr/bin/true"],

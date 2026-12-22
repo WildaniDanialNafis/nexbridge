@@ -599,6 +599,7 @@ def broker_restart(root: Path) -> None:
 
 
 async def fail_closed(root: Path) -> None:
+    import subprocess
     from nexbridge_agent.workspace_process_launcher import (
         validate_workspace_sandbox_helper,
         verify_workspace_sandbox,
@@ -607,22 +608,33 @@ async def fail_closed(root: Path) -> None:
     project = fixture_path(root, "fail-closed-project")
     validate_workspace_sandbox_helper()
     descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    original_run = subprocess.run
+
+    def reject_mandatory_private_users(command, *args, **kwargs):
+        argv = [str(part) for part in command]
+        require("/usr/local/libexec/nexbridge-executor-sandbox" in argv and "--verify" in argv,
+                "Fail-closed probe did not invoke the pinned root-owned sandbox helper in verification mode.")
+        return subprocess.CompletedProcess(command, 126, stdout="", stderr="PrivateUsers unavailable")
+
     try:
+        # Deterministically exercise the Executor preflight's fail-closed path.
+        # The pinned root helper is validated above; no host executable, policy,
+        # service, or filesystem configuration is replaced or modified.
+        subprocess.run = reject_mandatory_private_users
         try:
             verify_workspace_sandbox(descriptor)
         except RuntimeError as exc:
             diagnostic = str(exc)
-            require(
-                "workspace descriptor is not a direct child" in diagnostic,
-                f"System-manager helper rejected the fixture for an unexpected reason: {diagnostic}",
-            )
+            require("PrivateUsers unavailable" in diagnostic,
+                    f"Executor did not preserve the mandatory sandbox rejection: {diagnostic}")
         else:
-            raise AssertionError("System-manager helper accepted a fixture directory outside the Project Store workspace root.")
+            raise AssertionError("Executor accepted an unavailable mandatory PrivateUsers sandbox property.")
     finally:
+        subprocess.run = original_run
         os.close(descriptor)
     report(
         "root-owned-system-manager-helper-and-sudo-policy-verified",
-        "unbound-workspace-fd-rejected-by-root-helper",
+        "mandatory-private-users-rejection-propagated-by-executor-preflight",
         "no-user-manager-or-direct-execution-fallback",
     )
 

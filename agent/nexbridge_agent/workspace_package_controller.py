@@ -14,7 +14,7 @@ from .approval_protocol import Ed25519GrantVerifier, SignedApprovalGrant, Worksp
 from .project_store_client import BoundWorkspace, ProjectStoreClient
 from .workspace_process_identity import WorkspaceProcessIdentity
 from .workspace_process_table import WorkspaceProcessTable
-from .workspace_process_launcher import workspace_launcher_argv
+from .workspace_process_launcher import workspace_launcher_argv, _READY
 
 _MAX_PACKAGE_JSON_BYTES = 1_048_576
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
@@ -313,14 +313,16 @@ class WorkspacePackageScriptController:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     close_fds=True,
-                    pass_fds=(workspace_fd,),
                     timeout=20,
                     check=False,
                 )
             except subprocess.TimeoutExpired as exc:
                 raise TimeoutError("Workspace Git operation exceeded its execution deadline.") from exc
-            output = completed.stdout[:48 * 1024].decode("utf-8", errors="replace")
-            if len(completed.stdout) > 48 * 1024:
+            raw_output = completed.stdout
+            if raw_output.startswith(_READY):
+                raw_output = raw_output[len(_READY):]
+            output = raw_output[:48 * 1024].decode("utf-8", errors="replace")
+            if len(raw_output) > 48 * 1024:
                 output += "\n… [Git output truncated]"
             return {
                 "process_id": process_id,

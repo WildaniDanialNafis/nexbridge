@@ -267,7 +267,6 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
 
     def test_scope_signal_kills_all_control_group_members_and_confirms_inactive(self) -> None:
         from types import SimpleNamespace
-        import signal
 
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
         namespace = {"__name__": "nexbridge_executor_sandbox_test"}

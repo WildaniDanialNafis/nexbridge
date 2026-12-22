@@ -10,6 +10,29 @@ _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 
+def validate_workspace_sandbox_helper() -> None:
+    """Fail startup if the fixed privileged launcher or sudo binary is not trusted."""
+    import stat
+
+    for raw_path, label in ((_SUDO, "sudo"), (_HELPER, "Executor sandbox helper")):
+        path = Path(raw_path)
+        if not path.is_absolute() or path.is_symlink():
+            raise PermissionError(f"{label} must be an absolute, non-symlink path.")
+        try:
+            resolved = path.resolve(strict=True)
+            info = resolved.stat()
+        except OSError as exc:
+            raise RuntimeError(f"{label} is not installed.") from exc
+        if (
+            resolved != path
+            or not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or info.st_mode & 0o022
+            or not os.access(resolved, os.X_OK)
+        ):
+            raise PermissionError(f"{label} must be root-owned, non-writable, and executable.")
+
+
 
 def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
     if type(workspace_fd) is not int or workspace_fd < 3:

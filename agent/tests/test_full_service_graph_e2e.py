@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -45,9 +46,69 @@ class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
         return PeerCredentials(pid=os.getpid(), uid=self.test_peer_uid, gid=os.getgid())
 
 
+_TEST_WORKSPACE_EXEC = (
+    "import os,sys\\n"
+    "from nexbridge_agent.landlock import apply_workspace_landlock\\n"
+    "parent_pid=int(sys.argv[1]); workspace_fd=int(sys.argv[2]); index=3; ready=False\\n"
+    "if sys.argv[index]=='--ready': ready=True; index+=1\\n"
+    "if sys.argv[index]!='--': raise SystemExit('test workspace launcher separator missing')\\n"
+    "argv=sys.argv[index+1:]\\n"
+    "fd=os.open(f'/proc/{parent_pid}/fd/{workspace_fd}',os.O_RDONLY|os.O_DIRECTORY)\\n"
+    "os.fchdir(fd); apply_workspace_landlock(fd); os.close(fd)\\n"
+    "if ready: os.write(1,b'NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\\\n')\\n"
+    "os.execvpe(argv[0],argv,os.environ)\\n"
+)
+
+
+def _test_workspace_launcher_argv(workspace_fd, argv):
+    return [
+        sys.executable, "-c", _TEST_WORKSPACE_EXEC,
+        str(os.getpid()), str(workspace_fd), "--", *argv,
+    ]
+
+
+def _test_workspace_process_starter(*, workspace_fd, argv, environment):
+    command = [
+        sys.executable, "-c", _TEST_WORKSPACE_EXEC,
+        str(os.getpid()), str(workspace_fd), "--ready", "--", *argv,
+    ]
+    process = subprocess.Popen(
+        command,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        close_fds=True,
+        start_new_session=True,
+        bufsize=0,
+    )
+    if process.stdout is None or process.stdout.readline() != b"NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\n":
+        process.kill()
+        process.wait()
+        raise RuntimeError("Test workspace launcher did not pin its Project Store FD.")
+    return process
+
+
 class FullServiceGraphE2ETest(unittest.TestCase):
     def setUp(self):
         self.assertNotEqual(os.geteuid(), 0, "Full service graph E2E requires a non-root runner identity.")
+        self._sandbox_verify_patch = patch(
+            "nexbridge_agent.workspace_package_controller.verify_workspace_sandbox"
+        )
+        self._sandbox_verify_patch.start()
+        self.addCleanup(self._sandbox_verify_patch.stop)
+        self._workspace_git_launcher_patch = patch(
+            "nexbridge_agent.workspace_package_controller.workspace_launcher_argv",
+            side_effect=_test_workspace_launcher_argv,
+        )
+        self._workspace_git_launcher_patch.start()
+        self.addCleanup(self._workspace_git_launcher_patch.stop)
+        self._workspace_process_starter_patch = patch(
+            "nexbridge_agent.workspace_process_table.start_workspace_process",
+            side_effect=_test_workspace_process_starter,
+        )
+        self._workspace_process_starter_patch.start()
+        self.addCleanup(self._workspace_process_starter_patch.stop)
         # The isolated Executor's Landlock policy deliberately permits system
         # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
         # the explicitly installed system runtime for this security-boundary

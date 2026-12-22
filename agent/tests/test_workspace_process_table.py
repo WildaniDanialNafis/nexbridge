@@ -13,7 +13,7 @@ from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
 
 
-def _test_workspace_process_starter(*, workspace_fd: int, argv, environment):
+def _test_workspace_process_starter(*, workspace_fd: int, argv, environment, process_id: str):
     """Keep process-table unit tests host-independent while retaining Landlock."""
     command = [
         sys.executable,

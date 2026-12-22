@@ -408,14 +408,13 @@ def base_environment(workspace: Path, root: Path, ids: dict) -> dict[str, str]:
     }
 
 
-def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env: dict[str, str], *, private_mounts: bool = False, home_override: Path | None = None) -> list[str]:
+def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env: dict[str, str], *, private_mounts: bool = False, home_override: Path | None = None, apply_no_new_privileges: bool = True) -> list[str]:
     primary_group = grp.getgrgid(user.pw_gid).gr_name
     properties = [
         "--property=Type=exec",
         f"--property=User={user.pw_name}",
         f"--property=Group={primary_group}",
         *([f"--property=SupplementaryGroups={' '.join(SUPPLEMENTARY_GROUPS[user.pw_name])}"] if SUPPLEMENTARY_GROUPS.get(user.pw_name) else []),
-        "--property=NoNewPrivileges=yes",
         "--property=KillMode=control-group",
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
@@ -435,6 +434,8 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=UMask=0077",
         f"--property=WorkingDirectory={root}",
     ]
+    if apply_no_new_privileges:
+        properties.append("--property=NoNewPrivileges=yes")
     for key, value in env.items():
         if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
@@ -464,7 +465,7 @@ def run_worker(
         env.update(extra_env)
     if path_override:
         env["PATH"] = path_override
-    properties = systemd_properties(user, root, workspace, env)
+    properties = systemd_properties(user, root, workspace, env, apply_no_new_privileges=case != "fail-closed")
     for key, value in env.items():
         if key not in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")

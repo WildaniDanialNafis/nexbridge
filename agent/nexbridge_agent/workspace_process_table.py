@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from .workspace_process_identity import WorkspaceProcessIdentity
-from .workspace_process_launcher import start_workspace_process
+from .workspace_process_launcher import signal_workspace_process, start_workspace_process
 
 _MAX_ACTIVE = 8
 _MAX_LINES = 100
@@ -37,6 +37,7 @@ class _WorkspaceRecord:
     pid: int
     started_at: float
     deadline: float
+    scope_managed: bool = False
     output: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
     next_sequence: int = 1
     status: str = "running"
@@ -108,6 +109,7 @@ class WorkspaceProcessTable:
                         script TEXT NOT NULL,
                         package_manager TEXT NOT NULL,
                         pid INTEGER NOT NULL,
+                        scope_managed INTEGER NOT NULL DEFAULT 0,
                         started_at_utc TEXT NOT NULL,
                         status TEXT NOT NULL,
                         exit_code INTEGER,
@@ -116,6 +118,9 @@ class WorkspaceProcessTable:
                     )
                     """
                 )
+                columns = {row[1] for row in database.execute("PRAGMA table_info(workspace_processes)")}
+                if "scope_managed" not in columns:
+                    database.execute("ALTER TABLE workspace_processes ADD COLUMN scope_managed INTEGER NOT NULL DEFAULT 0")
                 check = database.execute("PRAGMA quick_check").fetchone()
                 if check is None or check[0] != "ok":
                     raise RuntimeError("Workspace process history database integrity check failed.")
@@ -137,7 +142,7 @@ class WorkspaceProcessTable:
                     """
                     SELECT process_id, workspace_id, project_id, snapshot_id,
                            snapshot_digest, source_generation, script,
-                           package_manager, pid, started_at_utc, status,
+                           package_manager, pid, scope_managed, started_at_utc, status,
                            exit_code, output_json, next_sequence
                     FROM workspace_processes
                     """
@@ -148,13 +153,15 @@ class WorkspaceProcessTable:
             (
                 process_id, workspace_id, project_id, snapshot_id,
                 snapshot_digest, source_generation, script, package_manager,
-                pid, started_at_utc, status, exit_code, output_json, next_sequence,
+                pid, scope_managed, started_at_utc, status, exit_code, output_json, next_sequence,
             ) = row
             if (
                 not isinstance(process_id, str)
                 or not _PROCESS_ID.fullmatch(process_id)
                 or type(pid) is not int
                 or pid <= 0
+                or type(scope_managed) is not int
+                or scope_managed not in {0, 1}
                 or not isinstance(status, str)
                 or status not in {"running", "stopping", "completed", "failed", "stopped", "interrupted"}
                 or type(next_sequence) is not int
@@ -185,6 +192,13 @@ class WorkspaceProcessTable:
                 ):
                     raise RuntimeError("Workspace process history output entry is invalid.")
                 output.append((item["sequence"], item["line"]))
+            if status in {"running", "stopping"}:
+                if not scope_managed:
+                    raise RuntimeError("Legacy active workspace process has no verifiable systemd scope identity; recovery is blocked.")
+                try:
+                    signal_workspace_process(process_id, signal.SIGKILL)
+                except (OSError, RuntimeError) as exc:
+                    raise RuntimeError("Active workspace systemd scope could not be cleaned up during recovery.") from exc
             recovered_status = "interrupted" if status in {"running", "stopping"} else status
             record = _WorkspaceRecord(
                 process_id=process_id,
@@ -195,6 +209,7 @@ class WorkspaceProcessTable:
                 pid=pid,
                 started_at=time.monotonic(),
                 deadline=time.monotonic() + self.max_runtime_seconds,
+                scope_managed=bool(scope_managed),
                 output=output,
                 next_sequence=next_sequence,
                 status=recovered_status,
@@ -229,6 +244,7 @@ class WorkspaceProcessTable:
                         record.script,
                         record.package_manager,
                         record.pid,
+                        int(record.scope_managed),
                         record.started_at_utc,
                         record.status,
                         record.exit_code,
@@ -248,9 +264,9 @@ class WorkspaceProcessTable:
                         INSERT INTO workspace_processes (
                             process_id, workspace_id, project_id, snapshot_id,
                             snapshot_digest, source_generation, script,
-                            package_manager, pid, started_at_utc, status,
+                            package_manager, pid, scope_managed, started_at_utc, status,
                             exit_code, output_json, next_sequence
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(process_id) DO UPDATE SET
                             workspace_id=excluded.workspace_id,
                             project_id=excluded.project_id,
@@ -260,6 +276,7 @@ class WorkspaceProcessTable:
                             script=excluded.script,
                             package_manager=excluded.package_manager,
                             pid=excluded.pid,
+                            scope_managed=excluded.scope_managed,
                             started_at_utc=excluded.started_at_utc,
                             status=excluded.status,
                             exit_code=excluded.exit_code,
@@ -291,14 +308,16 @@ class WorkspaceProcessTable:
         with self._lock:
             if sum(r.status in {"running", "stopping"} for r in self._records.values()) >= self.max_active:
                 raise RuntimeError("Workspace process active limit reached.")
+            process_id = secrets.token_urlsafe(18)
             process = start_workspace_process(
                 workspace_fd=workspace_fd,
                 argv=argv,
                 environment=environment,
+                process_id=process_id,
             )
             now = time.monotonic()
             record = _WorkspaceRecord(
-                process_id=secrets.token_urlsafe(18),
+                process_id=process_id,
                 identity=identity,
                 script=script,
                 package_manager=package_manager,
@@ -306,12 +325,13 @@ class WorkspaceProcessTable:
                 pid=process.pid,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
+                scope_managed=bool(getattr(process, "scope_unit", None)),
             )
             self._records[record.process_id] = record
             try:
                 self._persist_record(record)
             except Exception:
-                self._signal_group(record, signal.SIGKILL)
+                self._signal_record(record, signal.SIGKILL)
                 process.wait()
                 self._records.pop(record.process_id, None)
                 raise
@@ -371,7 +391,7 @@ class WorkspaceProcessTable:
                 record.status = "failed"
 
             try:
-                self._signal_group(record, signal.SIGKILL)
+                self._signal_record(record, signal.SIGKILL)
             except OSError:
                 pass
 
@@ -392,6 +412,13 @@ class WorkspaceProcessTable:
         except ProcessLookupError:
             pass
 
+    @staticmethod
+    def _signal_record(record: _WorkspaceRecord, sig: int) -> None:
+        if record.scope_managed:
+            signal_workspace_process(record.process_id, sig)
+        else:
+            WorkspaceProcessTable._signal_group(record, sig)
+
     def _watch(self, record: _WorkspaceRecord) -> None:
         process = record.process
         if process is None:
@@ -402,7 +429,7 @@ class WorkspaceProcessTable:
         except subprocess.TimeoutExpired:
             timed_out = True
             try:
-                self._signal_group(record, signal.SIGKILL)
+                self._signal_record(record, signal.SIGKILL)
             except OSError:
                 # Keep the timeout terminal even when signal delivery fails.
                 pass
@@ -417,6 +444,12 @@ class WorkspaceProcessTable:
                 except RuntimeError:
                     pass
                 return
+        if record.scope_managed:
+            try:
+                self._signal_record(record, signal.SIGKILL)
+            except (OSError, RuntimeError):
+                with record.lock:
+                    record.status = "failed"
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
@@ -467,7 +500,7 @@ class WorkspaceProcessTable:
             return self._public(record)
 
         with record.lock:
-            if process.poll() is not None:
+            if process.poll() is not None and not record.scope_managed:
                 return self._public(record)
 
             record.stop_requested = True
@@ -476,7 +509,7 @@ class WorkspaceProcessTable:
 
         # Signal first: a history failure must not leave the child running.
         try:
-            self._signal_group(record, signal.SIGTERM)
+            self._signal_record(record, signal.SIGTERM)
         except OSError:
             pass
 
@@ -500,6 +533,13 @@ class WorkspaceProcessTable:
                 raise RuntimeError(
                     "Workspace process did not exit after forced termination."
                 ) from exc
+
+        if record.scope_managed:
+            self._signal_record(record, signal.SIGKILL)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("Workspace process scope remained alive after forced termination.") from exc
 
         current_thread = threading.current_thread()
         for worker in (record.reader, record.watcher):
@@ -556,6 +596,11 @@ class WorkspaceProcessTable:
         for record in active:
             process = record.process
             if process is None:
+                if record.scope_managed:
+                    try:
+                        self._signal_record(record, signal.SIGKILL)
+                    except (OSError, RuntimeError) as exc:
+                        failures.append(f"{record.process_id}: recovery scope cleanup: {exc}")
                 with record.lock:
                     if record.status not in {"failed", "completed"}:
                         record.status = "interrupted"
@@ -571,7 +616,7 @@ class WorkspaceProcessTable:
             persist(record, "persist stopping state")
 
             try:
-                self._signal_group(record, signal.SIGTERM)
+                self._signal_record(record, signal.SIGTERM)
             except OSError as exc:
                 failures.append(f"{record.process_id}: SIGTERM: {exc}")
 
@@ -584,7 +629,7 @@ class WorkspaceProcessTable:
                 process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 try:
-                    self._signal_group(record, signal.SIGKILL)
+                    self._signal_record(record, signal.SIGKILL)
                 except OSError as exc:
                     failures.append(f"{record.process_id}: SIGKILL: {exc}")
 
@@ -598,6 +643,13 @@ class WorkspaceProcessTable:
             except OSError as exc:
                 failures.append(f"{record.process_id}: process wait: {exc}")
                 continue
+
+            if record.scope_managed:
+                try:
+                    self._signal_record(record, signal.SIGKILL)
+                    process.wait(timeout=5)
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                    failures.append(f"{record.process_id}: scope cleanup: {exc}")
 
             current_thread = threading.current_thread()
             workers_stopped = True

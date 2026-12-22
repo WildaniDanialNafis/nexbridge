@@ -56,6 +56,8 @@ jobs:
         run: node --test scripts/build-test-collection-manifest.test.mjs
       - name: Test evidence ledger and JUnit parser contracts
         run: node --test scripts/build-readiness-ledger.test.mjs
+      - name: Test Runner, Agent and Executor component GO evaluator
+        run: node --test scripts/validate-component-go-evidence.test.mjs
 
   architecture-validation:
     name: Testing architecture integrity and coverage diagnostics

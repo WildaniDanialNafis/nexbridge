@@ -1158,7 +1158,7 @@
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
-          "report_identity": "agent.tests.test_workspace_process_launcher.WorkspaceLauncherCommandTests test_privileged_helper_compiles_and_uses_system_manager_policy",
+          "report_identity": "agent.tests.test_readiness_requirement_mappings.ReadinessRequirementMappingTests test_os_009_systemd_properties_are_applied_from_supported_contract",
           "layer": "L2",
           "environment": "GitHub-hosted Ubuntu 24.04; systemd-run invocation contract mocked, target host enforcement tested separately",
           "evidence_format": "junit",
@@ -1170,13 +1170,13 @@
     {
       "test_id": "OS-010",
       "priority": "High",
-      "requirement": "No assumption that user-scope PrivateDevices/mount namespaces work when host denies them",
+      "requirement": "Active workspace execution fails closed when system-manager scope or Landlock enforcement is unavailable",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated pytest adapter executes the real systemd sandbox command/preflight contract assertions; target-host enforcement remains separately evidenced by HOST cases.",
+      "lifecycle_reason": "Dedicated pytest adapter exercises the active workspace-FD helper preflight and verifies that a rejected system-manager policy blocks execution; target-host enforcement remains separately evidenced by HOST cases.",
       "mappings": [
         {
-          "mapping_id": "os-010-systemd-contract",
+          "mapping_id": "os-010-workspace-helper-fail-closed",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
           "test_selector": "ReadinessRequirementMappingTests::test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability",

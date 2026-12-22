@@ -160,7 +160,7 @@ class WorkspaceProcessTable:
                 or not _PROCESS_ID.fullmatch(process_id)
                 or type(pid) is not int
                 or pid < 0
-                or (pid == 0 and status != "starting")
+                or (pid == 0 and (status not in {"starting", "failed", "interrupted"} or scope_managed != 1))
                 or type(scope_managed) is not int
                 or scope_managed not in {0, 1}
                 or not isinstance(status, str)

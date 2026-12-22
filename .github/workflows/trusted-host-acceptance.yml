@@ -183,7 +183,7 @@ jobs:
           PYTHONPATH: agent
         run: |
           set -euo pipefail
-          /tmp/nexbridge-host-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance-junit.xml
+          /tmp/nexbridge-host-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
 
       - name: Build candidate-bound component GO evidence
         env:
@@ -193,7 +193,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
           RUNNER_IDENTITY_PATH: runner-identity.json
           HOST_EVIDENCE_PATH: host-acceptance-evidence.json
-          AGENT_REPORT_PATH: agent-host-acceptance-junit.xml
+          AGENT_REPORT_PATH: agent-host-acceptance.junit
         run: node scripts/build-component-go-evidence.mjs
 
       - name: Validate component GO evidence
@@ -207,6 +207,6 @@ jobs:
             host-acceptance-evidence.json
             component-go-evidence.json
             runner-identity.json
-            agent-host-acceptance-junit.xml
+            agent-host-acceptance.junit
           if-no-files-found: error
           retention-days: 7

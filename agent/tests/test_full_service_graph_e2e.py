@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import socket
 import tempfile
 import threading

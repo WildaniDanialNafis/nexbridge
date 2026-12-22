@@ -30,6 +30,18 @@ class SystemManagerExecutorSandboxTest(unittest.TestCase):
         sandbox.sudo_path = Path("/usr/bin/sudo")
         return sandbox
 
+    def test_privileged_helper_source_compiles_and_has_fixed_verify_mode(self):
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        source = helper.read_text(encoding="utf-8")
+        compile(source, str(helper), "exec")
+        self.assertIn('sys.argv[1]=="--verify"', source)
+        self.assertIn('"--system"', source)
+        self.assertIn('"NoNewPrivileges=yes"', source)
+        self.assertIn('"PrivateUsers=yes"', source)
+        self.assertIn('"ProtectSystem=strict"', source)
+        self.assertIn('"InaccessiblePaths="', source)
+        self.assertNotIn('"--user"', source)
+
     def test_commands_use_only_root_owned_helper_and_never_user_manager(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

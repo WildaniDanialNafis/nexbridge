@@ -21,7 +21,7 @@ class ExecutorRuntimeCompositionTest(unittest.TestCase):
             sandbox = MagicMock()
             sandbox.side_effect = lambda argv, _project, _environment: argv
 
-            with patch("nexbridge_agent.executor_runtime.ExecutorCommandSandbox", return_value=sandbox) as factory:
+            with patch("nexbridge_agent.executor_runtime.SystemManagerExecutorSandbox", return_value=sandbox) as factory:
                 runtime = create_executor_runtime(
                     granted_root=root,
                     granted_projects={"demo"},

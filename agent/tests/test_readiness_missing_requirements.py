@@ -81,14 +81,19 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
             workspace_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 with patch.object(workspace_process_launcher.subprocess, "Popen") as popen:
+                    popen.return_value.stdout.readline.return_value = b"NEXBRIDGE_WORKSPACE_FD_PINNED\\n"
                     workspace_process_launcher.start_workspace_process(
                         workspace_fd=workspace_fd,
                         argv=["/usr/bin/true"],
                         environment={"PATH": "/usr/bin"},
                     )
+                command = popen.call_args.args[0]
                 _, kwargs = popen.call_args
-                self.assertEqual(kwargs["pass_fds"], (workspace_fd,))
+                self.assertIn("/usr/local/libexec/nexbridge-executor-sandbox", command)
+                self.assertIn("--workspace-fd", command)
+                self.assertNotIn("pass_fds", kwargs)
                 self.assertTrue(kwargs["close_fds"])
+                popen.return_value.stdout.readline.assert_called_once()
             finally:
                 os.close(workspace_fd)
 

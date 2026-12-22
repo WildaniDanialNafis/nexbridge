@@ -1,0 +1,167 @@
+name: Deploy NexBridge Staging to Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      validation_run_id:
+        description: Successful release-candidate QA run ID for this exact main commit
+        required: true
+        type: string
+      confirm_staging:
+        description: I understand this deploys isolated staging Workers only
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-cloudflare-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy isolated staging Dashboard and Relay
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 45
+    steps:
+      - name: Require exact-SHA QA evidence and staging configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATION_RUN_ID: ${{ inputs.validation_run_id }}
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+          SOURCE_SHA: ${{ github.sha }}
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
+          RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_RELAY_HOSTNAME }}
+          RELAY_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Staging deployment must run from main."; exit 1; }
+          [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true."; exit 1; }
+          [[ "$VALIDATION_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::validation_run_id must be numeric."; exit 1; }
+
+          validation="$(curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN_ID")"
+          jq -e --arg sha "$SOURCE_SHA" \
+            '.name == "Validate NexBridge Release Candidate" and
+             .event == "workflow_dispatch" and
+             .head_branch == "main" and
+             .head_sha == $sha and
+             .status == "completed" and
+             .conclusion == "success"' <<< "$validation" >/dev/null || {
+              echo "::error::Release-candidate QA must be successful for this exact main SHA."
+              exit 1
+            }
+
+          for name in DASHBOARD_HOSTNAME RELAY_HOSTNAME RELAY_WS_URL DEVICE_ID ACCOUNT_ID API_TOKEN AGENT_TOKEN DASHBOARD_TOKEN; do
+            [ -n "${!name}" ] || { echo "::error::$name is required in the staging Environment."; exit 1; }
+          done
+          [ "$DASHBOARD_HOSTNAME" = "nexbridge-dashboard-staging.${DASHBOARD_HOSTNAME#nexbridge-dashboard-staging.}" ] || { echo "::error::Dashboard hostname must use the nexbridge-dashboard-staging Worker."; exit 1; }
+          [ "$RELAY_HOSTNAME" = "nexbridge-relay-staging.${RELAY_HOSTNAME#nexbridge-relay-staging.}" ] || { echo "::error::Relay hostname must use the nexbridge-relay-staging Worker."; exit 1; }
+          DASHBOARD_SUFFIX="${DASHBOARD_HOSTNAME#nexbridge-dashboard-staging.}"
+          RELAY_SUFFIX="${RELAY_HOSTNAME#nexbridge-relay-staging.}"
+          [ "$DASHBOARD_SUFFIX" = "$RELAY_SUFFIX" ] && [[ "$DASHBOARD_SUFFIX" == *.workers.dev ]] || { echo "::error::Dashboard and Relay hostnames must share this account's workers.dev subdomain."; exit 1; }
+          [ "$RELAY_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must equal wss://NEXBRIDGE_STAGING_RELAY_HOSTNAME."; exit 1; }
+          [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::AGENT_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Agent and Dashboard tokens must be different."; exit 1; }
+          echo "PASS: exact-SHA QA evidence and isolated staging configuration."
+
+      - name: Download exact candidate source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD 2>/dev/null || printf '%s' "$SOURCE_REF")" = "$SOURCE_REF"
+
+      - name: Deploy isolated staging Relay
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.176.0"
+          workingDirectory: worker
+          command: deploy --var REQUIRE_ACCESS_IDENTITY:false
+          secrets: |
+            AGENT_TOKEN
+            DASHBOARD_TOKEN
+        env:
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --strict-allow-scripts
+
+      - name: Deploy isolated staging Dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("wrangler.jsonc")
+          text = path.read_text()
+          old = '"name": "nexbridge-dashboard"'
+          new = '"name": "nexbridge-dashboard-staging"'
+          if text.count(old) != 1:
+              raise SystemExit(f"Expected exactly one {old!r} in {path}")
+          path.write_text(text.replace(old, new))
+          PY
+          npm run cf:web:deploy
+
+      - name: Verify staging Dashboard and Relay health
+        env:
+          DASHBOARD_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_DASHBOARD_HOSTNAME }}
+          RELAY_HOSTNAME: ${{ vars.NEXBRIDGE_STAGING_RELAY_HOSTNAME }}
+        run: |
+          set -euo pipefail
+          for target in "Dashboard|https://$DASHBOARD_HOSTNAME/" "Relay|https://$RELAY_HOSTNAME/"; do
+            label="${target%%|*}"
+            url="${target#*|}"
+            echo "Checking staging $label: $url"
+            curl --fail --location --silent --show-error \
+              --retry 10 --retry-delay 6 --retry-all-errors \
+              --output /dev/null "$url"
+            echo "PASS: staging $label returned HTTP 200."
+          done
+
+      - name: Record staging deployment evidence
+        if: always()
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          DEPLOY_OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "## NexBridge staging deployment"
+            echo
+            echo "- Source SHA: $SOURCE_SHA"
+            echo "- Result: **$DEPLOY_OUTCOME**"
+            echo "- Targets: **nexbridge-dashboard-staging** and **nexbridge-relay-staging**"
+            echo "- Production deployment: **not performed**"
+          } >> "$GITHUB_STEP_SUMMARY"

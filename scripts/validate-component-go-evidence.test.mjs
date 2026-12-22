@@ -1,37 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 const sha = "a".repeat(64);
-async function run(t, status = "PASS", candidate = sha) {
+const digest = value => createHash("sha256").update(value).digest("hex");
+async function fixture(t, executorStatus = "PASS", candidate = sha) {
   const root = await mkdtemp(path.join(os.tmpdir(), "nexbridge-component-go-"));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const runnerBytes = JSON.stringify({ service_active: true });
+  const agentBytes = "<testsuites><testsuite tests=\"3\" failures=\"0\" errors=\"0\" skipped=\"0\"></testsuite></testsuites>";
+  const hostBytes = JSON.stringify({ candidate_sha: candidate, cases: [] });
+  await Promise.all([
+    writeFile(path.join(root, "runner-identity.json"), runnerBytes),
+    writeFile(path.join(root, "agent.junit"), agentBytes),
+    writeFile(path.join(root, "host-acceptance-evidence.json"), hostBytes),
+  ]);
+  const hostIds = ["HOST-003","HOST-004","HOST-005","HOST-006","HOST-007","HOST-008","HOST-009","HOST-010"];
   const evidence = {
     schema_version: 1, repository: "WildaniDanialNafis/nexbridge", candidate_sha: candidate,
     timestamp: "2026-12-22T00:00:00.000Z",
-    components: Object.fromEntries(["runner", "agent", "executor", "integration"].map(name => [name, {
-      status: name === "executor" ? status : "PASS", evidence: { digest: "b".repeat(64) },
-    }])),
+    components: {
+      runner: { status: "PASS", evidence: { path: "runner-identity.json", sha256: digest(runnerBytes) } },
+      agent: { status: "PASS", evidence: { junit_path: "agent.junit", junit_sha256: digest(agentBytes), tests: 3, failures: 0, errors: 0, skipped: 0, host_test_ids: ["HOST-001","HOST-002"] } },
+      executor: { status: executorStatus, evidence: executorStatus === "PASS" ? { host_report_path: "host-acceptance-evidence.json", host_report_sha256: digest(hostBytes), host_test_ids: hostIds } : { candidate_sha: candidate } },
+      integration: { status: "PASS", evidence: { host_report_path: "host-acceptance-evidence.json", host_report_sha256: digest(hostBytes), agent_junit_sha256: digest(agentBytes), required_host_cases: 10 } },
+    },
   };
-  const file = path.join(root, "evidence.json");
+  const file = path.join(root, "component-go-evidence.json");
   await writeFile(file, JSON.stringify(evidence));
-  return { file, root };
+  return { file };
 }
 test("COMP-GO-001 accepts complete candidate-bound component PASS evidence", async t => {
-  const fixture = await run(t);
-  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", fixture.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
+  const data = await fixture(t);
+  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", data.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 });
 test("COMP-GO-002 rejects a component that is not PASS", async t => {
-  const fixture = await run(t, "BLOCKED");
-  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", fixture.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
+  const data = await fixture(t, "BLOCKED");
+  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", data.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
 });
 test("COMP-GO-003 rejects evidence from a different candidate SHA", async t => {
-  const fixture = await run(t, "PASS", "c".repeat(64));
-  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", fixture.file, "--candidate-sha", sha], { encoding: "utf8" });
+  const data = await fixture(t, "PASS", "c".repeat(64));
+  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", data.file, "--candidate-sha", sha], { encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+});
+test("COMP-GO-004 rejects a tampered component evidence file", async t => {
+  const data = await fixture(t);
+  await writeFile(path.join(path.dirname(data.file), "agent.junit"), "tampered");
+  const result = spawnSync(process.execPath, ["scripts/validate-component-go-evidence.mjs", data.file, "--candidate-sha", sha, "--require-go"], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
 });

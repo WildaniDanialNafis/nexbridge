@@ -8,6 +8,7 @@ from typing import Mapping, Sequence
 
 _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
+_SYSTEMD_RUN = "/usr/bin/systemd-run"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 
 def validate_workspace_sandbox_helper() -> None:
@@ -25,10 +26,14 @@ def validate_workspace_sandbox_helper() -> None:
     )
     if no_new_privileges != "0":
         raise PermissionError("Executor service must not inherit NoNewPrivileges; the child system-manager scope applies it.")
-    if uid_map != ["         0          0 4294967295"]:
+    try:
+        mappings = [tuple(int(field) for field in line.split()) for line in uid_map]
+    except ValueError as exc:
+        raise PermissionError("Executor UID namespace map is malformed.") from exc
+    if mappings != [(0, 0, 4294967295)]:
         raise PermissionError("Executor service must run in the host user namespace so sudo can enter the system manager.")
 
-    for raw_path, label in ((_SUDO, "sudo"), (_HELPER, "Executor sandbox helper")):
+    for raw_path, label in ((_SUDO, "sudo"), (_SYSTEMD_RUN, "systemd-run"), (_HELPER, "Executor sandbox helper")):
         path = Path(raw_path)
         if not path.is_absolute() or path.is_symlink():
             raise PermissionError(f"{label} must be an absolute, non-symlink path.")
@@ -98,7 +103,7 @@ def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]
 
 
 def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) -> None:
-    """Run the fixed root-helper preflight before the Executor IPC socket is exposed."""
+    """Run the fixed root-helper preflight before the first approved command can execute."""
     command = _helper_prefix(workspace_fd, mode="--verify")
     try:
         result = subprocess.run(

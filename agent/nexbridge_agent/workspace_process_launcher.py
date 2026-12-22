@@ -33,25 +33,57 @@ def validate_workspace_sandbox_helper() -> None:
     if mappings != [(0, 0, 4294967295)]:
         raise PermissionError("Executor service must run in the host user namespace so sudo can enter the system manager.")
 
-    for raw_path, label in ((_SUDO, "sudo"), (_SYSTEMD_RUN, "systemd-run"), (_HELPER, "Executor sandbox helper")):
+    def trusted_executable(raw_path: str, label: str):
         path = Path(raw_path)
-        if not path.is_absolute() or path.is_symlink():
-            raise PermissionError(f"{label} must be an absolute, non-symlink path.")
-        try:
-            resolved = path.resolve(strict=True)
+        if not path.is_absolute():
+            raise PermissionError(f"{label} must use an absolute path.")
+        current = path
+        checked_parents: list[Path] = []
+        for _ in range(16):
+            try:
+                link_info = current.lstat()
+            except OSError as exc:
+                raise RuntimeError(f"{label} is not installed.") from exc
+            parent = current.parent.resolve(strict=True)
+            checked_parents.append(parent)
+            if stat.S_ISLNK(link_info.st_mode):
+                if link_info.st_uid != 0:
+                    raise PermissionError(f"{label} symlink must be root-owned.")
+                target = Path(os.readlink(current))
+                current = target if target.is_absolute() else current.parent / target
+                continue
+            resolved = current.resolve(strict=True)
             info = resolved.stat()
-        except OSError as exc:
-            raise RuntimeError(f"{label} is not installed.") from exc
+            break
+        else:
+            raise PermissionError(f"{label} has an excessive or cyclic symlink chain.")
+
+        # Every directory used to reach the executable must be root-owned and
+        # non-writable by group/other. This permits distro-managed alternatives
+        # (for example /usr/bin/sudo -> /etc/alternatives/sudo) without trusting
+        # a replaceable link or directory.
+        for parent in checked_parents:
+            for directory in (parent, *parent.parents):
+                directory_info = directory.stat()
+                if (
+                    not stat.S_ISDIR(directory_info.st_mode)
+                    or directory_info.st_uid != 0
+                    or directory_info.st_mode & 0o022
+                ):
+                    raise PermissionError(f"{label} path contains an untrusted parent directory.")
         if (
-            resolved != path
-            or not stat.S_ISREG(info.st_mode)
+            not stat.S_ISREG(info.st_mode)
             or info.st_uid != 0
             or info.st_mode & 0o022
             or not os.access(resolved, os.X_OK)
         ):
-            raise PermissionError(f"{label} must be root-owned, non-writable, and executable.")
+            raise PermissionError(f"{label} must resolve to a root-owned, non-writable executable.")
         if label == "sudo" and not info.st_mode & stat.S_ISUID:
             raise PermissionError("sudo must retain its root-owned setuid bit for the fixed helper policy.")
+        return resolved
+
+    for raw_path, label in ((_SUDO, "sudo"), (_SYSTEMD_RUN, "systemd-run"), (_HELPER, "Executor sandbox helper")):
+        trusted_executable(raw_path, label)
     try:
         permission = subprocess.run(
             [_SUDO, "-n", "-l", _HELPER],

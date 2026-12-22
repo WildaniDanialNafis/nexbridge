@@ -368,7 +368,9 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
             if "could not be found" in detail or "not found" in detail or value == "not-found":
                 return None
             fail("systemd scope state inspection failed")
-        return value or None
+        if not value:
+            fail("systemd scope state inspection returned an empty value")
+        return value
 
     load_state = show("LoadState")
     if load_state in {None, "not-found"}:
@@ -377,13 +379,13 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
         fail("systemd scope has an unexpected load state")
     description = show("Description")
     if description is None:
-        return
+        fail("systemd scope description is missing")
     if description != f"NexBridge workspace process {process_id}":
         fail("systemd scope does not belong to this NexBridge process ID")
     active_state = show("ActiveState")
-    if active_state in {None, "inactive", "failed"}:
+    if active_state == "inactive":
         return
-    if active_state not in {"active", "activating", "deactivating"}:
+    if active_state not in {"active", "activating", "deactivating", "failed"}:
         fail("systemd scope returned an unexpected activity state")
 
     try:
@@ -401,7 +403,7 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
         if current_load != "loaded":
             fail("systemd scope load state changed unexpectedly")
         current_state = show("ActiveState")
-        if current_state not in {None, "inactive", "failed"}:
+        if current_state not in {None, "inactive"}:
             detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
             fail("systemd scope signal failed" + (f": {detail}" if detail else ""))
 
@@ -414,9 +416,9 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
             if current_load != "loaded":
                 fail("systemd scope load state changed unexpectedly")
             current_state = show("ActiveState")
-            if current_state in {None, "inactive", "failed"}:
+            if current_state == "inactive":
                 return
-            if current_state not in {"active", "activating", "deactivating"}:
+            if current_state not in {"active", "activating", "deactivating", "failed"}:
                 fail("systemd scope returned an unexpected activity state")
             time.sleep(0.05)
         fail("systemd scope remained active after SIGKILL")

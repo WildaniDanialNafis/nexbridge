@@ -7,6 +7,9 @@ import time
 import unittest
 from pathlib import Path
 
+
+SYSTEM_PYTHON = str(Path(sys.executable).resolve())
+
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
@@ -30,7 +33,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
     def start(self, code):
         return self.table.start(
             project=self.project,
-            argv=[sys.executable, "-c", code],
+            argv=[SYSTEM_PYTHON, "-c", code],
             environment=self.environment,
         )
 
@@ -40,7 +43,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "sandbox is not configured"):
                 table.start(
                     project=self.project,
-                    argv=[sys.executable, "-c", "print('must-not-run')"],
+                    argv=[SYSTEM_PYTHON, "-c", "print('must-not-run')"],
                     environment=self.environment,
                 )
         finally:
@@ -64,7 +67,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
-            argv=[sys.executable, "-c", "print('persisted-output')"],
+            argv=[SYSTEM_PYTHON, "-c", "print('persisted-output')"],
             environment=self.environment,
             script="build",
             package_manager="npm",
@@ -144,7 +147,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
-            argv=[sys.executable, "-c", "import time; print('recovery-output', flush=True); time.sleep(30)"],
+            argv=[SYSTEM_PYTHON, "-c", "import time; print('recovery-output', flush=True); time.sleep(30)"],
             environment=self.environment,
         )
         deadline = time.monotonic() + 3

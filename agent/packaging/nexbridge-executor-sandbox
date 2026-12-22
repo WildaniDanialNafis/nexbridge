@@ -42,6 +42,7 @@ _PROPERTIES = (
     "RestrictNamespaces=yes",
     "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS",
     "UMask=0077",
+    "KillMode=control-group",
 )
 _PROBE = (
     "import os,pathlib,sys\n"

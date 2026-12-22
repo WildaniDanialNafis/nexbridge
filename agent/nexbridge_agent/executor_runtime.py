@@ -7,14 +7,14 @@ from .approval_protocol import HMACGrantAuthority
 from .executor_process_control import ExecutorProcessController
 from .executor_processes import ExecutorProcessTable
 from .executor_service import ExecutorRequestHandler, ExecutorUnixServer
-from .service_runtime import ExecutorCommandSandbox
+from .service_runtime import SystemManagerExecutorSandbox
 
 
 @dataclass(slots=True)
 class ExecutorRuntime:
     """Fully composed Executor runtime; every process launch uses one sandbox."""
 
-    sandbox: ExecutorCommandSandbox
+    sandbox: SystemManagerExecutorSandbox
     process_table: ExecutorProcessTable
     process_controller: ExecutorProcessController
     request_handler: ExecutorRequestHandler
@@ -45,10 +45,9 @@ def create_executor_runtime(
 ) -> ExecutorRuntime:
     """Build the only supported production composition for the dedicated Executor.
 
-    The mandatory sandbox preflight runs before the IPC socket is exposed. A
-    missing/rejected systemd property therefore prevents the service from
-    accepting work. The same sandbox instance wraps one-shot and lifecycle
-    process launches; callers cannot accidentally omit one of those paths.
+    The helper performs a real system-manager preflight before the IPC socket
+    is exposed. There is no user-manager or direct-execution fallback. The same
+    command builder wraps one-shot and lifecycle process launches.
     """
     root_input = Path(granted_root)
     if root_input.is_symlink():
@@ -71,7 +70,7 @@ def create_executor_runtime(
     if not Path(socket_path).is_absolute():
         raise ValueError("Executor socket path must be absolute.")
 
-    sandbox = ExecutorCommandSandbox(
+    sandbox = SystemManagerExecutorSandbox(
         cache_root=Path(cache_root),
         inaccessible_paths=inaccessible_paths,
         granted_root=root,

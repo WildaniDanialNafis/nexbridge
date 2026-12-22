@@ -122,7 +122,7 @@ const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch
   trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
   trustedHostWorkflow.includes("github.ref == 'refs/heads/main'") &&
   trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
-  trustedHostWorkflow.includes('test "$GITHUB_SHA" = "$CANDIDATE_SHA"') &&
+  trustedHostWorkflow.includes('require_equal "Dispatch event SHA" "$GITHUB_SHA" "$CANDIDATE_SHA"') &&
   trustedHostWorkflow.includes("GITHUB_WORKFLOW_SHA") &&
   trustedHostWorkflow.includes("git fetch --no-tags origin main") &&
   trustedHostWorkflow.includes('require_ancestor "Candidate commit" "$CANDIDATE_SHA" "$MAIN_SHA"') &&

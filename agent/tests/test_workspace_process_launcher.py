@@ -16,7 +16,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 command = workspace_process_launcher.workspace_launcher_argv(
-                    descriptor, ["/usr/bin/env", "FOO=bar"]
+                    descriptor, ["/usr/bin/env", "FOO=bar"], process_id="process_1234567890"
                 )
             finally:
                 os.close(descriptor)
@@ -29,8 +29,9 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         self.assertEqual(command[6:8], ["--workspace-fd", str(descriptor)])
         self.assertEqual(command[8], "--python")
         self.assertEqual(command[10], "--pythonpath")
-        self.assertEqual(command[12], "--")
-        self.assertEqual(command[13:], ["/usr/bin/env", "FOO=bar"])
+        self.assertEqual(command[12:14], ["--process-id", "process_1234567890"])
+        self.assertEqual(command[14], "--")
+        self.assertEqual(command[15:], ["/usr/bin/env", "FOO=bar"])
         self.assertNotIn("--user", command)
 
     def test_rejects_closed_or_non_directory_descriptor(self) -> None:
@@ -41,13 +42,13 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             try:
                 with self.assertRaises(ValueError):
                     workspace_process_launcher.workspace_launcher_argv(
-                        file_fd, ["/usr/bin/true"]
+                        file_fd, ["/usr/bin/true"], process_id="process_1234567890"
                     )
             finally:
                 os.close(file_fd)
             with self.assertRaises(ValueError):
                 workspace_process_launcher.workspace_launcher_argv(
-                    file_fd, ["/usr/bin/true"]
+                    file_fd, ["/usr/bin/true"], process_id="process_1234567890"
                 )
 
     def test_rejects_invalid_commands(self) -> None:
@@ -57,7 +58,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                 for argv in ([], ["x\x00y"], [""], ["ok", 1]):
                     with self.subTest(argv=argv), self.assertRaises(ValueError):
                         workspace_process_launcher.workspace_launcher_argv(
-                            descriptor, argv
+                            descriptor, argv, process_id="process_1234567890"
                         )
             finally:
                 os.close(descriptor)
@@ -152,6 +153,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                             workspace_fd=descriptor,
                             argv=["/usr/bin/true"],
                             environment={"PATH": "/usr/bin"},
+                            process_id="process_1234567890",
                         )
 
                 process.terminate.assert_called_once()
@@ -179,6 +181,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                         workspace_fd=descriptor,
                         argv=["/usr/bin/true"],
                         environment={"PATH": "/usr/bin"},
+                        process_id="process_1234567890",
                     )
                 self.assertIs(result, process)
                 args, kwargs = popen.call_args
@@ -250,6 +253,10 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"ReadWritePaths=/workspace"',
             '"InaccessiblePaths="',
             '"KillMode=control-group"',
+            '"--process-id"',
+            '"--signal"',
+            '"--kill-whom=all"',
+            '"--property=Description' if False else '"Description=NexBridge workspace process ',
             '"--verify-scope"',
             'record["state"] != "opened"',
             'os.environ.get("SUDO_UID"',

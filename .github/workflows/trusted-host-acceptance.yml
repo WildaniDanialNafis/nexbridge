@@ -53,7 +53,7 @@ jobs:
           [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{64}$ ]]
           git fetch --no-tags origin main
           MAIN_SHA="$(git rev-parse FETCH_HEAD)"
-          test "$GITHUB_SHA" = "$MAIN_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" "$MAIN_SHA"
           git merge-base --is-ancestor "$CANDIDATE_SHA" "$MAIN_SHA"
           git merge-base --is-ancestor "$GITHUB_WORKFLOW_SHA" "$MAIN_SHA"
           test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"

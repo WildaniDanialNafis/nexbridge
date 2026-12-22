@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "registry_version": "1.0.1",
-  "matrix_blob_sha": "c0e265561d2490cd9ef52abf2c925c8a0542325032b21f2444f0a1022d925db6",
+  "matrix_blob_sha": "1bcaf4279cbbd265ea505a47de5533f3a55cd8e2c3820f31463db7168d4c361d",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -1144,17 +1144,17 @@
     {
       "test_id": "OS-009",
       "priority": "High",
-      "requirement": "systemd properties actually applied match the supported host configuration",
+      "requirement": "system-manager scope properties and workspace-FD bind mount match the supported host configuration",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated pytest adapter executes the real systemd sandbox command/preflight contract assertions; target-host enforcement remains separately evidenced by HOST cases.",
+      "lifecycle_reason": "Dedicated pytest adapter compiles and checks the active root-owned workspace helper, fixed system-manager scope properties, and authenticated workspace-FD preflight contract; target-host enforcement remains separately evidenced by HOST cases.",
       "mappings": [
         {
-          "mapping_id": "os-009-systemd-contract",
+          "mapping_id": "os-009-system-manager-workspace-contract",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
           "test_selector": "ReadinessRequirementMappingTests::test_os_009_systemd_properties_are_applied_from_supported_contract",
-          "assertion_id": "os-009.systemd-properties",
+          "assertion_id": "os-009.system-manager-workspace-sandbox",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
@@ -1170,17 +1170,17 @@
     {
       "test_id": "OS-010",
       "priority": "High",
-      "requirement": "No assumption that user-scope PrivateDevices/mount namespaces work when host denies them",
+      "requirement": "Active workspace execution fails closed when system-manager scope or Landlock enforcement is unavailable",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated pytest adapter executes the real systemd sandbox command/preflight contract assertions; target-host enforcement remains separately evidenced by HOST cases.",
+      "lifecycle_reason": "Dedicated pytest adapter exercises the active workspace-FD helper preflight and verifies that a rejected system-manager policy blocks execution; target-host enforcement remains separately evidenced by HOST cases.",
       "mappings": [
         {
-          "mapping_id": "os-010-systemd-contract",
+          "mapping_id": "os-010-workspace-helper-fail-closed",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
           "test_selector": "ReadinessRequirementMappingTests::test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability",
-          "assertion_id": "os-010.fail-closed",
+          "assertion_id": "os-010.workspace-helper-fail-closed",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
@@ -2652,7 +2652,7 @@
     {
       "test_id": "QUAL-009",
       "priority": "High",
-      "requirement": "CI token is read-only and workflow cannot push code",
+      "requirement": "Workflow dispatch write permission is isolated to the owner-only main job; PR and host-verification jobs remain read-only",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "Dedicated Node test executes the named quality/security/provenance assertion and emits JUnit plus SHA-bound selector collection evidence.",
@@ -2661,12 +2661,12 @@
           "mapping_id": "qual-009-quality-contract",
           "kind": "automated",
           "test_path": "tests/quality-contract.test.mjs",
-          "test_selector": "QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "test_selector": "QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job",
           "assertion_id": "qual-009.assertion",
           "command": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
           "ci_job": "application-quality",
           "report_path": "test-results/quality-contract-junit.xml",
-          "report_identity": "test QUAL-009 CI token permissions are read-only and do not permit repository writes",
+          "report_identity": "test QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job",
           "layer": "L4",
           "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
           "evidence_format": "junit",
@@ -2707,7 +2707,7 @@
       "requirement": "Dedicated service identities exist with correct UID/GID and no interactive login",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
+      "lifecycle_reason": "The active workspace launcher has a fail-closed preflight contract test; actual system-manager property enforcement and FD bind-mount behavior remain BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-001-target-host-acceptance",
@@ -2893,7 +2893,7 @@
     {
       "test_id": "HOST-010",
       "priority": "High",
-      "requirement": "Service startup fails closed when required security properties are unavailable",
+      "requirement": "Root helper rejects invalid workspace-FD/record bindings and system-manager property failures without fallback",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
@@ -2906,7 +2906,7 @@
           "ci_job": "linux-host-contract",
           "evidence_format": "host-attestation",
           "requires_target_host": true,
-          "procedure": "In the disposable fixture, deny one mandatory sandbox capability. Verify production startup or execution fails closed; do not change persistent host configuration."
+          "procedure": "In the disposable fixture, invalidate the Project Store workspace-FD/record binding or deny a mandatory system-manager scope property. Verify the root helper rejects the operation and no user-manager/direct-execution fallback occurs; do not change persistent host configuration."
         }
       ],
       "required_for_test_go": true

@@ -85,7 +85,7 @@ def command_diagnostic(*argv):
 
 def systemd_service_property_probe(property_name, value="yes"):
     return command_diagnostic(
-        "systemd-run", "--user", "--wait", "--pipe",
+        "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
         "--property=Type=exec", "--property=NoNewPrivileges=yes",
         f"--property={property_name}={value}", "--", "/usr/bin/true",
     )
@@ -156,9 +156,9 @@ groups = {name: group_exists(name) for name in required_groups}
 sudo_nopasswd = command_available("sudo", "-n", "true")
 user_namespace = command_available("unshare", "-Ur", "true")
 mount_namespace = command_available("unshare", "-m", "true")
-systemd_user_scope = command_available(
-    "systemd-run", "--user", "--wait", "--pipe", "--quiet",
-    "--property=Type=exec", "/usr/bin/true"
+systemd_system_scope = command_available(
+    "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe", "--quiet",
+    "--property=Type=exec", "--property=NoNewPrivileges=yes", "--", "/usr/bin/true"
 )
 
 ids = [f"HOST-{number:03d}" for number in range(1, 11)]
@@ -176,9 +176,9 @@ report = {
         "gid": os.getegid(),
         "supplementary_group_count": len(os.getgroups()),
         "landlock_abi": landlock_abi(),
-        "systemd_user_scope": systemd_user_scope,
+        "systemd_system_scope": systemd_system_scope,
         "systemd_scope_sandbox": command_diagnostic(
-            "systemd-run", "--user", "--scope", "--quiet", "--collect",
+            "sudo", "-n", "systemd-run", "--system", "--scope", "--quiet", "--collect",
             "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes",
             "--property=ProtectSystem=strict",
@@ -195,17 +195,17 @@ report = {
             "--", "/usr/bin/true",
         ),
         "systemd_service_minimal": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--", "/usr/bin/true",
         ),
         "systemd_service_private_users": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes", "--", "/usr/bin/true",
         ),
         "systemd_service_protect_system": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=ProtectSystem=strict", "--", "/usr/bin/true",
         ),
@@ -222,7 +222,7 @@ report = {
             "UMask": systemd_service_property_probe("UMask", "0077"),
         },
         "systemd_service_sandbox_no_collect": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes", "--property=ProtectSystem=strict",
             "--property=ReadWritePaths=/tmp", "--property=PrivateTmp=yes",
@@ -233,7 +233,7 @@ report = {
             "--", "/usr/bin/true",
         ),
         "systemd_service_sandbox": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe", "--quiet", "--collect",
             "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes",
             "--property=ProtectSystem=strict",
@@ -249,9 +249,23 @@ report = {
             "--property=UMask=0077",
             "--", "/usr/bin/true",
         ),
-        "systemd_system_scope": command_available(
-            "systemd-run", "--system", "--wait", "--pipe", "--quiet",
-            "--property=Type=exec", "/usr/bin/true"
+        "systemd_system_scope": systemd_system_scope,
+        "systemd_system_scope_sandbox": command_diagnostic(
+            "sudo", "-n", "systemd-run", "--system", "--scope", "--quiet", "--collect",
+            "--property=NoNewPrivileges=yes",
+            "--property=PrivateUsers=yes",
+            "--property=ProtectSystem=strict",
+            "--property=ReadWritePaths=/tmp",
+            "--property=PrivateTmp=yes",
+            "--property=PrivateDevices=yes",
+            "--property=ProtectKernelTunables=yes",
+            "--property=ProtectKernelModules=yes",
+            "--property=ProtectControlGroups=yes",
+            "--property=RestrictSUIDSGID=yes",
+            "--property=LockPersonality=yes",
+            "--property=RestrictRealtime=yes",
+            "--property=UMask=0077",
+            "--", "/usr/bin/true",
         ),
         "user_namespace": user_namespace,
         "mount_namespace": mount_namespace,

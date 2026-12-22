@@ -10,12 +10,17 @@ from pathlib import Path
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorProcessTableTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.project = Path(self.temp.name).resolve()
         (self.project / "package.json").write_text("{}")
-        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder)
         self.environment = {"PATH": os.defpath, "HOME": str(self.project), "LANG": "C.UTF-8"}
 
     def tearDown(self):
@@ -28,6 +33,18 @@ class ExecutorProcessTableTest(unittest.TestCase):
             argv=[sys.executable, "-c", code],
             environment=self.environment,
         )
+
+    def test_start_fails_closed_without_command_sandbox(self):
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "sandbox is not configured"):
+                table.start(
+                    project=self.project,
+                    argv=[sys.executable, "-c", "print('must-not-run')"],
+                    environment=self.environment,
+                )
+        finally:
+            table.shutdown()
 
     def test_starts_and_captures_bounded_sequence_output(self):
         started = self.start("print('hello-executor')")
@@ -44,7 +61,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         state = self.project / "executor-state"
         state.mkdir(mode=0o700)
         history = state / "process-history.sqlite3"
-        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
             argv=[sys.executable, "-c", "print('persisted-output')"],
@@ -60,7 +77,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         table.shutdown()
 
-        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         try:
             records = recovered.list(project=self.project)
             self.assertEqual(len(records), 1)
@@ -79,7 +96,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 (started["process_id"],),
             )
         after_interruption = ExecutorProcessTable(
-            max_active=2, max_runtime_seconds=10, history_path=history
+            max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history
         )
         try:
             interrupted = after_interruption.read(
@@ -124,7 +141,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
         state = self.project / "executor-recovery-state"
         state.mkdir(mode=0o700)
         history = state / "process-history.sqlite3"
-        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         started = table.start(
             project=self.project,
             argv=[sys.executable, "-c", "import time; print('recovery-output', flush=True); time.sleep(30)"],
@@ -144,7 +161,7 @@ class ExecutorProcessTableTest(unittest.TestCase):
                 (started["process_id"],),
             )
 
-        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, history_path=history)
+        recovered = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder, history_path=history)
         try:
             interrupted = recovered.read(process_id=started["process_id"], project=self.project)
             self.assertEqual(interrupted["status"], "failed")

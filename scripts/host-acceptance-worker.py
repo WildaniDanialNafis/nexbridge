@@ -23,6 +23,11 @@ import time
 from pathlib import Path
 
 
+def _fixture_command_builder(argv, _project, _environment):
+    """Unconfined launcher for non-sandbox protocol/process fixtures only."""
+    return argv
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -272,7 +277,7 @@ def source_fd(root: Path) -> None:
     )
     authority = HMACGrantAuthority(b"h" * 32, "host-fd-boundary")
     grant = authority.issue(request)
-    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority)
+    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority, command_builder=_fixture_command_builder)
     client, server = socket.socketpair()
     try:
         send_json(client, {
@@ -458,7 +463,7 @@ def process_tree(root: Path) -> None:
     workspace = fixture_path(root, "executor-workspace")
     state = fixture_path(root, "executor-state")
     pid_file = fixture_path(root, "executor-run") / "grandchild.pid"
-    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3")
+    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3", command_builder=_fixture_command_builder)
     child_code = (
         "import os,subprocess,sys,time; "
         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
@@ -516,7 +521,7 @@ def executor_restart(root: Path) -> None:
     history = state / "process-history.sqlite3"
 
     if not started_file.exists():
-        table = ExecutorProcessTable(history_path=history)
+        table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
         started = table.start(
             project=workspace,
             argv=["/usr/bin/sleep", "120"],
@@ -530,7 +535,7 @@ def executor_restart(root: Path) -> None:
         return
 
     previous = json.loads(started_file.read_text(encoding="utf-8"))
-    table = ExecutorProcessTable(history_path=history)
+    table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
     recovered = table.read(process_id=previous["process_id"], project=workspace, after_sequence=0)
     require(recovered["status"] == "failed" and recovered["exit_code"] == 255, f"Executor restart did not recover interrupted process history: {recovered}")
     require(any("Executor restarted" in item["line"] for item in recovered["lines"]), "Executor restart recovery event was not persisted.")
@@ -594,17 +599,32 @@ def broker_restart(root: Path) -> None:
 
 
 async def fail_closed(root: Path) -> None:
-    from nexbridge_agent.sandbox import verify_sandbox
+    from nexbridge_agent.workspace_process_launcher import (
+        validate_workspace_sandbox_helper,
+        verify_workspace_sandbox,
+    )
 
     project = fixture_path(root, "fail-closed-project")
+    validate_workspace_sandbox_helper()
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        await verify_sandbox(project)
-    except RuntimeError as exc:
-        require("Eksekusi Agent dinonaktifkan" in str(exc), f"Sandbox failure did not fail closed: {exc}")
-        require("PrivateUsers" in str(exc), "The controlled sandbox failure did not deny the mandatory PrivateUsers property.")
-    else:
-        raise AssertionError("Sandbox preflight accepted an unavailable systemd security property.")
-    report("actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled")
+        try:
+            verify_workspace_sandbox(descriptor)
+        except RuntimeError as exc:
+            diagnostic = str(exc)
+            require(
+                "workspace descriptor is not a direct child" in diagnostic,
+                f"System-manager helper rejected the fixture for an unexpected reason: {diagnostic}",
+            )
+        else:
+            raise AssertionError("System-manager helper accepted a fixture directory outside the Project Store workspace root.")
+    finally:
+        os.close(descriptor)
+    report(
+        "root-owned-system-manager-helper-and-sudo-policy-verified",
+        "unbound-workspace-fd-rejected-by-root-helper",
+        "no-user-manager-or-direct-execution-fallback",
+    )
 
 
 def main() -> int:

@@ -446,15 +446,15 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
     def test_os_009_systemd_properties_are_applied_from_supported_contract(self) -> None:
         """TEST-ID: OS-009"""
         self._run_case(
-            "test_service_runtime",
-            "ServiceRuntimeConfigTest",
-            "test_systemd_scope_applies_required_properties",
+            "test_workspace_process_launcher",
+            "WorkspaceLauncherCommandTests",
+            "test_privileged_helper_compiles_and_uses_system_manager_policy",
         )
 
     def test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability(self) -> None:
         """TEST-ID: OS-010"""
         self._run_case(
-            "test_service_runtime",
-            "ServiceRuntimeConfigTest",
-            "test_systemd_sandbox_fails_closed_when_host_rejects_required_property",
+            "test_workspace_process_launcher",
+            "WorkspaceLauncherCommandTests",
+            "test_fixed_preflight_uses_authenticated_workspace_fd_and_fails_closed",
         )

@@ -1,0 +1,16 @@
+{
+  "executor_user": "nexbridge-executor",
+  "executor_group": "nexbridge-executor",
+  "project_store_uid": 1004,
+  "workspace_group": "nexbridge-workspace",
+  "workspace_gid": 2001,
+  "projects": ["example-project"],
+  "workspace_root": "/var/lib/nexbridge-project-store/workspaces",
+  "workspace_records_root": "/var/lib/nexbridge-project-store/workspace-records",
+  "inaccessible_paths": [
+    "/etc/nexbridge",
+    "/var/lib/nexbridge-broker",
+    "/var/lib/nexbridge-project-store",
+    "/run/nexbridge"
+  ]
+}

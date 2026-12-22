@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
-      # Pushes to security branches run the controlled host-acceptance job on the pinned self-hosted runner.
+      # Security branches run unprivileged CI; trusted-host execution is dispatched only from main.
       - "security/**"
       - "test/**"
   pull_request:
@@ -662,9 +662,13 @@ jobs:
 
   linux-host-verification:
     name: Verify trusted target-host acceptance
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis') }}
+    permissions:
+      actions: read
+      contents: read
     outputs:
       evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
-    runs-on: ${{ github.event_name != 'pull_request' && github.actor == 'WildaniDanialNafis' && contains(fromJSON('["refs/heads/test/go-decision-contract", "refs/heads/security/pinned-root-host-bootstrap"]'), github.ref) && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Configure Git SHA-256 object format
@@ -693,6 +697,40 @@ jobs:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
           path: host-acceptance-evidence.json
           if-no-files-found: error
+ 
+  main-trusted-host-dispatch:
+    name: Dispatch candidate-bound trusted host acceptance
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis' }}
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      evidence_candidate_sha: ${{ steps.verify-host.outputs.evidence_candidate_sha }}
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+      - name: Check out exact main candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Node.js for evidence verification
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Dispatch and verify trusted host acceptance for this exact candidate
+        id: verify-host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-host-acceptance-event.sh
+      - name: Upload verified target-host acceptance evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-host-verification-results-attempt-${{ github.run_attempt }}
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger
     if: always()
@@ -704,6 +742,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
+      - main-trusted-host-dispatch
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -807,6 +846,7 @@ jobs:
       - worker-runtime
       - full-service-graph-e2e
       - linux-host-verification
+      - main-trusted-host-dispatch
       - host-fixture-validation
       - architecture-validation
       - decision-engine-contract
@@ -834,10 +874,13 @@ jobs:
             import { readFileSync } from "node:fs";
             const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
             const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
-            const isPullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
+            const isProductionCandidate =
+              process.env.GITHUB_EVENT_NAME === "push" &&
+              process.env.GITHUB_REF === "refs/heads/main" &&
+              process.env.GITHUB_ACTOR === "WildaniDanialNafis";
             const hostEntries = mandatory.filter(item => item.test_id.startsWith("HOST-"));
             const applicationEntries = mandatory.filter(item => !item.test_id.startsWith("HOST-"));
-            const nonPassing = (isPullRequest ? applicationEntries : mandatory)
+            const nonPassing = (isProductionCandidate ? mandatory : applicationEntries)
               .filter(item => item.status !== "PASS");
             console.log("Production decision:", ledger.decision);
             console.log("Candidate SHA:", ledger.candidate_sha);
@@ -855,14 +898,14 @@ jobs:
               console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
               throw new Error("Every applicable Critical/High Test ID must have explicit PASS evidence.");
             }
-            if (isPullRequest) {
+            if (!isProductionCandidate) {
               if (hostEntries.length !== 10 || hostEntries.some(item => item.status !== "BLOCKED")) {
-                throw new Error("PR validation must preserve all ten privileged HOST cases as BLOCKED.");
+                throw new Error("Non-production candidate validation must preserve all ten privileged HOST cases as BLOCKED.");
               }
               if (ledger.decision !== "NO-GO") {
-                throw new Error("A pull request must never produce a production GO decision without trusted host acceptance.");
+                throw new Error("A pull request or non-main branch must never produce a production GO decision without trusted host acceptance.");
               }
-              console.log("PR VALIDATION PASS: all non-host mandatory Test IDs passed; production remains NO-GO pending trusted host acceptance.");
+              console.log("CANDIDATE VALIDATION PASS: all non-host mandatory Test IDs passed; trusted-host cases remain BLOCKED and production remains NO-GO.");
             } else {
               if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
             }
@@ -876,15 +919,19 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard-browser.result }}
           WORKER_RESULT: ${{ needs.worker-runtime.result }}
           E2E_RESULT: ${{ needs.full-service-graph-e2e.result }}
-          HOST_RESULT: ${{ needs.linux-host-verification.result == 'success' }}
+          HOST_RESULT: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis' && needs.main-trusted-host-dispatch.result == 'success') || (needs.linux-host-verification.result == 'success') }}
+          MAIN_HOST_DISPATCH_RESULT: ${{ needs.main-trusted-host-dispatch.result }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_ACTOR: ${{ github.actor }}
           HOST_FIXTURE_RESULT: ${{ needs.host-fixture-validation.result }}
           LEDGER_RESULT: ${{ needs.evidence-ledger.result }}
           ARCHITECTURE_RESULT: ${{ needs.architecture-validation.result }}
           DECISION_ENGINE_RESULT: ${{ needs.decision-engine-contract.result }}
         run: |
-          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nTrusted host: %s\nHost fixture: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
+          printf 'TEST-RUN decision engine: %s\nPython Agent tests: %s\nQuality controls: %s\nApplication QA: %s\nDashboard browser: %s\nWorker runtime: %s\nFull service E2E: %s\nTrusted host: %s\nMain host dispatch: %s\nHost fixture: %s\nEvidence ledger: %s\nArchitecture diagnostics: %s\n' \
             "$DECISION_ENGINE_RESULT" "$PYTHON_RESULT" "$QUALITY_RESULT" "$APP_RESULT" \
-            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$HOST_FIXTURE_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
+            "$DASHBOARD_RESULT" "$WORKER_RESULT" "$E2E_RESULT" "$HOST_RESULT" "$MAIN_HOST_DISPATCH_RESULT" "$HOST_FIXTURE_RESULT" "$LEDGER_RESULT" "$ARCHITECTURE_RESULT"
           test "$DECISION_ENGINE_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$QUALITY_RESULT" = success
@@ -893,6 +940,11 @@ jobs:
           test "$WORKER_RESULT" = success
           test "$E2E_RESULT" = success
           test "$HOST_RESULT" = true
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
+            test "$MAIN_HOST_DISPATCH_RESULT" = success
+          else
+            test "$MAIN_HOST_DISPATCH_RESULT" = skipped
+          fi
           test "$HOST_FIXTURE_RESULT" = success
           test "$LEDGER_RESULT" = success
           test "$ARCHITECTURE_RESULT" = success

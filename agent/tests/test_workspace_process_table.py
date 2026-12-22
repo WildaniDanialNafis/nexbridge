@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+import threading
 from pathlib import Path
 import tempfile
 import time
@@ -8,6 +11,33 @@ import unittest
 
 from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
+
+
+def _test_workspace_process_starter(*, workspace_fd: int, argv, environment):
+    """Keep process-table unit tests host-independent while retaining Landlock."""
+    command = [
+        sys.executable,
+        "-m",
+        "nexbridge_agent.workspace_exec",
+        str(workspace_fd),
+        "--",
+        *argv,
+    ]
+    child_environment = dict(environment)
+    package_root = str(Path(__file__).resolve().parents[1])
+    inherited = child_environment.get("PYTHONPATH", "")
+    child_environment["PYTHONPATH"] = package_root + (os.pathsep + inherited if inherited else "")
+    return subprocess.Popen(
+        command,
+        env=child_environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        close_fds=True,
+        pass_fds=(workspace_fd,),
+        start_new_session=True,
+        bufsize=0,
+    )
 
 
 def identity(workspace_id: str = "workspace_123456789") -> WorkspaceProcessIdentity:
@@ -21,6 +51,16 @@ def identity(workspace_id: str = "workspace_123456789") -> WorkspaceProcessIdent
 
 
 class WorkspaceProcessTableTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from unittest.mock import patch
+
+        self._starter_patch = patch(
+            "nexbridge_agent.workspace_process_table.start_workspace_process",
+            side_effect=_test_workspace_process_starter,
+        )
+        self._starter_patch.start()
+        self.addCleanup(self._starter_patch.stop)
+
     def test_start_read_and_list_are_bound_to_workspace_identity(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -47,6 +87,51 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 table.read(process_id=process_id, identity=identity("workspace_987654321"))
             table.shutdown()
+
+    def test_shutdown_joins_terminal_watcher_before_history_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            table = WorkspaceProcessTable(history_path=history_path)
+            terminal_write_started = threading.Event()
+            release_terminal_write = threading.Event()
+            original_persist = table._persist_record
+            delayed_once = False
+
+            def delayed_persist(record):
+                nonlocal delayed_once
+                if record.status == "completed" and not delayed_once:
+                    delayed_once = True
+                    terminal_write_started.set()
+                    if not release_terminal_write.wait(timeout=3):
+                        raise TimeoutError("Test did not release terminal history write.")
+                original_persist(record)
+
+            table._persist_record = delayed_persist
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                started = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "print('terminal-write')"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+
+            self.assertTrue(terminal_write_started.wait(timeout=5))
+            shutdown_thread = threading.Thread(target=table.shutdown)
+            shutdown_thread.start()
+            try:
+                time.sleep(0.05)
+                self.assertTrue(
+                    shutdown_thread.is_alive(),
+                    "shutdown must wait for a terminal watcher to finish its durable write.",
+                )
+            finally:
+                release_terminal_write.set()
+                shutdown_thread.join(timeout=5)
+            self.assertFalse(shutdown_thread.is_alive())
+            self.assertTrue(history_path.is_file())
 
     def test_process_table_has_no_project_path_or_cwd_arguments(self) -> None:
         self.assertNotIn("project_path", WorkspaceProcessTable.start.__annotations__)

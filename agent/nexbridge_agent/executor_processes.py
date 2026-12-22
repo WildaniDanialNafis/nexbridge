@@ -166,10 +166,11 @@ class ExecutorProcessTable:
             active = sum(record.status in {"running", "stopping"} for record in self._records.values())
             if active >= self.max_active:
                 raise RuntimeError("Batas proses aktif executor tercapai.")
-            execution_argv = (
-                self.command_builder(argv, project, environment)
-                if self.command_builder is not None else argv
-            )
+            if self.command_builder is None:
+                raise RuntimeError(
+                    "Executor process sandbox is not configured; command execution is disabled."
+                )
+            execution_argv = self.command_builder(argv, project, environment)
             if not isinstance(execution_argv, list) or not execution_argv:
                 raise RuntimeError("Executor command sandbox returned invalid argv.")
             process = subprocess.Popen(

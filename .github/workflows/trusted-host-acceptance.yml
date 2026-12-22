@@ -1,0 +1,114 @@
+name: NexBridge Trusted Host Acceptance
+
+run-name: Trusted host acceptance for ${{ inputs.candidate_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Exact main-branch commit to validate on the trusted Ubuntu host"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexbridge-trusted-host-acceptance
+  cancel-in-progress: false
+
+jobs:
+  trusted-host-acceptance:
+    name: Verify trusted target-host acceptance
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      (github.actor == 'WildaniDanialNafis' || github.actor == 'github-actions[bot]')
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 25
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256 && git config --global init.defaultBranch main
+
+      - name: Check out the exact main candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify candidate is on main and retains the pinned root controller
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          EXPECTED_ROOT_CONTROLLER_BLOB: 1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          test "$GITHUB_REPOSITORY" = "WildaniDanialNafis/nexbridge"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$(git rev-parse --show-object-format)" = "sha256"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$GITHUB_SHA" = "$CANDIDATE_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"
+          test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"
+          grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh
+          echo "PASS: candidate is reachable from main and uses the pinned root-owned controller."
+
+      - name: Set up Python for host acceptance
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Prepare isolated host-test Python environment
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nexbridge-host-venv
+          python -m venv /tmp/nexbridge-host-venv
+          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
+          /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
+
+      - name: Validate fixture preflight without changing host configuration
+        run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
+
+      - name: Execute pinned root controller against exact candidate
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$CANDIDATE_SHA" /tmp/nexbridge-host-venv/bin/python
+
+      - name: Validate host evidence provenance and all ten cases
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const evidence = JSON.parse(readFileSync("host-acceptance-evidence.json", "utf8"));
+          if (evidence.repository !== process.env.GITHUB_REPOSITORY ||
+              evidence.candidate_sha !== process.env.CANDIDATE_SHA) {
+            throw new Error("Host evidence is not bound to this repository and exact main candidate.");
+          }
+          const expected = Array.from({ length: 10 }, (_, index) => `HOST-${String(index + 1).padStart(3, "0")}`);
+          const seen = new Set();
+          for (const item of evidence.cases ?? []) {
+            if (!expected.includes(item.test_id) || seen.has(item.test_id)) {
+              throw new Error("Unknown or duplicate trusted host test case.");
+            }
+            seen.add(item.test_id);
+            if (item.status !== "PASS" || !item.evidence || !item.timestamp ||
+                Number.isNaN(Date.parse(item.timestamp)) || !item.environment ||
+                item.environment.candidate_sha !== process.env.CANDIDATE_SHA) {
+              throw new Error(`Trusted host case is not a fully evidenced candidate-bound PASS: ${item.test_id}`);
+            }
+          }
+          if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
+          console.log("PASS: all ten trusted host cases are bound to the exact main candidate.");
+          NODE
+
+      - name: Upload candidate-bound host acceptance evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-host-verification-${{ inputs.candidate_sha }}
+          path: host-acceptance-evidence.json
+          if-no-files-found: error
+          retention-days: 7

@@ -348,7 +348,8 @@ class WorkspaceProcessTable:
                     pending = bytearray(remainder)
                     self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:
-                    self._append(record, self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS])))
+                    truncated = self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS]))
+                    self._append(record, truncated + " … [line truncated]")
                     pending.clear()
                     discarding_oversized_line = True
             if pending and not discarding_oversized_line:
@@ -493,3 +494,14 @@ class WorkspaceProcessTable:
                 record.status = "interrupted"
                 record.exit_code = process.returncode
             self._persist_record(record)
+
+        # A watcher publishes its terminal in-memory state immediately before
+        # its final durable write. shutdown() must also join already-terminal
+        # records so callers can safely close the history directory/database.
+        with self._lock:
+            records = list(self._records.values())
+        current_thread = threading.current_thread()
+        for record in records:
+            for worker in (record.reader, record.watcher):
+                if worker is not None and worker is not current_thread:
+                    worker.join(timeout=5)

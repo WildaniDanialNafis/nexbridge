@@ -10,6 +10,11 @@ from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUni
 from nexbridge_agent.unix_ipc import receive_json, send_json
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorRequestHandlerTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -32,6 +37,7 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             granted_root=self.root,
             broker_uid=os.getuid(),
             authority=self.authority,
+            command_builder=_test_command_builder,
         )
 
     def tearDown(self):
@@ -64,6 +70,31 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 0)
         self.assertIn("executor-ok", result["output"])
         self.assertEqual(result["request_id"], "executor-test-1")
+
+    def test_valid_grant_fails_closed_without_command_sandbox(self):
+        handler = ExecutorRequestHandler(
+            granted_root=self.root,
+            broker_uid=os.getuid(),
+            authority=self.authority,
+        )
+        grant = self.authority.issue(self.request)
+        client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            send_json(client, {
+                "request": {
+                    "request_id": self.request.request_id,
+                    "project_path": self.request.project_path,
+                    "operation": self.request.operation,
+                    "argv": self.argv,
+                    "cwd": self.request.project_path,
+                },
+                "grant": grant.token,
+            })
+            with self.assertRaisesRegex(RuntimeError, "sandbox is not configured"):
+                handler.handle(server)
+        finally:
+            client.close()
+            server.close()
 
     def test_rejects_replayed_grant(self):
         grant = self.authority.issue(self.request)
@@ -115,12 +146,16 @@ class ExecutorRequestHandlerTest(unittest.TestCase):
             granted_root=self.root,
             granted_projects={"demo"},
             authority=self.authority,
+            process_table=__import__("nexbridge_agent.executor_processes", fromlist=["ExecutorProcessTable"]).ExecutorProcessTable(
+                command_builder=_test_command_builder
+            ),
         )
         handler = ExecutorRequestHandler(
             granted_root=self.root,
             broker_uid=os.getuid(),
             authority=self.authority,
             process_controller=controller,
+            command_builder=_test_command_builder,
         )
         rpc = {
             "action": "start",

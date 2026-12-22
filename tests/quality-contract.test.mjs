@@ -102,10 +102,47 @@ test("QUAL-008 CI workflow is configured for feature pushes and pull requests", 
   assert.match(workflow, /"test\/\*\*"/);
 });
 
-test("QUAL-009 CI token permissions are read-only and do not permit repository writes", async () => {
+test("QUAL-009 workflow dispatch write permission is isolated to the trusted main-only job", async () => {
   const all = await readFile(path.join(root, ".github/workflows/production-readiness.yml"), "utf8");
-  assert.match(all, /permissions:\s*\n(?:\s+[a-z-]+:\s*read\s*\n)*\s*contents:\s*read/);
-  assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|actions:\s*write|id-token:\s*write/);
+  assert.match(all, /permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
+  assert.match(all, /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/);
+  assert.match(all, /linux-host-verification:\s*\n\s+name: Verify trusted target-host acceptance\s*\n\s+if: \$\{\{ !\(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis'\) \}\}/);
+  assert.match(all, /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/);
+  assert.equal((all.match(/^\s+actions:\s*write\s*$/gm) ?? []).length, 1);
+  const privilegedDispatch = all.match(/  main-trusted-host-dispatch:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+  assert.ok(privilegedDispatch.length > 0, "Missing trusted main-only dispatch job");
+  assert.match(privilegedDispatch, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+  assert.match(privilegedDispatch, /actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/);
+  assert.match(privilegedDispatch, /actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
+  assert.doesNotMatch(privilegedDispatch, /uses: actions\/[^@\s]+@v[0-9]/);
+  const hostDispatch = await readFile(path.join(root, "scripts/verify-host-acceptance-event.sh"), "utf8");
+  const trustedWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
+  assert.match(all, /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/);
+  assert.match(hostDispatch, /TRUSTED_HOST_BRANCH="main"/);
+  assert.match(hostDispatch, /-f "ref=main"/);
+  assert.doesNotMatch(hostDispatch, /sudo -n|security\/pinned-root-host-bootstrap/);
+  assert.match(trustedWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(trustedWorkflow, /GITHUB_WORKFLOW_SHA" = "\$CANDIDATE_SHA/);
+  assert.match(trustedWorkflow, /persist-credentials: false/);
+  assert.doesNotMatch(trustedWorkflow, /FETCH_HEAD/);
+  assert.match(trustedWorkflow, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+  assert.match(trustedWorkflow, /uses: actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
+  assert.match(trustedWorkflow, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
+  assert.doesNotMatch(trustedWorkflow, /security\/pinned-root-host-bootstrap/);
+  const inventoryWorkflow = await readFile(path.join(root, ".github/workflows/trusted-host-inventory.yml"), "utf8");
+  assert.match(inventoryWorkflow, /branches:\s*\n\s+- main/);
+  assert.match(inventoryWorkflow, /github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis'/);
+  assert.match(inventoryWorkflow, /actions\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+  assert.match(inventoryWorkflow, /actions\/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f/);
+  assert.doesNotMatch(inventoryWorkflow, /test\/go-decision-contract/);
+  assert.match(inventoryWorkflow, /GITHUB_WORKFLOW_SHA/);
+  assert.match(inventoryWorkflow, /persist-credentials: false/);
+  assert.match(hostDispatch, /return_run_details=true/);
+  assert.match(hostDispatch, /BEFORE_RUN_IDS/);
+  assert.match(hostDispatch, /event=workflow_dispatch/);
+  assert.match(hostDispatch, /\.display_title/);
+  assert.match(hostDispatch, /\.workflow_run_id/);
+  assert.doesNotMatch(all, /contents:\s*write|pull-requests:\s*write|id-token:\s*write/);
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });
 

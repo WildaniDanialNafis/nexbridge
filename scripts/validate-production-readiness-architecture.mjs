@@ -6,12 +6,16 @@ const architecturePath = "docs/PRODUCTION_READINESS_TEST_ARCHITECTURE.md";
 const hostRunbookPath = "docs/PRODUCTION_READINESS_HOST_TESTS.md";
 const workflowPath = ".github/workflows/production-readiness.yml";
 const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
-const [matrix, architecture, hostRunbook, workflow, hostVerificationScript] = await Promise.all([
+const trustedHostWorkflowPath = ".github/workflows/trusted-host-acceptance.yml";
+const trustedHostInventoryPath = ".github/workflows/trusted-host-inventory.yml";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
   readFile(workflowPath, "utf8"),
   readFile(hostVerificationScriptPath, "utf8"),
+  readFile(trustedHostWorkflowPath, "utf8"),
+  readFile(trustedHostInventoryPath, "utf8"),
 ]);
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
@@ -22,10 +26,12 @@ const requiredPrefixes = ["BASE", "RUN", "ISO", "OS", "AUTH", "PROC", "PUB", "RE
 const missingPrefixes = requiredPrefixes.filter(prefix => !ids.some(id => id.startsWith(prefix + "-")));
 const requiredLayers = ["L0", "L1", "L2", "L3", "L4", "L5", "L6"];
 const missingLayers = requiredLayers.filter(layer => !architecture.includes(layer));
-const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "host-fixture-validation", "evidence-ledger", "readiness-gate"];
+const requiredJobs = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "main-trusted-host-dispatch", "host-fixture-validation", "evidence-ledger", "readiness-gate"];
 const missingJobs = requiredJobs.filter(job => !workflow.includes("  " + job + ":"));
-const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "host-fixture-validation", "evidence-ledger"];
+const gateNeeds = ["architecture-validation", "python-agent", "application-qa", "dashboard-browser", "worker-runtime", "full-service-graph-e2e", "linux-host-verification", "main-trusted-host-dispatch", "host-fixture-validation", "evidence-ledger"];
 const missingGateDependencies = gateNeeds.filter(job => !workflow.includes("      - " + job));
+const evidenceLedgerJob = workflow.match(/  evidence-ledger:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+const evidenceLedgerNeedsDispatch = evidenceLedgerJob.includes("      - main-trusted-host-dispatch");
 const hostIds = Array.from({ length: 10 }, (_, index) => "HOST-" + String(index + 1).padStart(3, "0"));
 const missingHostCases = hostIds.filter(id => !hostRunbook.includes(id));
 const harnesses = [
@@ -53,9 +59,22 @@ const ledgerWired = workflow.includes("scripts/build-readiness-ledger.mjs") &&
   workflow.includes("gh run download") &&
   workflow.includes("actions/upload-artifact@v7.0.2") &&
   workflow.includes('ledger.decision !== "GO"');
+const mainDispatchJob = workflow.match(/  main-trusted-host-dispatch:\n([\s\S]*?)(?=\n  [a-z0-9-]+:\n|$)/)?.[1] ?? "";
+const privilegedDispatchActionsPinned =
+  mainDispatchJob.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
+  mainDispatchJob.includes("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce") &&
+  mainDispatchJob.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
+  !/uses:\s*actions\/[^@\s]+@v[0-9]/.test(mainDispatchJob);
 const workflowPolicyValid = workflow.includes("permissions:") &&
   workflow.includes("contents: read") && workflow.includes("pull_request:") &&
-  workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"');
+  workflow.includes('"feat/**"') && workflow.includes('"security/**"') && workflow.includes('"test/**"') &&
+  /linux-host-verification:\s*\n[\s\S]*?permissions:\s*\n\s+actions:\s*read\s*\n\s+contents:\s*read/.test(workflow) &&
+  /main-trusted-host-dispatch:\s*\n\s+name: Dispatch candidate-bound trusted host acceptance\s*\n\s+if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.actor == 'WildaniDanialNafis' \}\}\s*\n\s+permissions:\s*\n\s+actions:\s*write\s*\n\s+contents:\s*read/.test(workflow) &&
+  workflow.includes("if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis') }}") &&
+  /linux-host-verification:\s*\n[\s\S]*?runs-on: ubuntu-24\.04/.test(workflow) &&
+  privilegedDispatchActionsPinned &&
+  (workflow.match(/^\s+actions:\s*write\s*$/gm) ?? []).length === 1 &&
+  !/contents:\s*write|pull-requests:\s*write|id-token:\s*write/.test(workflow);
 const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml") &&
   workflow.includes("test-results/dashboard-junit.xml") &&
   workflow.includes("test-results/worker-runtime-junit.xml") &&
@@ -68,12 +87,49 @@ const reportWiringValid = workflow.includes("--junitxml=agent-pytest-results.xml
 const hostEvidenceHandoffValid = workflow.includes("host_evidence_json") &&
   workflow.includes("--host-evidence host-acceptance-evidence.json") &&
   hostRunbook.includes("candidate_sha");
-const hostJobScopedHandoffValid = hostVerificationScript.includes("HOST_CONCLUSION=") &&
+const hostJobScopedHandoffValid = hostVerificationScript.includes('TRUSTED_HOST_BRANCH="main"') &&
+  hostVerificationScript.includes('-f "ref=main"') &&
+  !hostVerificationScript.includes("sudo -n") &&
+  hostVerificationScript.includes("HOST_CONCLUSION=") &&
   hostVerificationScript.includes('select(.name == "Verify trusted target-host acceptance")') &&
   hostVerificationScript.includes(".conclusion") &&
   hostVerificationScript.includes('"workflow_dispatch"') &&
   hostVerificationScript.includes(".head_sha") &&
   !hostVerificationScript.includes("RUN_CONCLUSION != \"success\"");
+const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORKFLOW="trusted-host-acceptance.yml"') &&
+  hostVerificationScript.includes('TRUSTED_HOST_BRANCH="main"') &&
+  hostVerificationScript.includes('-f "ref=main"') &&
+  hostVerificationScript.includes('inputs[candidate_sha]') &&
+  hostVerificationScript.includes("RUN_STATUS") &&
+  hostVerificationScript.includes("return_run_details=true") &&
+  hostVerificationScript.includes("BEFORE_RUN_IDS") &&
+  hostVerificationScript.includes("event=workflow_dispatch") &&
+  hostVerificationScript.includes(".display_title") &&
+  hostVerificationScript.includes(".workflow_run_id") &&
+  hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
+const trustedHostInventoryValid = trustedHostInventory.includes("branches:\n      - main") &&
+  trustedHostInventory.includes("if: github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis'") &&
+  trustedHostInventory.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09") &&
+  trustedHostInventory.includes("actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f") &&
+  trustedHostInventory.includes("GITHUB_WORKFLOW_SHA") &&
+  trustedHostInventory.includes("persist-credentials: false") &&
+  !trustedHostInventory.includes("test/go-decision-contract");
+const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
+  trustedHostWorkflow.includes("candidate_sha:") &&
+  trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
+  trustedHostWorkflow.includes("github.ref == 'refs/heads/main'") &&
+  trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
+  trustedHostWorkflow.includes('test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"') &&
+  trustedHostWorkflow.includes("GITHUB_WORKFLOW_SHA") &&
+  trustedHostWorkflow.includes("persist-credentials: false") &&
+  !trustedHostWorkflow.includes("FETCH_HEAD") &&
+  trustedHostWorkflow.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
+  trustedHostWorkflow.includes("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0") &&
+  trustedHostWorkflow.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
+  !trustedHostWorkflow.includes("security/pinned-root-host-bootstrap") &&
+  trustedHostWorkflow.includes("1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399") &&
+  trustedHostWorkflow.includes("sudo -n /usr/local/libexec/nexbridge-host-acceptance") &&
+  trustedHostWorkflow.includes("linux-host-verification-${{ inputs.candidate_sha }}");
 
 // Only explicit IDs in test declarations count as executable coverage.
 // IDs in comments, fixtures, documentation, validators and ledger tests do not.
@@ -146,15 +202,19 @@ if (missingPrefixes.length) problems.push("Missing matrix domains: " + missingPr
 if (missingLayers.length) problems.push("Missing test layers: " + missingLayers.join(", "));
 if (missingJobs.length) problems.push("Missing CI jobs: " + missingJobs.join(", "));
 if (missingGateDependencies.length) problems.push("Readiness gate omits jobs: " + missingGateDependencies.join(", "));
+if (!evidenceLedgerNeedsDispatch) problems.push("Commit-bound evidence ledger does not wait for the main trusted-host dispatch job.");
 if (missingHostCases.length) problems.push("Host runbook cases missing: " + missingHostCases.join(", "));
 if (missingHarnesses.length) problems.push("Harness paths missing: " + missingHarnesses.join(", "));
 if (!fullGraphHarnessExists) problems.push("Full production service-graph E2E harness is not implemented.");
 if (!hostFixtureExists) problems.push("Controlled, fixture-confined target-host acceptance harness is not implemented.");
 if (!ledgerWired) problems.push("Commit-bound per-Test-ID evidence ledger is not fully wired into CI.");
 if (!reportWiringValid) problems.push("One or more test jobs do not publish the expected machine-readable JUnit report.");
-if (!workflowPolicyValid) problems.push("Read-only permissions or required branch/PR triggers are missing.");
+if (!workflowPolicyValid) problems.push("Read-only permissions, required branch/PR triggers, or pinned privileged dispatch actions are missing.");
 if (!hostEvidenceHandoffValid) problems.push("Target-host evidence handoff is not connected to the exact-SHA ledger.");
-if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA owner-dispatched run identity and the dedicated host job conclusion, not the overall readiness-gate conclusion.");
+if (!hostJobScopedHandoffValid) problems.push("Trusted host evidence handoff must validate the exact-SHA dispatched run identity and dedicated host job conclusion.");
+if (!automatedHostDispatchValid) problems.push("Main readiness workflow does not automatically dispatch and await candidate-bound trusted host acceptance.");
+if (!trustedHostWorkflowValid) problems.push("Trusted host workflow is missing exact-candidate checkout, pinned root-controller verification, or candidate-bound evidence upload.");
+if (!trustedHostInventoryValid) problems.push("Trusted host inventory must run only on protected main with pinned actions and exact-SHA checkout.");
 
 console.log("Test architecture inventory: " + ids.length + " unique Test IDs");
 console.log("Layers: " + requiredLayers.join(", "));

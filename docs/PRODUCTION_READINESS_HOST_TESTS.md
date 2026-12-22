@@ -6,7 +6,7 @@
 
 ## 1. Why host tests are separate
 
-GitHub Actions provides repeatable Linux CI, but it cannot establish the exact target host's UID/GID configuration, systemd user-manager behavior, kernel Landlock ABI, mount behavior, socket permissions, or inherited file descriptors. The target-host suite is mandatory for HOST-* cases in the production readiness matrix.
+GitHub Actions provides repeatable Linux CI, but it cannot establish the exact target host's UID/GID configuration, systemd system-manager behavior and workspace-FD bind mounts, kernel Landlock ABI, mount behavior, socket permissions, or inherited file descriptors. The target-host suite is mandatory for HOST-* cases in the production readiness matrix.
 
 Do not treat this runbook as permission to provision or alter the host. Any setup requiring sudo, user/group creation, ACL changes, mounts, systemd unit installation, service restarts, or persistent state changes needs separate Product Owner authorization.
 
@@ -30,7 +30,11 @@ Capture, without changing the host:
 - effective UID/GID and supplementary groups of each service process;
 - ownership and mode of service sockets, state directories and workspace roots;
 - Landlock ABI availability;
-- systemd version and whether required properties are accepted by the actual manager;
+- systemd version and whether the system manager accepts every mandatory scope property;
+- whether the root-owned helper can bind `/proc/<Executor PID>/fd/<N>` to `/workspace` without exposing the Project Store root;
+- whether the Executor service runs in the host user namespace with `NoNewPrivileges=no` (the child scope must independently enforce `NoNewPrivileges=yes`);
+- whether `PrivateTmp=yes`, `ProtectSystem=strict`, `InaccessiblePaths`, `NoNewPrivileges`, and the configured UID/GID are effective inside the scope;
+- whether process-group stop terminates the systemd scope and reaps every descendant;
 - mount IDs and filesystem type for source root, Project Store and workspace root.
 
 Redact usernames if not required for evidence, and never include tokens, private keys or grant material.
@@ -48,7 +52,7 @@ Redact usernames if not required for evidence, and never include tokens, private
 | HOST-007 | Attempt symlink traversal, hardlink alias and bind-mount crossing | Unsafe entries rejected before execution |
 | HOST-008 | Start a process tree and stop the managed process | Entire process group is terminated and reaped |
 | HOST-009 | Restart Broker/Executor during controlled lifecycle states | State is recovered or safely marked for recovery; no silent loss |
-| HOST-010 | Remove/deny a mandatory sandbox capability in the disposable fixture | Production startup or execution fails closed |
+| HOST-010 | Remove/deny a mandatory system-manager property or invalidate the workspace-FD/record binding in the disposable fixture | The actual workspace helper/preflight rejects the launch; no direct or user-manager fallback is attempted |
 
 ## 5. Evidence capture
 
@@ -88,3 +92,9 @@ Stop immediately and mark BLOCKED if a test would touch real project/user data; 
 ## 8. GO interpretation
 
 All HOST-* Critical cases must PASS against the candidate commit on the target host. A GitHub Actions run on ubuntu-24.04 is supporting evidence, not a substitute for host acceptance. No host test may be marked PASS from source inspection alone.
+
+## Trusted-host workflow boundary
+
+The self-hosted acceptance and inventory workflows are restricted to the protected `main` branch and the repository owner. Security/test feature branches must never execute checked-out workflow or script content on the self-hosted runner. The production-readiness workflow performs ordinary branch and pull-request host-evidence handling on GitHub-hosted `ubuntu-24.04`; only its owner-gated main-branch dispatch invokes the self-hosted acceptance workflow.
+
+The trusted acceptance workflow requires the dispatched candidate SHA, `GITHUB_SHA`, and `GITHUB_WORKFLOW_SHA` to match, verifies that the candidate is the current `main` tip, checks the pinned root-controller blob, and uses full commit-SHA references for every action in the privileged workflow. The inventory workflow is read-only, checks out the exact event SHA, and is also main-only.

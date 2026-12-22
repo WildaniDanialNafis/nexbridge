@@ -701,8 +701,6 @@ jobs:
           path: |
             host-acceptance-evidence.json
             component-go-evidence.json
-            runner-identity.json
-            agent-host-acceptance.junit
           if-no-files-found: error
  
   main-trusted-host-dispatch:
@@ -739,6 +737,8 @@ jobs:
           path: |
             host-acceptance-evidence.json
             component-go-evidence.json
+            runner-identity.json
+            agent-host-acceptance.junit
           if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger

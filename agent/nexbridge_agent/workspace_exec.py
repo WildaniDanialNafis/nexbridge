@@ -3,19 +3,78 @@ from __future__ import annotations
 import os
 import stat
 import sys
+from pathlib import Path
 
 from .landlock import apply_workspace_landlock
+
+_HOST_UID_MAP = [(0, 0, 4294967295)]
+
+
+def _verify_system_manager_scope(hidden_paths: list[str]) -> None:
+    """Verify key systemd effects before Landlock adds its own restrictions."""
+    try:
+        status = Path("/proc/self/status").read_text(encoding="ascii")
+        uid_map_lines = Path("/proc/self/uid_map").read_text(encoding="ascii").splitlines()
+        mountinfo = Path("/proc/self/mountinfo").read_text(encoding="ascii").splitlines()
+    except OSError as exc:
+        raise PermissionError("System-manager sandbox procfs evidence is unavailable.") from exc
+
+    no_new_privileges = next(
+        (line.split(":", 1)[1].strip() for line in status.splitlines() if line.startswith("NoNewPrivs:")),
+        None,
+    )
+    if no_new_privileges != "1":
+        raise PermissionError("System-manager scope did not enforce NoNewPrivileges.")
+
+    try:
+        uid_map = [tuple(int(field) for field in line.split()) for line in uid_map_lines]
+    except ValueError as exc:
+        raise PermissionError("System-manager user namespace mapping is malformed.") from exc
+    if uid_map == _HOST_UID_MAP:
+        raise PermissionError("System-manager scope did not create the required PrivateUsers namespace.")
+
+    mounts: dict[str, set[str]] = {}
+    for line in mountinfo:
+        try:
+            left, _right = line.split(" - ", 1)
+            fields = left.split()
+            if len(fields) >= 6:
+                mountpoint = fields[4].replace("\\040", " ").replace("\\134", "\\\\")
+                mounts[mountpoint] = set(fields[5].split(","))
+        except ValueError:
+            continue
+    if "ro" not in mounts.get("/", set()):
+        raise PermissionError("System-manager scope did not make the host filesystem read-only.")
+    if "rw" not in mounts.get("/workspace", set()):
+        raise PermissionError("System-manager scope did not bind the workspace as writable.")
+    if "rw" not in mounts.get("/tmp", set()):
+        raise PermissionError("System-manager scope did not provide its private writable tmp mount.")
+
+    for path in hidden_paths:
+        try:
+            os.stat(path)
+        except OSError:
+            continue
+        raise PermissionError(f"System-manager scope exposed protected host path: {path}")
 
 
 def main() -> int:
     """Apply the workspace boundary in a fresh child, then replace it with the command."""
     private_tmp = False
-    if len(sys.argv) >= 4 and sys.argv[1] == "--cwd":
-        if sys.argv[2] != "--private-tmp" or sys.argv[3] != "--":
-            raise SystemExit("usage: workspace_exec --cwd --private-tmp -- EXECUTABLE [ARG ...]")
+    if len(sys.argv) >= 5 and sys.argv[1] == "--cwd":
+        if sys.argv[2] != "--private-tmp" or sys.argv[3] != "--verify-scope":
+            raise SystemExit(
+                "usage: workspace_exec --cwd --private-tmp --verify-scope [HIDDEN_PATH ...] -- EXECUTABLE [ARG ...]"
+            )
+        try:
+            separator = sys.argv.index("--", 4)
+        except ValueError as exc:
+            raise SystemExit("workspace command separator is missing") from exc
+        hidden_paths = sys.argv[4:separator]
+        argv = sys.argv[separator + 1:]
         workspace_fd = os.open(".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0))
-        argv = sys.argv[4:]
         private_tmp = True
+        _verify_system_manager_scope(hidden_paths)
     else:
         if len(sys.argv) < 4 or sys.argv[2] != "--":
             raise SystemExit("usage: workspace_exec FD -- EXECUTABLE [ARG ...]")

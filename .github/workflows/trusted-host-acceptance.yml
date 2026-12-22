@@ -168,13 +168,14 @@ jobs:
               "service_unit": os.environ["EXPECTED_RUNNER_SERVICE"],
               "service_active": True,
               "service_user": os.environ["RUNNER_SERVICE_USER"],
+              "process_user": os.environ["USER"],
               "process_uid": int(os.environ["RUNNER_PROCESS_UID"]),
               "expected_uid": int(os.environ["EXPECTED_UID"]),
               "candidate_sha": os.environ["CANDIDATE_SHA"],
           }
           with open("runner-identity.json", "w", encoding="utf-8") as output:
               json.dump(payload, output, indent=2, sort_keys=True)
-              output.write("\\n")
+              output.write("\n")
           PY
 
       - name: Run complete Agent suite on trusted Ubuntu host

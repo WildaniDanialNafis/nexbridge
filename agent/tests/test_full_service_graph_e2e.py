@@ -47,16 +47,16 @@ class _PeerBoundProjectStoreServer(ProjectStoreUnixServer):
 
 
 _TEST_WORKSPACE_EXEC = (
-    "import os,sys\\n"
-    "from nexbridge_agent.landlock import apply_workspace_landlock\\n"
-    "parent_pid=int(sys.argv[1]); workspace_fd=int(sys.argv[2]); index=3; ready=False\\n"
-    "if sys.argv[index]=='--ready': ready=True; index+=1\\n"
-    "if sys.argv[index]!='--': raise SystemExit('test workspace launcher separator missing')\\n"
-    "argv=sys.argv[index+1:]\\n"
-    "fd=os.open(f'/proc/{parent_pid}/fd/{workspace_fd}',os.O_RDONLY|os.O_DIRECTORY)\\n"
-    "os.fchdir(fd); apply_workspace_landlock(fd); os.close(fd)\\n"
-    "if ready: os.write(1,b'NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\\\n')\\n"
-    "os.execvpe(argv[0],argv,os.environ)\\n"
+    "import os,sys\n"
+    "from nexbridge_agent.landlock import apply_workspace_landlock\n"
+    "parent_pid=int(sys.argv[1]); workspace_fd=int(sys.argv[2]); index=3; ready=False\n"
+    "if sys.argv[index]=='--ready': ready=True; index+=1\n"
+    "if sys.argv[index]!='--': raise SystemExit('test workspace launcher separator missing')\n"
+    "argv=sys.argv[index+1:]\n"
+    "fd=os.open(f'/proc/{parent_pid}/fd/{workspace_fd}',os.O_RDONLY|os.O_DIRECTORY)\n"
+    "os.fchdir(fd); apply_workspace_landlock(fd); os.close(fd)\n"
+    "if ready: os.write(1,b'NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\\n')\n"
+    "os.execvpe(argv[0],argv,os.environ)\n"
 )
 
 
@@ -82,7 +82,7 @@ def _test_workspace_process_starter(*, workspace_fd, argv, environment):
         start_new_session=True,
         bufsize=0,
     )
-    if process.stdout is None or process.stdout.readline() != b"NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\\n":
+    if process.stdout is None or process.stdout.readline() != b"NEXBRIDGE_TEST_WORKSPACE_FD_PINNED\n":
         process.kill()
         process.wait()
         raise RuntimeError("Test workspace launcher did not pin its Project Store FD.")

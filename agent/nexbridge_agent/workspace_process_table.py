@@ -444,12 +444,11 @@ class WorkspaceProcessTable:
         except ProcessLookupError:
             pass
 
-    @staticmethod
-    def _signal_record(record: _WorkspaceRecord, sig: int) -> None:
+    def _signal_record(self, record: _WorkspaceRecord, sig: int) -> None:
         if getattr(record, "scope_managed", False):
             signal_workspace_process(record.process_id, sig)
         else:
-            WorkspaceProcessTable._signal_group(record, sig)
+            self._signal_group(record, sig)
 
     def _watch(self, record: _WorkspaceRecord) -> None:
         process = record.process

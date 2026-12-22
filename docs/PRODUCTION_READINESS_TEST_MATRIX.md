@@ -149,6 +149,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | QUAL-008 | High | CI is triggered on feature branch pushes and pull requests | workflow trigger test |
 | QUAL-009 | High | Workflow dispatch write permission is isolated to the owner-only main job; PR and host-verification jobs remain read-only | scoped workflow permission contract |
 | QUAL-010 | High | Test evidence is attached to exact commit and reproducible | CI evidence review |
+| QUAL-011 | High | Trusted-host Agent acceptance uses the system Python runtime and preserves the host/Agent runtime boundary | `tests/quality-contract.test.mjs` verifies the isolated system-runtime Agent test environment and unprivileged ISO-007 regression contract. |
 
 ## J. Target Ubuntu host acceptance
 

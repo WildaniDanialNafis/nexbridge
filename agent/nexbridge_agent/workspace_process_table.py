@@ -348,7 +348,8 @@ class WorkspaceProcessTable:
                     pending = bytearray(remainder)
                     self._append(record, self._decode_output_line(raw))
                 if len(pending) > 16 * 1024:
-                    self._append(record, self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS])))
+                    truncated = self._decode_output_line(bytes(pending[:_MAX_LINE_CHARS]))
+                    self._append(record, truncated + " … [line truncated]")
                     pending.clear()
                     discarding_oversized_line = True
             if pending and not discarding_oversized_line:

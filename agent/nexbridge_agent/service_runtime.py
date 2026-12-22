@@ -618,7 +618,10 @@ class SystemManagerExecutorSandbox(ExecutorCommandSandbox):
             or any(not isinstance(item, str) or not item or "\\x00" in item for item in argv)
         ):
             raise ValueError("Executor sandbox requires a non-empty, NUL-free argv.")
-        project = Path(project_path).resolve(strict=True)
+        project_input = Path(project_path)
+        if project_input.is_symlink():
+            raise PermissionError("Executor project path must not be a symlink.")
+        project = project_input.resolve(strict=True)
         cache = self.cache_for(project)
         hidden = self._hidden_paths_for(project)
         for path in hidden:

@@ -59,8 +59,11 @@ test("COMP-GO-004 rejects a tampered component evidence file", async t => {
 test("COMP-GO-005 preserves every referenced trusted-host evidence file across artifact handoff", async () => {
   const handoff = await (await import("node:fs/promises")).readFile("scripts/verify-host-acceptance-event.sh", "utf8");
   const workflow = await (await import("node:fs/promises")).readFile(".github/workflows/production-readiness.yml", "utf8");
+  const mainDispatch = workflow.split("  main-trusted-host-dispatch:")[1]?.split("  evidence-ledger:")[0] ?? "";
+  const untrustedHostJob = workflow.split("  linux-host-verification:")[1]?.split("  main-trusted-host-dispatch:")[0] ?? "";
   for (const file of ["runner-identity.json", "agent-host-acceptance.junit"]) {
     assert.ok(handoff.includes('copyFileSync("host-attestation/" + file, file)'), "handoff must copy " + file);
-    assert.ok(workflow.includes("            " + file), "downstream artifact must include " + file);
+    assert.ok(mainDispatch.includes("            " + file), "trusted main artifact must include " + file);
+    assert.ok(!untrustedHostJob.includes("            " + file), "untrusted events must not require privileged host files");
   }
 });

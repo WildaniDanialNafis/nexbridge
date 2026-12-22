@@ -122,8 +122,11 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.match(hostDispatch, /-f "ref=main"/);
   assert.doesNotMatch(hostDispatch, /sudo -n|security\/pinned-root-host-bootstrap/);
   assert.match(trustedWorkflow, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(trustedWorkflow, /git merge-base --is-ancestor "\$CANDIDATE_SHA" "\$MAIN_SHA"/);
-  assert.match(trustedWorkflow, /git merge-base --is-ancestor "\$GITHUB_WORKFLOW_SHA" "\$MAIN_SHA"/);
+  assert.match(trustedWorkflow, /require_ancestor "Candidate commit" "\$CANDIDATE_SHA" "\$MAIN_SHA"/);
+  assert.match(trustedWorkflow, /require_commit "Workflow source SHA" "\$GITHUB_WORKFLOW_SHA"/);
+  assert.match(trustedWorkflow, /SOURCE_WORKFLOW_BLOB="\$\(git rev-parse "\$GITHUB_WORKFLOW_SHA:\.github\/workflows\/trusted-host-acceptance\.yml"\)"/);
+  assert.match(trustedWorkflow, /require_equal "Workflow source file blob" "\$SOURCE_WORKFLOW_BLOB" "\$CANDIDATE_WORKFLOW_BLOB"/);
+  assert.doesNotMatch(trustedWorkflow, /git merge-base --is-ancestor "\$GITHUB_WORKFLOW_SHA"/);
   assert.match(trustedWorkflow, /persist-credentials: false/);
   assert.match(trustedWorkflow, /git fetch --no-tags origin main/);
   assert.match(trustedWorkflow, /FETCH_HEAD/);

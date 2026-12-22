@@ -133,6 +133,543 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             self.assertFalse(shutdown_thread.is_alive())
             self.assertTrue(history_path.is_file())
 
+    def test_persist_acquires_database_lock_before_record_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            table = WorkspaceProcessTable(history_path=history_path)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                started = table.start(
+                    identity=identity(),
+                    workspace_fd=fd,
+                    argv=["/usr/bin/python3", "-c", "import time; time.sleep(10)"],
+                    environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                )
+            finally:
+                os.close(fd)
+
+            record = table._records[str(started["process_id"])]
+            original_lock = record.lock
+            record_lock_acquired = threading.Event()
+
+            class ObservedLock:
+                def __enter__(self):
+                    record_lock_acquired.set()
+                    original_lock.acquire()
+                    return self
+
+                def __exit__(self, exc_type, exc_value, traceback):
+                    original_lock.release()
+
+            record.lock = ObservedLock()
+            errors = []
+
+            def persist():
+                try:
+                    table._persist_record(record)
+                except Exception as exc:
+                    errors.append(exc)
+
+            worker = threading.Thread(target=persist)
+            try:
+                with table._db_lock:
+                    worker.start()
+                    self.assertFalse(
+                        record_lock_acquired.wait(timeout=0.2),
+                        "_persist_record acquired record.lock before _db_lock.",
+                    )
+
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive(), "Persistence worker did not finish.")
+                self.assertEqual(errors, [])
+                self.assertTrue(record_lock_acquired.is_set())
+            finally:
+                if worker.is_alive():
+                    worker.join(timeout=5)
+                record.lock = original_lock
+                table.shutdown()
+
+    def test_watcher_handles_terminal_history_write_failure(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            table = WorkspaceProcessTable(history_path=history_path)
+            original_persist = table._persist_record
+            unhandled: list[object] = []
+
+            def fail_terminal_persist(record):
+                if record.status in {"completed", "failed", "stopped"}:
+                    raise RuntimeError("injected history write failure")
+                original_persist(record)
+
+            def capture_unhandled(args):
+                unhandled.append(args)
+
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.object(
+                    table,
+                    "_persist_record",
+                    side_effect=fail_terminal_persist,
+                ), patch(
+                    "threading.excepthook",
+                    new=capture_unhandled,
+                ):
+                    started = table.start(
+                        identity=identity(),
+                        workspace_fd=fd,
+                        argv=["/usr/bin/python3", "-c", "print('watcher-terminal')"],
+                        environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                    )
+                    record = table._records[str(started["process_id"])]
+                    self.assertIsNotNone(record.watcher)
+                    record.watcher.join(timeout=5)
+                    self.assertFalse(record.watcher.is_alive())
+                    self.assertEqual(record.status, "completed")
+                    self.assertEqual(record.exit_code, 0)
+                    self.assertEqual(unhandled, [])
+            finally:
+                os.close(fd)
+                table.shutdown()
+
+    def test_watcher_survives_terminal_history_write_failure(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as root:
+            history_path = Path(root) / "workspace-processes.sqlite3"
+            table = WorkspaceProcessTable(history_path=history_path)
+            original_persist = table._persist_record
+
+            def fail_terminal_persist(record):
+                if record.status in {"completed", "failed", "stopped"}:
+                    raise RuntimeError("injected history write failure")
+                original_persist(record)
+
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.object(
+                    table,
+                    "_persist_record",
+                    side_effect=fail_terminal_persist,
+                ):
+                    started = table.start(
+                        identity=identity(),
+                        workspace_fd=fd,
+                        argv=["/usr/bin/python3", "-c", "print('watcher-terminal')"],
+                        environment={"PATH": "/usr/bin", "PYTHONNOUSERSITE": "1"},
+                    )
+            finally:
+                os.close(fd)
+
+            record = table._records[str(started["process_id"])]
+            try:
+                self.assertIsNotNone(record.watcher)
+                record.watcher.join(timeout=5)
+                self.assertFalse(record.watcher.is_alive())
+                self.assertEqual(record.status, "completed")
+                self.assertEqual(record.exit_code, 0)
+            finally:
+                table.shutdown()
+
+    def test_watcher_bounds_wait_when_timeout_signal_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+            calls = 0
+
+            def wait(self, timeout=None):
+                self.calls += 1
+                if self.calls == 1:
+                    raise subprocess.TimeoutExpired("fake-process", timeout)
+                self.returncode = 0
+                return 0
+
+            def poll(self):
+                return self.returncode
+
+        process = FakeProcess()
+        record = SimpleNamespace(
+            process=process,
+            deadline=0.0,
+            reader=None,
+            lock=threading.Lock(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(
+            table,
+            "_signal_group",
+            side_effect=PermissionError("injected SIGKILL failure"),
+        ), patch.object(table, "_persist_record") as persist:
+            table._watch(record)
+
+        self.assertEqual(process.calls, 2)
+        self.assertEqual(record.status, "failed")
+        self.assertEqual(record.exit_code, 0)
+        persist.assert_called_once_with(record)
+
+    def test_signal_group_ignores_only_missing_process(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import signal
+
+        record = SimpleNamespace(pid=12345)
+        table = WorkspaceProcessTable()
+
+        with patch(
+            "nexbridge_agent.workspace_process_table.os.killpg",
+            side_effect=ProcessLookupError,
+        ):
+            table._signal_group(record, signal.SIGTERM)
+
+        with patch(
+            "nexbridge_agent.workspace_process_table.os.killpg",
+            side_effect=PermissionError("injected permission failure"),
+        ):
+            with self.assertRaises(PermissionError):
+                table._signal_group(record, signal.SIGTERM)
+
+    def test_reader_marks_failed_when_signal_delivery_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class BrokenStream:
+            closed = False
+
+            def read(self, size: int) -> bytes:
+                raise OSError("injected reader failure")
+
+            def close(self) -> None:
+                self.closed = True
+
+        stream = BrokenStream()
+        record = SimpleNamespace(
+            process=SimpleNamespace(stdout=stream),
+            lock=threading.Lock(),
+            status="running",
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(
+            table,
+            "_signal_group",
+            side_effect=PermissionError("injected signal failure"),
+        ), patch.object(table, "_persist_record") as persist:
+            table._drain(record)
+
+        self.assertEqual(record.status, "failed")
+        self.assertTrue(stream.closed)
+        persist.assert_called_once_with(record)
+
+    def test_stop_continues_when_intermediate_history_write_fails(self) -> None:
+        import signal
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.returncode = 0
+                return 0
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            identity=identity(),
+            script="test",
+            package_manager="npm",
+            pid=12345,
+            started_at_utc="2026-12-22T00:00:00+00:00",
+            process=FakeProcess(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+
+        def persist_with_intermediate_failure(_record):
+            if persist.call_count == 1:
+                raise RuntimeError("simulated intermediate history failure")
+
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record", autospec=True) as persist, \
+             patch.object(table, "_signal_group") as signal_group:
+            persist.side_effect = persist_with_intermediate_failure
+            result = table.stop(
+                process_id=record.process_id,
+                identity=identity(),
+                grace_seconds=0,
+            )
+
+        signal_group.assert_called_once_with(record, signal.SIGTERM)
+        self.assertEqual(persist.call_count, 2)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(result["exit_code"], 0)
+
+    def test_stop_preserves_failed_status_after_watcher_race(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                # Simulate the watcher publishing failure during stop().
+                record.status = "failed"
+                self.returncode = 17
+                return self.returncode
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            identity=identity(),
+            script="test",
+            package_manager="npm",
+            pid=12345,
+            started_at_utc="2026-12-22T00:00:00+00:00",
+            process=FakeProcess(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record"), \
+             patch.object(table, "_signal_group"):
+            result = table.stop(process_id="process_1234567890", identity=identity())
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["exit_code"], 17)
+
+    def test_stop_attempts_termination_when_failed_process_is_still_alive(self) -> None:
+        import signal
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.returncode = 17
+                return self.returncode
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            identity=identity(),
+            script="test",
+            package_manager="npm",
+            pid=12345,
+            started_at_utc="2026-12-22T00:00:00+00:00",
+            process=FakeProcess(),
+            status="failed",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record"), \
+             patch.object(table, "_signal_group") as signal_group:
+            result = table.stop(
+                process_id=record.process_id,
+                identity=identity(),
+                grace_seconds=0,
+            )
+
+        signal_group.assert_called_once_with(record, signal.SIGTERM)
+        self.assertTrue(record.stop_requested)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["exit_code"], 17)
+
+    def test_stop_rejects_worker_that_does_not_exit(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.returncode = 0
+                return 0
+
+        class StuckWorker:
+            def join(self, timeout=None):
+                pass
+
+            def is_alive(self):
+                return True
+
+        record = SimpleNamespace(
+            process=FakeProcess(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=StuckWorker(),
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record"), \
+             patch.object(table, "_signal_group"):
+            with self.assertRaisesRegex(RuntimeError, "worker did not stop"):
+                table.stop(process_id="process_1234567890", identity=identity())
+
+    def test_stop_bounds_wait_after_sigkill(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class StuckProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                raise subprocess.TimeoutExpired("test-process", timeout)
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            identity=identity(),
+            script="test",
+            package_manager="npm",
+            pid=12345,
+            started_at_utc="2026-12-22T00:00:00+00:00",
+            process=StuckProcess(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record"), \
+             patch.object(table, "_signal_group") as signal_group:
+            with self.assertRaisesRegex(RuntimeError, "did not exit"):
+                table.stop(
+                    process_id="process_1234567890",
+                    identity=identity(),
+                    grace_seconds=0,
+                )
+
+        self.assertEqual(signal_group.call_count, 2)
+        self.assertEqual(record.status, "stopping")
+
+    def test_shutdown_continues_cleanup_when_sigterm_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.returncode = 0
+                return 0
+
+        process = FakeProcess()
+        record = SimpleNamespace(
+            process_id="process_shutdown_sigterm",
+            process=process,
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+        table._records[record.process_id] = record
+
+        with patch.object(
+            table,
+            "_signal_group",
+            side_effect=PermissionError("injected SIGTERM failure"),
+        ), patch.object(table, "_persist_record") as persist:
+            with self.assertRaisesRegex(RuntimeError, "SIGTERM"):
+                table.shutdown()
+
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(record.status, "interrupted")
+        self.assertEqual(record.exit_code, 0)
+        self.assertEqual(persist.call_count, 2)
+
+    def test_shutdown_reports_sigkill_failure_and_stuck_process(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class StuckProcess:
+            returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                raise subprocess.TimeoutExpired("stuck-process", timeout)
+
+        process = StuckProcess()
+        record = SimpleNamespace(
+            process_id="process_shutdown_sigkill",
+            process=process,
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+        table._records[record.process_id] = record
+
+        with patch.object(
+            table,
+            "_signal_group",
+            side_effect=PermissionError("injected signal failure"),
+        ) as signal_group, patch.object(table, "_persist_record"):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "SIGTERM.*SIGKILL.*remained alive",
+            ):
+                table.shutdown()
+
+        self.assertEqual(signal_group.call_count, 2)
+        self.assertEqual(record.status, "stopping")
+        self.assertIsNone(record.exit_code)
+
     def test_process_table_has_no_project_path_or_cwd_arguments(self) -> None:
         self.assertNotIn("project_path", WorkspaceProcessTable.start.__annotations__)
         self.assertNotIn("cwd", WorkspaceProcessTable.start.__annotations__)

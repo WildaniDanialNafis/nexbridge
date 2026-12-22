@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import select
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -10,6 +12,35 @@ _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _SYSTEMD_RUN = "/usr/bin/systemd-run"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
+
+_STARTUP_ACK_TIMEOUT_SECONDS = 10.0
+_MAX_STARTUP_ACK_BYTES = 256
+
+
+def _read_startup_acknowledgement(stream, *, timeout_seconds: float) -> bytes:
+    """Read a bounded startup acknowledgement."""
+    deadline = time.monotonic() + timeout_seconds
+    acknowledgement = bytearray()
+
+    while len(acknowledgement) < _MAX_STARTUP_ACK_BYTES:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Workspace startup acknowledgement timed out.")
+
+        readable, _, _ = select.select([stream], [], [], remaining)
+        if not readable:
+            raise TimeoutError("Workspace startup acknowledgement timed out.")
+
+        chunk = os.read(stream.fileno(), 1)
+        if not chunk:
+            return bytes(acknowledgement)
+
+        acknowledgement.extend(chunk)
+        if chunk == b"\n":
+            return bytes(acknowledgement)
+
+    raise RuntimeError("Workspace startup acknowledgement exceeded its size limit.")
+
 
 def validate_workspace_sandbox_helper() -> None:
     """Fail startup if the fixed helper can safely cross into the host system manager."""
@@ -159,6 +190,35 @@ def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) ->
         )
 
 
+def _terminate_startup_process(process: subprocess.Popen[bytes]) -> None:
+    """Stop a failed startup process using bounded waits."""
+    if process.poll() is not None:
+        return
+
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        return
+
+    try:
+        process.wait(timeout=3.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass
+
+    try:
+        process.wait(timeout=3.0)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            "Workspace sandbox startup process did not exit after forced termination."
+        ) from exc
+
+
 def start_workspace_process(
     *,
     workspace_fd: int,
@@ -196,17 +256,26 @@ def start_workspace_process(
         bufsize=0,
     )
     if process.stdout is None:
-        process.kill()
-        process.wait()
+        _terminate_startup_process(process)
         raise RuntimeError("Workspace sandbox helper did not expose its startup stream.")
-    acknowledgement = process.stdout.readline()
+
+    try:
+        acknowledgement = _read_startup_acknowledgement(
+            process.stdout,
+            timeout_seconds=_STARTUP_ACK_TIMEOUT_SECONDS,
+        )
+    except TimeoutError as exc:
+        _terminate_startup_process(process)
+        raise RuntimeError(
+            "Workspace sandbox helper startup acknowledgement timed out."
+        ) from exc
+    except Exception:
+        _terminate_startup_process(process)
+        raise
+
     if acknowledgement != _READY:
         detail = acknowledgement.decode("utf-8", errors="replace").strip()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+        _terminate_startup_process(process)
         raise RuntimeError(
             "Workspace sandbox helper failed before pinning the Project Store FD."
             + (f" {detail}" if detail else "")

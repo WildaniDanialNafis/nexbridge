@@ -87,15 +87,94 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_acknowledgement_reader_reads_real_pipe(self) -> None:
+        read_fd, write_fd = os.pipe()
+        stream = os.fdopen(read_fd, "rb", buffering=0)
+        try:
+            os.write(write_fd, workspace_process_launcher._READY)
+            result = workspace_process_launcher._read_startup_acknowledgement(
+                stream, timeout_seconds=1.0
+            )
+            self.assertEqual(result, workspace_process_launcher._READY)
+        finally:
+            stream.close()
+            os.close(write_fd)
+
+    def test_acknowledgement_reader_times_out_when_pipe_stays_open(self) -> None:
+        read_fd, write_fd = os.pipe()
+        stream = os.fdopen(read_fd, "rb", buffering=0)
+        try:
+            with self.assertRaises(TimeoutError):
+                workspace_process_launcher._read_startup_acknowledgement(
+                    stream, timeout_seconds=0.02
+                )
+        finally:
+            stream.close()
+            os.close(write_fd)
+
+    def test_startup_cleanup_escalates_to_kill_after_timeout(self) -> None:
+        process = MagicMock()
+        process.poll.return_value = None
+        process.wait.side_effect = [
+            subprocess.TimeoutExpired("helper", 3.0),
+            0,
+        ]
+
+        workspace_process_launcher._terminate_startup_process(process)
+
+        process.terminate.assert_called_once()
+        process.kill.assert_called_once()
+        self.assertEqual(process.wait.call_count, 2)
+        process.wait.assert_any_call(timeout=3.0)
+
+    def test_spawn_cleans_up_when_acknowledgement_times_out(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                process = MagicMock()
+                process.poll.return_value = None
+                with (
+                    patch.object(
+                        workspace_process_launcher,
+                        "_read_startup_acknowledgement",
+                        side_effect=TimeoutError("simulated timeout"),
+                    ),
+                    patch.object(
+                        workspace_process_launcher.subprocess,
+                        "Popen",
+                        return_value=process,
+                    ),
+                ):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "acknowledgement timed out"
+                    ):
+                        workspace_process_launcher.start_workspace_process(
+                            workspace_fd=descriptor,
+                            argv=["/usr/bin/true"],
+                            environment={"PATH": "/usr/bin"},
+                        )
+
+                process.terminate.assert_called_once()
+                process.wait.assert_called_once_with(timeout=3.0)
+                process.kill.assert_not_called()
+            finally:
+                os.close(descriptor)
+
     def test_spawn_waits_until_root_helper_pins_workspace_fd(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 process = MagicMock()
-                process.stdout.readline.return_value = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
-                with patch.object(
-                    workspace_process_launcher.subprocess, "Popen", return_value=process
-                ) as popen:
+                with (
+                    patch.object(
+                        workspace_process_launcher,
+                        "_read_startup_acknowledgement",
+                        return_value=workspace_process_launcher._READY,
+                    ) as read_ack,
+                    patch.object(
+                        workspace_process_launcher.subprocess, "Popen", return_value=process
+                    ) as popen,
+                ):
                     result = workspace_process_launcher.start_workspace_process(
                         workspace_fd=descriptor,
                         argv=["/usr/bin/true"],
@@ -110,7 +189,10 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                 self.assertNotIn("cwd", kwargs)
                 self.assertNotIn("pass_fds", kwargs)
                 self.assertEqual(kwargs["stdin"], workspace_process_launcher.subprocess.DEVNULL)
-                process.stdout.readline.assert_called_once()
+                read_ack.assert_called_once_with(
+                    process.stdout,
+                    timeout_seconds=workspace_process_launcher._STARTUP_ACK_TIMEOUT_SECONDS,
+                )
             finally:
                 os.close(descriptor)
 
@@ -119,10 +201,16 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 process = MagicMock()
-                process.stdout.readline.return_value = b"policy rejected\n"
-                process.wait.return_value = 126
-                with patch.object(
-                    workspace_process_launcher.subprocess, "Popen", return_value=process
+                process.poll.return_value = None
+                with (
+                    patch.object(
+                        workspace_process_launcher,
+                        "_read_startup_acknowledgement",
+                        return_value=b"policy rejected\n",
+                    ),
+                    patch.object(
+                        workspace_process_launcher.subprocess, "Popen", return_value=process
+                    ),
                 ):
                     with self.assertRaisesRegex(RuntimeError, "before pinning"):
                         workspace_process_launcher.start_workspace_process(
@@ -130,7 +218,8 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                             argv=["/usr/bin/true"],
                             environment={"PATH": "/usr/bin"},
                         )
-                process.wait.assert_called_once()
+                process.terminate.assert_called_once()
+                process.wait.assert_called_once_with(timeout=3.0)
             finally:
                 os.close(descriptor)
 

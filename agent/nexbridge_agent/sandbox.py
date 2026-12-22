@@ -134,7 +134,8 @@ def build_sandbox_command(
         "RestrictRealtime=yes",
         "UMask=0077",
     ]
-    command = [executable, "--user", "--scope", "--quiet", "--collect"]
+    command = [executable, "--user", "--wait", "--pipe", "--quiet", "--collect"]
+    properties.insert(0, "Type=exec")
     command.extend(f"--property={value}" for value in properties)
     command.append(f"--working-directory={project}")
     command.extend([

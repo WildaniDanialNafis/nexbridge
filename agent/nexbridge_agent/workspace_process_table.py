@@ -208,31 +208,39 @@ class WorkspaceProcessTable:
     def _persist_record(self, record: _WorkspaceRecord) -> None:
         if self.history_path is None:
             return
-        with record.lock:
-            identity = record.identity
-            output = [
-                {"sequence": sequence, "line": line}
-                for sequence, line in record.output
-            ]
-            values = (
-                record.process_id,
-                identity.workspace_id,
-                identity.project_id,
-                identity.snapshot_id,
-                identity.snapshot_digest,
-                identity.source_generation,
-                record.script,
-                record.package_manager,
-                record.pid,
-                record.started_at_utc,
-                record.status,
-                record.exit_code,
-                json.dumps(output, ensure_ascii=False, separators=(",", ":")),
-                record.next_sequence,
-            )
+
         try:
+            # Serialize snapshot creation and database writes together.
+            # Lock order: _db_lock -> record.lock.
             with self._db_lock:
-                with closing(sqlite3.connect(self.history_path, timeout=5, isolation_level=None)) as database, database:
+                with record.lock:
+                    identity = record.identity
+                    output = [
+                        {"sequence": sequence, "line": line}
+                        for sequence, line in record.output
+                    ]
+                    values = (
+                        record.process_id,
+                        identity.workspace_id,
+                        identity.project_id,
+                        identity.snapshot_id,
+                        identity.snapshot_digest,
+                        identity.source_generation,
+                        record.script,
+                        record.package_manager,
+                        record.pid,
+                        record.started_at_utc,
+                        record.status,
+                        record.exit_code,
+                        json.dumps(output, ensure_ascii=False, separators=(",", ":")),
+                        record.next_sequence,
+                    )
+
+                with closing(sqlite3.connect(
+                    self.history_path,
+                    timeout=5,
+                    isolation_level=None,
+                )) as database, database:
                     database.execute("PRAGMA synchronous=FULL")
                     database.execute("BEGIN IMMEDIATE")
                     database.execute(
@@ -262,7 +270,9 @@ class WorkspaceProcessTable:
                     )
                     database.execute("COMMIT")
         except sqlite3.Error as exc:
-            raise RuntimeError("Workspace process history write failed closed.") from exc
+            raise RuntimeError(
+                "Workspace process history write failed closed."
+            ) from exc
 
     def start(
         self,
@@ -355,15 +365,25 @@ class WorkspaceProcessTable:
             if pending and not discarding_oversized_line:
                 self._append(record, self._decode_output_line(bytes(pending)))
         except Exception:
-            self._signal_group(record, signal.SIGKILL)
+            # Publish failure before attempting cleanup: signalling or history
+            # failures must not prevent the in-memory terminal state.
             with record.lock:
                 record.status = "failed"
+
+            try:
+                self._signal_group(record, signal.SIGKILL)
+            except OSError:
+                pass
+
             try:
                 self._persist_record(record)
             except RuntimeError:
                 pass
         finally:
-            stream.close()
+            try:
+                stream.close()
+            except OSError:
+                pass
 
     @staticmethod
     def _signal_group(record: _WorkspaceRecord, sig: int) -> None:
@@ -376,18 +396,43 @@ class WorkspaceProcessTable:
         process = record.process
         if process is None:
             return
+        timed_out = False
         try:
             code = process.wait(timeout=max(0.0, record.deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            self._signal_group(record, signal.SIGKILL)
-            code = process.wait()
+            timed_out = True
+            try:
+                self._signal_group(record, signal.SIGKILL)
+            except OSError:
+                # Keep the timeout terminal even when signal delivery fails.
+                pass
+            try:
+                code = process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                with record.lock:
+                    record.status = "failed"
+                    record.exit_code = process.poll()
+                try:
+                    self._persist_record(record)
+                except RuntimeError:
+                    pass
+                return
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
             record.exit_code = code
             if record.status != "failed":
-                record.status = "stopped" if record.stop_requested else ("completed" if code == 0 else "failed")
-        self._persist_record(record)
+                record.status = (
+                    "failed"
+                    if timed_out
+                    else ("stopped" if record.stop_requested else ("completed" if code == 0 else "failed"))
+                )
+        try:
+            self._persist_record(record)
+        except RuntimeError:
+            # Keep the terminal state available in memory if durable history
+            # fails. The persistence failure must not escape the daemon watcher.
+            pass
 
     def _get(self, process_id: str, identity: WorkspaceProcessIdentity) -> _WorkspaceRecord:
         if not isinstance(identity, WorkspaceProcessIdentity):
@@ -420,25 +465,54 @@ class WorkspaceProcessTable:
         process = record.process
         if process is None:
             return self._public(record)
+
         with record.lock:
-            if record.status not in {"running", "stopping"} or process.poll() is not None:
+            if process.poll() is not None:
                 return self._public(record)
+
             record.stop_requested = True
-            record.status = "stopping"
-        self._persist_record(record)
-        self._signal_group(record, signal.SIGTERM)
+            if record.status != "failed":
+                record.status = "stopping"
+
+        # Signal first: a history failure must not leave the child running.
+        try:
+            self._signal_group(record, signal.SIGTERM)
+        except OSError:
+            pass
+
+        try:
+            self._persist_record(record)
+        except RuntimeError:
+            # Continue process cleanup even when the intermediate history
+            # update fails. The final write below remains authoritative.
+            pass
+
         try:
             process.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
-            self._signal_group(record, signal.SIGKILL)
-            process.wait()
-        if record.reader is not None:
-            record.reader.join(timeout=5)
-        if record.watcher is not None:
-            record.watcher.join(timeout=5)
+            try:
+                self._signal_group(record, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(
+                    "Workspace process did not exit after forced termination."
+                ) from exc
+
+        current_thread = threading.current_thread()
+        for worker in (record.reader, record.watcher):
+            if worker is not None and worker is not current_thread:
+                worker.join(timeout=5)
+                if worker.is_alive():
+                    raise RuntimeError("Workspace process worker did not stop.")
+
         with record.lock:
             record.exit_code = process.returncode
-            record.status = "stopped"
+            if record.status != "failed":
+                record.status = "stopped"
+
         self._persist_record(record)
         return self._public(record)
 
@@ -464,44 +538,103 @@ class WorkspaceProcessTable:
 
     def shutdown(self) -> None:
         with self._lock:
-            active = [r for r in self._records.values() if r.status in {"running", "stopping"}]
+            active = [
+                record
+                for record in self._records.values()
+                if record.status in {"running", "stopping"}
+                or (record.process is not None and record.process.poll() is None)
+            ]
+
+        failures: list[str] = []
+
+        def persist(record: _WorkspaceRecord, phase: str) -> None:
+            try:
+                self._persist_record(record)
+            except RuntimeError as exc:
+                failures.append(f"{record.process_id}: {phase}: {exc}")
+
         for record in active:
             process = record.process
             if process is None:
                 with record.lock:
-                    record.status = "interrupted"
+                    if record.status not in {"failed", "completed"}:
+                        record.status = "interrupted"
                     record.exit_code = None
-                self._persist_record(record)
+                persist(record, "persist interrupted state")
                 continue
+
             with record.lock:
-                record.status = "stopping"
-            self._persist_record(record)
-            self._signal_group(record, signal.SIGTERM)
+                if record.status in {"running", "stopping"}:
+                    record.stop_requested = True
+                    record.status = "stopping"
+
+            persist(record, "persist stopping state")
+
+            try:
+                self._signal_group(record, signal.SIGTERM)
+            except OSError as exc:
+                failures.append(f"{record.process_id}: SIGTERM: {exc}")
+
         for record in active:
             process = record.process
             if process is None:
                 continue
+
             try:
                 process.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                self._signal_group(record, signal.SIGKILL)
-                process.wait()
-            if record.reader is not None:
-                record.reader.join(timeout=5)
-            if record.watcher is not None:
-                record.watcher.join(timeout=5)
-            with record.lock:
-                record.status = "interrupted"
-                record.exit_code = process.returncode
-            self._persist_record(record)
+                try:
+                    self._signal_group(record, signal.SIGKILL)
+                except OSError as exc:
+                    failures.append(f"{record.process_id}: SIGKILL: {exc}")
 
-        # A watcher publishes its terminal in-memory state immediately before
-        # its final durable write. shutdown() must also join already-terminal
-        # records so callers can safely close the history directory/database.
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    failures.append(
+                        f"{record.process_id}: process remained alive after SIGKILL."
+                    )
+                    continue
+            except OSError as exc:
+                failures.append(f"{record.process_id}: process wait: {exc}")
+                continue
+
+            current_thread = threading.current_thread()
+            workers_stopped = True
+            for worker in (record.reader, record.watcher):
+                if worker is not None and worker is not current_thread:
+                    worker.join(timeout=5)
+                    if worker.is_alive():
+                        workers_stopped = False
+                        failures.append(
+                            f"{record.process_id}: {worker.name or 'process worker'} did not stop."
+                        )
+
+            with record.lock:
+                record.exit_code = process.returncode
+                if record.status not in {"failed", "completed"}:
+                    record.status = "interrupted"
+
+            persist(record, "persist final state")
+
+            if not workers_stopped:
+                continue
+
+        # Join all workers, including watchers that were already terminal
+        # when shutdown began, before the history owner closes its resources.
         with self._lock:
             records = list(self._records.values())
+
         current_thread = threading.current_thread()
         for record in records:
             for worker in (record.reader, record.watcher):
                 if worker is not None and worker is not current_thread:
                     worker.join(timeout=5)
+                    if worker.is_alive():
+                        failures.append(
+                            f"{record.process_id}: {worker.name or 'process worker'} did not stop."
+                        )
+
+        if failures:
+            details = "; ".join(failures)
+            raise RuntimeError(f"Workspace process shutdown was incomplete: {details}")

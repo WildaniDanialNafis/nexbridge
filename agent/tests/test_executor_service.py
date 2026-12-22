@@ -330,5 +330,28 @@ class ExecutorUnixServerTest(unittest.TestCase):
                 path.unlink()
 
 
+    def test_socket_cleanup_runs_when_handler_shutdown_fails(self):
+        class FailingHandler:
+            def __init__(self):
+                self.shutdown_calls = 0
+
+            def shutdown(self):
+                self.shutdown_calls += 1
+                raise RuntimeError("simulated handler shutdown failure")
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "executor.sock"
+            handler = FailingHandler()
+            server = ExecutorUnixServer(socket_path=path, handler=handler)
+            server.bind()
+            server.stop()
+
+            with self.assertRaisesRegex(RuntimeError, "simulated handler shutdown failure"):
+                server.serve_forever()
+
+            self.assertEqual(handler.shutdown_calls, 1)
+            self.assertIsNone(server._server)
+            self.assertFalse(path.exists())
+
 if __name__ == "__main__":
     unittest.main()

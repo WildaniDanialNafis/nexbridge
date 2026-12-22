@@ -374,16 +374,20 @@ class ExecutorUnixServer:
                         except (OSError, ValueError):
                             pass
         finally:
-            server.close()
-            self._server = None
-            self.handler.shutdown()
-            if not self._abstract:
+            try:
+                server.close()
+            finally:
+                self._server = None
                 try:
-                    info = self.socket_path.lstat()
-                    if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
-                        self.socket_path.unlink()
-                except FileNotFoundError:
-                    pass
+                    self.handler.shutdown()
+                finally:
+                    if not self._abstract:
+                        try:
+                            info = self.socket_path.lstat()
+                            if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
+                                self.socket_path.unlink()
+                        except FileNotFoundError:
+                            pass
 
     def stop(self) -> None:
         self._stop.set()

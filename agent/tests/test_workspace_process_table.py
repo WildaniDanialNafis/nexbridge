@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 import tempfile
@@ -9,6 +11,33 @@ import unittest
 
 from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
+
+
+def _test_workspace_process_starter(*, workspace_fd: int, argv, environment):
+    """Keep process-table unit tests host-independent while retaining Landlock."""
+    command = [
+        sys.executable,
+        "-m",
+        "nexbridge_agent.workspace_exec",
+        str(workspace_fd),
+        "--",
+        *argv,
+    ]
+    child_environment = dict(environment)
+    package_root = str(Path(__file__).resolve().parents[1])
+    inherited = child_environment.get("PYTHONPATH", "")
+    child_environment["PYTHONPATH"] = package_root + (os.pathsep + inherited if inherited else "")
+    return subprocess.Popen(
+        command,
+        env=child_environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        close_fds=True,
+        pass_fds=(workspace_fd,),
+        start_new_session=True,
+        bufsize=0,
+    )
 
 
 def identity(workspace_id: str = "workspace_123456789") -> WorkspaceProcessIdentity:
@@ -22,6 +51,16 @@ def identity(workspace_id: str = "workspace_123456789") -> WorkspaceProcessIdent
 
 
 class WorkspaceProcessTableTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from unittest.mock import patch
+
+        self._starter_patch = patch(
+            "nexbridge_agent.workspace_process_table.start_workspace_process",
+            side_effect=_test_workspace_process_starter,
+        )
+        self._starter_patch.start()
+        self.addCleanup(self._starter_patch.stop)
+
     def test_start_read_and_list_are_bound_to_workspace_identity(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)

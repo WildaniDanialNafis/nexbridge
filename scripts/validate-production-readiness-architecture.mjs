@@ -126,7 +126,8 @@ const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch
   trustedHostWorkflow.includes("GITHUB_WORKFLOW_SHA") &&
   trustedHostWorkflow.includes("git fetch --no-tags origin main") &&
   trustedHostWorkflow.includes('git merge-base --is-ancestor "$CANDIDATE_SHA" "$MAIN_SHA"') &&
-  trustedHostWorkflow.includes('git merge-base --is-ancestor "$GITHUB_WORKFLOW_SHA" "$MAIN_SHA"') &&
+  trustedHostWorkflow.includes('SOURCE_WORKFLOW_BLOB="$(git rev-parse "$GITHUB_WORKFLOW_SHA:.github/workflows/trusted-host-acceptance.yml")"') &&
+  trustedHostWorkflow.includes('require_equal "Workflow source file blob" "$SOURCE_WORKFLOW_BLOB" "$CANDIDATE_WORKFLOW_BLOB"') &&
   trustedHostWorkflow.includes("persist-credentials: false") &&
   trustedHostWorkflow.includes("FETCH_HEAD") &&
   trustedHostWorkflow.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&

@@ -444,7 +444,7 @@ class WorkspaceProcessTable:
                 except RuntimeError:
                     pass
                 return
-        if record.scope_managed:
+        if getattr(record, "scope_managed", False):
             try:
                 self._signal_record(record, signal.SIGKILL)
             except (OSError, RuntimeError):
@@ -538,7 +538,7 @@ class WorkspaceProcessTable:
                     "Workspace process did not exit after forced termination."
                 ) from exc
 
-        if record.scope_managed:
+        if getattr(record, "scope_managed", False):
             try:
                 self._signal_record(record, signal.SIGKILL)
                 process.wait(timeout=5)
@@ -604,7 +604,7 @@ class WorkspaceProcessTable:
         for record in active:
             process = record.process
             if process is None:
-                if record.scope_managed:
+                if getattr(record, "scope_managed", False):
                     try:
                         self._signal_record(record, signal.SIGKILL)
                     except (OSError, RuntimeError) as exc:
@@ -652,7 +652,7 @@ class WorkspaceProcessTable:
                 failures.append(f"{record.process_id}: process wait: {exc}")
                 continue
 
-            if record.scope_managed:
+            if getattr(record, "scope_managed", False):
                 try:
                     self._signal_record(record, signal.SIGKILL)
                     process.wait(timeout=5)

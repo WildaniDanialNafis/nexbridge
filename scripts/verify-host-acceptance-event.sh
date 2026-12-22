@@ -140,6 +140,11 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
       }
     }
     copyFileSync("host-attestation/component-go-evidence.json", "component-go-evidence.json");
+    // Preserve every file referenced by the component evidence bundle. The
+    // downstream readiness ledger validates these digests from this artifact.
+    for (const file of ["runner-identity.json", "agent-host-acceptance.junit"]) {
+      copyFileSync("host-attestation/" + file, file);
+    }
     const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
     if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.GITHUB_SHA) {
       throw new Error("Trusted host evidence is not bound to this exact main candidate.");

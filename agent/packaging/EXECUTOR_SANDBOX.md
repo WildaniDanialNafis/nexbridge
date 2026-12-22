@@ -6,7 +6,7 @@ Production runs `python -m nexbridge_agent.service executor`. Its active path is
 
 `WorkspacePackageScriptController` / Git operations → `WorkspaceProcessTable` or one-shot Git launcher → `workspace_process_launcher` → root-owned `nexbridge-executor-sandbox` → systemd system-manager scope → `workspace_exec` → Landlock → approved executable.
 
-The helper receives only the Executor PID and an already-open Project Store workspace FD number. It does not accept a project path or caller-supplied systemd properties. It pins the directory through `/proc/<Executor PID>/fd/<N>`, verifies that it is a direct child of the configured Project Store workspace root, checks the immutable `workspace-records/<workspace-id>.json` binding, and confirms that the workspace is assigned to the configured Executor UID and an allowlisted project.
+The helper receives only the Executor PID and an already-open Project Store workspace FD number. It does not accept a project path or caller-supplied systemd properties. It pins the directory through `/proc/<Executor PID>/fd/<N>`, verifies that it is a direct child of the configured Project Store workspace root, checks the read-only `workspace-records/<workspace-id>.json` binding, and confirms that the workspace is assigned to the configured Executor UID and an allowlisted project.
 
 The helper bind-mounts that pinned FD at `/workspace` in a system-manager scope. The command runs as the non-root Executor UID with the workspace group as its primary group. The scope applies:
 
@@ -37,7 +37,7 @@ The policy binds:
 - the canonical Project Store `workspaces` and `workspace-records` directories
 - protected host paths that must be inaccessible inside the scope
 
-The helper accepts only the fixed `--verify` operation or a workspace launch with the exact ordered PID/FD/interpreter/package-root arguments. It requires `SUDO_UID` to match the configured Executor UID, validates the opened workspace FD and immutable Project Store record, and only executes root-owned trusted system executables. The actual requested command is always launched as the non-root Executor inside the mandatory scope.
+The helper accepts only the fixed `--verify` operation or a workspace launch with the exact ordered PID/FD/interpreter/package-root arguments. It requires `SUDO_UID` to match the configured Executor UID, validates the opened workspace FD and read-only Project Store record, and only executes root-owned trusted system executables. The actual requested command is always launched as the non-root Executor inside the mandatory scope.
 
 The Executor validates that the helper and sudo binaries are root-owned, non-writable executables before exposing its IPC server. The Executor service itself must remain in the host user namespace and must not inherit `NoNewPrivileges=yes`, because it must invoke the narrowly scoped sudo helper. Do not grant the Executor service ambient capabilities or general root commands; `NoNewPrivileges=yes` is applied to every child scope instead. The first package-script or Git operation runs the fixed system-manager preflight against its authenticated workspace before consuming an approval grant. If preflight fails, the grant remains unconsumed and no command is started.
 

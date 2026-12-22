@@ -8,6 +8,7 @@ import json
 import os
 import pwd
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -44,7 +45,8 @@ _PROPERTIES = (
 )
 _PROBE = (
     "import os,pathlib,sys\n"
-    "hidden=sys.argv[1:]\n"
+    "hidden=sys.argv[1:-1]; host_marker=sys.argv[-1]\n"
+    "if os.path.exists(host_marker): raise SystemExit('PrivateTmp exposed host /tmp')\n"
     "if os.getcwd()!='/workspace': raise SystemExit('workspace cwd mismatch')\n"
     "if os.environ.get('HOME')!='/workspace': raise SystemExit('workspace HOME mismatch')\n"
     "if 'XDG_RUNTIME_DIR' in os.environ or 'DBUS_SESSION_BUS_ADDRESS' in os.environ: raise SystemExit('user-manager environment leaked')\n"
@@ -320,7 +322,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
         "--setenv=BUN_INSTALL_CACHE_DIR=/tmp/bun-cache",
         "--",
         str(python), "-m", "nexbridge_agent.workspace_exec",
-        "--cwd", "--private-tmp", "--", str(executable), *argv[1:],
+        "--cwd", "--private-tmp", "--verify-scope", *hidden, "--", str(executable), *argv[1:],
     ))
     return command
 
@@ -356,17 +358,24 @@ def main() -> None:
         if len(sys.argv) != 10:
             os.close(pinned_fd)
             fail("preflight mode does not accept a command")
-        probe = [str(python), "-c", _PROBE, *hidden]
-        command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, probe)
+        marker = Path("/tmp") / f".nexbridge-private-tmp-{os.getpid()}-{secrets.token_hex(8)}"
         try:
-            result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45, check=False)
-        except (OSError, subprocess.TimeoutExpired):
+            marker_fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+            os.close(marker_fd)
+            probe = [str(python), "-c", _PROBE, *hidden, str(marker)]
+            command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, probe)
+            try:
+                result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                fail("system-manager sandbox preflight could not run")
+            if result.returncode:
+                detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+                fail("system-manager sandbox preflight failed" + (f": {detail}" if detail else ""))
+        except OSError:
+            fail("system-manager sandbox preflight marker could not be created")
+        finally:
+            marker.unlink(missing_ok=True)
             os.close(pinned_fd)
-            fail("system-manager sandbox preflight could not run")
-        os.close(pinned_fd)
-        if result.returncode:
-            detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
-            fail("system-manager sandbox preflight failed" + (f": {detail}" if detail else ""))
         raise SystemExit(0)
     if len(sys.argv) < 12 or sys.argv[10] != "--":
         os.close(pinned_fd)

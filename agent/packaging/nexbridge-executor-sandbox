@@ -329,9 +329,9 @@ def main() -> None:
         except OSError:
             os.close(pinned_fd)
             fail("protected path is unavailable")
-        if resolved != path:
+        if resolved != path or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)):
             os.close(pinned_fd)
-            fail("protected path must be canonical")
+            fail("protected path must be canonical and systemd-safe")
         hidden.append(str(path))
     if mode == "--verify":
         if len(sys.argv) != 10:

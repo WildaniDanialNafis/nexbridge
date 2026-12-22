@@ -13,11 +13,11 @@ The helper bind-mounts that pinned FD at `/workspace` in a system-manager scope.
 - `NoNewPrivileges=yes`, `PrivateUsers=yes`, and `ProtectSystem=strict`
 - `BindPaths=<pinned workspace FD>:/workspace` and `ReadWritePaths=/workspace`
 - `ProtectHome=yes`, `PrivateTmp=yes`, and `PrivateDevices=yes`
-- kernel, procfs, namespace, SUID/SGID, realtime, and umask restrictions
+- kernel, procfs, namespace, SUID/SGID, realtime, full-cgroup termination, and umask restrictions
 - root-policy `InaccessiblePaths` for NexBridge service state and Project Store paths
 - a fixed environment with package-manager caches inside the scope's private `/tmp`
 
-The trusted `workspace_exec` launcher opens the fixed `/workspace` working directory, applies the existing Landlock policy, and then replaces itself with the requested executable. Landlock remains active across `exec`; it permits workspace writes and the scope-private `/tmp`, plus read-only system runtime directories. No shell is introduced by the helper.
+The trusted `workspace_exec` launcher opens the fixed `/workspace` working directory and checks the effective scope before adding Landlock: `NoNewPrivileges` must already be active, the process must be in a private user namespace, the root mount must be read-only, `/workspace` and private `/tmp` must be writable mounts, and every protected host directory must be non-traversable. The fixed preflight additionally plants a host-`/tmp` marker and proves it is invisible inside `PrivateTmp`. Only after these checks does the launcher apply Landlock and replace itself with the requested executable. Landlock remains active across `exec`; it permits workspace writes and the scope-private `/tmp`, plus read-only system runtime directories. No shell is introduced by the helper.
 
 Both long-running package scripts and one-shot workspace Git operations use this launcher. The long-running path waits for a helper acknowledgement that the workspace FD has been pinned before the Project Store FD may be closed. A failed helper, invalid workspace record, rejected systemd property, or failed preflight aborts execution; there is no `systemd-run --user` or direct-execution fallback.
 

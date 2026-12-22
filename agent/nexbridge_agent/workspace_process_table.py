@@ -192,13 +192,16 @@ class WorkspaceProcessTable:
                 ):
                     raise RuntimeError("Workspace process history output entry is invalid.")
                 output.append((item["sequence"], item["line"]))
-            if status in {"running", "stopping"}:
-                if not scope_managed:
-                    raise RuntimeError("Legacy active workspace process has no verifiable systemd scope identity; recovery is blocked.")
+            if status in {"running", "stopping"} and not scope_managed:
+                raise RuntimeError("Legacy active workspace process has no verifiable systemd scope identity; recovery is blocked.")
+            if scope_managed:
                 try:
+                    # Also retry cleanup for terminal records: a previous
+                    # shutdown may have persisted failure after signal delivery
+                    # could not be confirmed.
                     signal_workspace_process(process_id, signal.SIGKILL)
                 except (OSError, RuntimeError) as exc:
-                    raise RuntimeError("Active workspace systemd scope could not be cleaned up during recovery.") from exc
+                    raise RuntimeError("Workspace systemd scope could not be cleaned up during recovery.") from exc
             recovered_status = "interrupted" if status in {"running", "stopping"} else status
             record = _WorkspaceRecord(
                 process_id=process_id,

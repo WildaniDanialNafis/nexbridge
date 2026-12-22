@@ -84,7 +84,7 @@ jobs:
 
           CANDIDATE_HELPER_BLOB="$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")"
           require_equal "Pinned root controller blob" "$CANDIDATE_HELPER_BLOB" "$EXPECTED_ROOT_CONTROLLER_BLOB"
-          grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh ||
+          grep -Fq "readonly HELPER_GIT_BLOB_SHA256=\"${EXPECTED_ROOT_CONTROLLER_BLOB}\"" scripts/provision-host-acceptance.sh ||
             fail "Provisioning script does not pin the reviewed root controller blob."
           echo "PASS: candidate is reachable from current main; executed workflow source matches the candidate's main workflow file; pinned root controller verified."
 

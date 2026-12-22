@@ -794,6 +794,16 @@ jobs:
                   pass
           print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
           PY
+      - name: Validate candidate-bound component GO evidence
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          args=(readiness-reports/component-go-evidence.json --candidate-sha "$CANDIDATE_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
+            args+=(--require-go)
+          fi
+          node scripts/validate-component-go-evidence.mjs "${args[@]}"
       - name: Require zero skipped tests across every JUnit report
         run: |
           python3 - <<'PY'

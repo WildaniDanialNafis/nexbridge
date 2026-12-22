@@ -16,6 +16,9 @@ from pathlib import Path
 
 _CONFIG = Path("/etc/nexbridge/executor-sandbox.json")
 _SYSTEMD_RUN = Path("/usr/bin/systemd-run")
+_SYSTEMCTL = Path("/usr/bin/systemctl")
+_PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_SCOPE_PREFIX = "nexbridge-workspace-"
 _PROJECT_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _WORKSPACE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
@@ -280,9 +283,11 @@ def _trusted_executable(raw: str, label: str) -> Path:
         fail(f"{label} must be a root-owned executable in a trusted system directory")
     return resolved
 
-def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, python: Path, pythonpath: Path, hidden: list[str], argv: list[str]) -> list[str]:
+def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, python: Path, pythonpath: Path, hidden: list[str], argv: list[str], process_id: str) -> list[str]:
     if not isinstance(argv, list) or not argv or len(argv) > _MAX_ARGV or any(not isinstance(x, str) or not x or "\x00" in x for x in argv) or sum(len(x.encode("utf-8")) for x in argv) > _MAX_ARG_BYTES:
         fail("workspace command arguments are invalid")
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        fail("workspace process ID is invalid")
     executable = _trusted_executable(argv[0], "Command executable")
     package_root = Path(pythonpath)
     if not package_root.is_absolute() or package_root.is_symlink():
@@ -303,6 +308,8 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
     ))
     command = [
         str(_SYSTEMD_RUN), "--system", "--scope", "--quiet", "--collect",
+        f"--unit={_SCOPE_PREFIX}{process_id}.scope",
+        f"--description=NexBridge workspace process {process_id}",
         f"--uid={executor_uid}", f"--gid={workspace_gid}",
     ]
     command.extend(f"--property={item}" for item in properties)
@@ -327,8 +334,68 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
     ))
     return command
 
+def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        fail("workspace process ID is invalid")
+    if signal_name not in {"TERM", "KILL"}:
+        fail("workspace process signal is not permitted")
+    try:
+        executor = pwd.getpwnam(config["executor_user"])
+        executor_group = grp.getgrnam(config["executor_group"])
+        sudo_uid = int(os.environ.get("SUDO_UID", ""))
+    except (KeyError, ValueError):
+        fail("Executor caller identity is invalid")
+    if executor.pw_uid <= 0 or executor.pw_gid != executor_group.gr_gid or sudo_uid != executor.pw_uid:
+        fail("only the dedicated Executor may signal a workspace scope")
+
+    unit = f"{_SCOPE_PREFIX}{process_id}.scope"
+    systemctl = _trusted_executable(str(_SYSTEMCTL), "systemctl")
+    try:
+        description = subprocess.run(
+            [str(systemctl), "show", "--property=Description", "--value", unit],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        fail("systemd scope identity could not be inspected")
+    if description.returncode != 0:
+        fail("systemd scope identity inspection failed")
+    actual_description = description.stdout.decode("utf-8", errors="replace").strip()
+    if not actual_description:
+        return
+    if actual_description != f"NexBridge workspace process {process_id}":
+        fail("systemd scope does not belong to this NexBridge process ID")
+
+    try:
+        result = subprocess.run(
+            [str(systemctl), "kill", "--kill-whom=all", f"--signal=SIG{signal_name}", unit],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        fail("systemd scope signal could not be delivered")
+    if result.returncode != 0:
+        # The transient scope may have disappeared between inspection and signal.
+        try:
+            current = subprocess.run(
+                [str(systemctl), "show", "--property=Description", "--value", unit],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            fail("systemd scope state could not be rechecked")
+        if current.returncode != 0 or current.stdout.strip():
+            detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
+            fail("systemd scope signal failed" + (f": {detail}" if detail else ""))
+
+
 def main() -> None:
     config = _read_root_policy()
+    if len(sys.argv) >= 2 and sys.argv[1] == "--signal":
+        if len(sys.argv) != 6 or sys.argv[2] != "--process-id" or sys.argv[4] != "--signal":
+            fail("invalid workspace signal arguments")
+        _signal_scope(config, sys.argv[3], sys.argv[5])
+        raise SystemExit(0)
     if len(sys.argv) < 9 or sys.argv[1] not in {"--verify", "--workspace"}:
         fail("invalid workspace launcher arguments")
     mode = sys.argv[1]
@@ -364,7 +431,7 @@ def main() -> None:
             marker_fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
             os.close(marker_fd)
             probe = [str(python), "-c", _PROBE, *hidden, str(marker)]
-            command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, probe)
+            command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, probe, secrets.token_urlsafe(18))
             try:
                 result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45, check=False)
             except (OSError, subprocess.TimeoutExpired):
@@ -378,11 +445,12 @@ def main() -> None:
             marker.unlink(missing_ok=True)
             os.close(pinned_fd)
         raise SystemExit(0)
-    if len(sys.argv) < 12 or sys.argv[10] != "--":
+    if len(sys.argv) < 14 or sys.argv[10] != "--process-id" or sys.argv[12] != "--":
         os.close(pinned_fd)
-        fail("workspace command separator is missing")
-    argv = sys.argv[11:]
-    command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv)
+        fail("workspace process ID or command separator is missing")
+    process_id = sys.argv[11]
+    argv = sys.argv[13:]
+    command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id)
     os.write(1, _READY)
     os.execv(_SYSTEMD_RUN, command)
 

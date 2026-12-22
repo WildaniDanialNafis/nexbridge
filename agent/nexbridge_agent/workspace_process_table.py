@@ -159,11 +159,12 @@ class WorkspaceProcessTable:
                 not isinstance(process_id, str)
                 or not _PROCESS_ID.fullmatch(process_id)
                 or type(pid) is not int
-                or pid <= 0
+                or pid < 0
+                or (pid == 0 and status != "starting")
                 or type(scope_managed) is not int
                 or scope_managed not in {0, 1}
                 or not isinstance(status, str)
-                or status not in {"running", "stopping", "completed", "failed", "stopped", "interrupted"}
+                or status not in {"starting", "running", "stopping", "completed", "failed", "stopped", "interrupted"}
                 or type(next_sequence) is not int
                 or next_sequence < 1
             ):
@@ -192,7 +193,7 @@ class WorkspaceProcessTable:
                 ):
                     raise RuntimeError("Workspace process history output entry is invalid.")
                 output.append((item["sequence"], item["line"]))
-            if status in {"running", "stopping"} and not scope_managed:
+            if status in {"starting", "running", "stopping"} and not scope_managed:
                 raise RuntimeError("Legacy active workspace process has no verifiable systemd scope identity; recovery is blocked.")
             if scope_managed:
                 try:
@@ -202,7 +203,7 @@ class WorkspaceProcessTable:
                     signal_workspace_process(process_id, signal.SIGKILL)
                 except (OSError, RuntimeError) as exc:
                     raise RuntimeError("Workspace systemd scope could not be cleaned up during recovery.") from exc
-            recovered_status = "interrupted" if status in {"running", "stopping"} else status
+            recovered_status = "interrupted" if status in {"starting", "running", "stopping"} else status
             record = _WorkspaceRecord(
                 process_id=process_id,
                 identity=identity,
@@ -309,28 +310,57 @@ class WorkspaceProcessTable:
         if type(workspace_fd) is not int or workspace_fd < 3:
             raise ValueError("Workspace directory descriptor is invalid.")
         with self._lock:
-            if sum(r.status in {"running", "stopping"} for r in self._records.values()) >= self.max_active:
+            if sum(r.status in {"starting", "running", "stopping"} for r in self._records.values()) >= self.max_active:
                 raise RuntimeError("Workspace process active limit reached.")
+
             process_id = secrets.token_urlsafe(18)
-            process = start_workspace_process(
-                workspace_fd=workspace_fd,
-                argv=argv,
-                environment=environment,
-                process_id=process_id,
-            )
             now = time.monotonic()
+            # Persist the recovery key before invoking the privileged launcher.
+            # If the Agent exits during startup, the next instance can still
+            # identify and clean the deterministic systemd scope.
             record = _WorkspaceRecord(
                 process_id=process_id,
                 identity=identity,
                 script=script,
                 package_manager=package_manager,
-                process=process,
-                pid=process.pid,
+                process=None,
+                pid=0,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
-                scope_managed=bool(getattr(process, "scope_unit", None)),
+                scope_managed=True,
+                status="starting",
             )
-            self._records[record.process_id] = record
+            self._records[process_id] = record
+            try:
+                self._persist_record(record)
+            except Exception:
+                self._records.pop(process_id, None)
+                raise
+
+            try:
+                process = start_workspace_process(
+                    workspace_fd=workspace_fd,
+                    argv=argv,
+                    environment=environment,
+                    process_id=process_id,
+                )
+            except Exception:
+                with record.lock:
+                    record.status = "failed"
+                try:
+                    self._persist_record(record)
+                except RuntimeError:
+                    # Keep the durable starting reservation. Recovery will
+                    # retry idempotent scope cleanup before serving work.
+                    pass
+                raise
+
+            with record.lock:
+                record.process = process
+                record.pid = process.pid
+                record.scope_managed = bool(getattr(process, "scope_unit", None))
+                record.status = "running"
+
             try:
                 self._persist_record(record)
             except Exception as start_error:
@@ -348,14 +378,15 @@ class WorkspaceProcessTable:
                         process.wait(timeout=min(0.2, max(0.0, remaining)))
                     except subprocess.TimeoutExpired:
                         continue
-                try:
-                    # Repeat after the launcher exits to cover the race where
-                    # systemd had not registered the transient scope yet.
-                    self._signal_record(record, signal.SIGKILL)
-                except (OSError, RuntimeError) as exc:
-                    cleanup_error = exc
-                else:
-                    cleanup_error = None
+                if record.scope_managed or process.poll() is None:
+                    try:
+                        # Repeat after the launcher exits to cover the race
+                        # where systemd has not yet finished registering it.
+                        self._signal_record(record, signal.SIGKILL)
+                    except (OSError, RuntimeError) as exc:
+                        cleanup_error = exc
+                    else:
+                        cleanup_error = None
                 if process.poll() is None or cleanup_error is not None:
                     with record.lock:
                         record.status = "failed"
@@ -364,12 +395,18 @@ class WorkspaceProcessTable:
                         self._persist_record(record)
                     except RuntimeError:
                         pass
-                    self._records[record.process_id] = record
                     raise RuntimeError(
                         "Workspace process startup failed and scope cleanup could not be confirmed."
                     ) from (cleanup_error or start_error)
-                self._records.pop(record.process_id, None)
+                with record.lock:
+                    record.status = "failed"
+                    record.exit_code = process.returncode
+                try:
+                    self._persist_record(record)
+                except RuntimeError:
+                    pass
                 raise
+
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True)
             record.reader.start()
             record.watcher = threading.Thread(target=self._watch, args=(record,), daemon=True)

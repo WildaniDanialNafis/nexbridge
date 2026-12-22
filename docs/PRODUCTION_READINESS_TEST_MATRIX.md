@@ -67,7 +67,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | OS-007 | Critical | Child process cannot escape restrictions or regain privileges | host adversarial process test |
 | OS-008 | High | Unsupported Landlock ABI or missing kernel support blocks production startup | Landlock tests |
 | OS-009 | High | system-manager scope properties and workspace-FD bind mount match the supported host configuration | target-host helper preflight |
-| OS-010 | High | No assumption that user-scope PrivateDevices/mount namespaces work when host denies them | host service test |
+| OS-010 | High | Active workspace execution fails closed when system-manager scope or Landlock enforcement is unavailable | workspace helper preflight + target host |
 
 ## E. Approval, grants, audit and replay resistance
 

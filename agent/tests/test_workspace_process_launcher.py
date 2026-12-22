@@ -160,6 +160,8 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"BindPaths="',
             '"ReadWritePaths=/workspace"',
             '"InaccessiblePaths="',
+            '"KillMode=control-group"',
+            '"--verify-scope"',
             'record["state"] != "opened"',
             'os.environ.get("SUDO_UID"',
         ):

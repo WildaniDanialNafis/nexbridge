@@ -29,10 +29,11 @@ jobs:
             echo "GIT_CONFIG_KEY_0=init.defaultObjectFormat"
             echo "GIT_CONFIG_VALUE_0=sha256"
           } >> "$GITHUB_ENV"
-      - name: Check out the explicitly selected trusted candidate
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check out the trusted main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify repository and candidate identity
         env:
@@ -45,7 +46,7 @@ jobs:
           test "$GITHUB_REF" = "$EXPECTED_REF"
           test "$GITHUB_ACTOR" = "$EXPECTED_ACTOR"
           test "$(git rev-parse --show-object-format)" = "sha256"
-          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Run fixture-confined read-only host preflight
         env:

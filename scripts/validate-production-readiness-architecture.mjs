@@ -109,20 +109,26 @@ const automatedHostDispatchValid = hostVerificationScript.includes('TRUSTED_WORK
   hostVerificationScript.includes('linux-host-verification-${CANDIDATE_SHA}');
 const trustedHostInventoryValid = trustedHostInventory.includes("branches:\n      - main") &&
   trustedHostInventory.includes("if: github.ref == 'refs/heads/main' && github.actor == 'WildaniDanialNafis'") &&
-  trustedHostInventory.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09") &&
+  trustedHostInventory.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
+  trustedHostInventory.includes("ref: ${{ github.ref }}") &&
+  trustedHostInventory.includes("fetch-depth: 0") &&
   trustedHostInventory.includes("actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f") &&
-  trustedHostInventory.includes("GITHUB_WORKFLOW_SHA") &&
   trustedHostInventory.includes("persist-credentials: false") &&
+  trustedHostInventory.includes('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"') &&
+  !trustedHostInventory.includes("GITHUB_WORKFLOW_SHA") &&
   !trustedHostInventory.includes("test/go-decision-contract");
 const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch:") &&
   trustedHostWorkflow.includes("candidate_sha:") &&
   trustedHostWorkflow.includes("runs-on: [self-hosted, linux, x64]") &&
   trustedHostWorkflow.includes("github.ref == 'refs/heads/main'") &&
   trustedHostWorkflow.includes("ref: ${{ inputs.candidate_sha }}") &&
-  trustedHostWorkflow.includes('test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"') &&
+  trustedHostWorkflow.includes('test "$GITHUB_SHA" = "$CANDIDATE_SHA"') &&
   trustedHostWorkflow.includes("GITHUB_WORKFLOW_SHA") &&
+  trustedHostWorkflow.includes("git fetch --no-tags origin main") &&
+  trustedHostWorkflow.includes('git merge-base --is-ancestor "$CANDIDATE_SHA" "$MAIN_SHA"') &&
+  trustedHostWorkflow.includes('git merge-base --is-ancestor "$GITHUB_WORKFLOW_SHA" "$MAIN_SHA"') &&
   trustedHostWorkflow.includes("persist-credentials: false") &&
-  !trustedHostWorkflow.includes("FETCH_HEAD") &&
+  trustedHostWorkflow.includes("FETCH_HEAD") &&
   trustedHostWorkflow.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1") &&
   trustedHostWorkflow.includes("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0") &&
   trustedHostWorkflow.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&

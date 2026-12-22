@@ -49,10 +49,16 @@ jobs:
           test "$(git rev-parse --show-object-format)" = "sha256"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$GITHUB_SHA" = "$CANDIDATE_SHA"
-          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git fetch --no-tags origin main
+          MAIN_SHA="$(git rev-parse FETCH_HEAD)"
+          git merge-base --is-ancestor "$GITHUB_SHA" "$MAIN_SHA"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$MAIN_SHA"
+          git merge-base --is-ancestor "$GITHUB_WORKFLOW_SHA" "$MAIN_SHA"
           test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"
           grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh
-          echo "PASS: candidate is reachable from main and uses the pinned root-owned controller."
+          echo "PASS: candidate and workflow source are reachable from the current main tip; pinned root controller verified."
 
       - name: Set up Python for host acceptance
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

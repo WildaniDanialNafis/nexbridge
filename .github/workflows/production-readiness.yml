@@ -27,7 +27,8 @@ env:
 
 concurrency:
   group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: true
+  # Preserve an active evidence-producing run; newer commits may wait as the pending run.
+  cancel-in-progress: false
 
 jobs:
   decision-engine-contract:

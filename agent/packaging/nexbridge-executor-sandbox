@@ -350,9 +350,9 @@ def main() -> None:
         except OSError:
             os.close(pinned_fd)
             fail("protected path is unavailable")
-        if resolved != path or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)):
+        if resolved != path or not path.is_dir() or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)):
             os.close(pinned_fd)
-            fail("protected path must be canonical and systemd-safe")
+            fail("protected path must be a canonical systemd-safe directory")
         hidden.append(str(path))
     if mode == "--verify":
         if len(sys.argv) != 10:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import sys
 
 from .landlock import apply_workspace_landlock
@@ -28,8 +29,8 @@ def main() -> int:
 
     if not argv or not argv[0] or any(not isinstance(part, str) or not part or "\x00" in part for part in argv):
         raise SystemExit("execution arguments are invalid")
-    if not os.path.isdir(".") or not os.fstat(workspace_fd):
-        raise SystemExit("workspace directory is unavailable")
+    if not stat.S_ISDIR(os.fstat(workspace_fd).st_mode):
+        raise SystemExit("workspace descriptor must refer to a directory")
 
     # The descriptor is either inherited from the trusted local launcher or
     # opened from the system-manager scope's fixed /workspace working directory.

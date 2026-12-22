@@ -66,7 +66,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | OS-006 | Critical | Landlock allows required workspace/cache operations only | `test_landlock.py` + host |
 | OS-007 | Critical | Child process cannot escape restrictions or regain privileges | host adversarial process test |
 | OS-008 | High | Unsupported Landlock ABI or missing kernel support blocks production startup | Landlock tests |
-| OS-009 | High | systemd properties actually applied match the supported host configuration | host service test |
+| OS-009 | High | system-manager scope properties and workspace-FD bind mount match the supported host configuration | target-host helper preflight |
 | OS-010 | High | No assumption that user-scope PrivateDevices/mount namespaces work when host denies them | host service test |
 
 ## E. Approval, grants, audit and replay resistance
@@ -163,7 +163,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | HOST-007 | Critical | Mount/bind-mount crossing behavior is verified on target kernel | target Ubuntu |
 | HOST-008 | Critical | Process group stop/reap works with real child trees | target Ubuntu |
 | HOST-009 | High | Broker/Executor service restart and recovery work under systemd | target Ubuntu |
-| HOST-010 | High | Service startup fails closed when required security properties are unavailable | target Ubuntu |
+| HOST-010 | High | Root helper rejects invalid workspace-FD/record bindings and system-manager property failures without fallback | target Ubuntu |
 
 ## Test inventory rules
 

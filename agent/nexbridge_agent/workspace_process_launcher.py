@@ -50,6 +50,8 @@ def validate_workspace_sandbox_helper() -> None:
             or not os.access(resolved, os.X_OK)
         ):
             raise PermissionError(f"{label} must be root-owned, non-writable, and executable.")
+        if label == "sudo" and not info.st_mode & stat.S_ISUID:
+            raise PermissionError("sudo must retain its root-owned setuid bit for the fixed helper policy.")
     try:
         permission = subprocess.run(
             [_SUDO, "-n", "-l", _HELPER],

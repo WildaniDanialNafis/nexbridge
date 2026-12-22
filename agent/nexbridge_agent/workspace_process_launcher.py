@@ -1,40 +1,68 @@
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Mapping, Sequence
 
+_SUDO = "/usr/bin/sudo"
+_HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
+_READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 
-def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]:
-    """Build a shell-free launcher command bound to one inherited workspace FD."""
+
+def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
     if type(workspace_fd) is not int or workspace_fd < 3:
         raise ValueError("Workspace descriptor must be an open non-standard FD.")
     try:
         info = os.fstat(workspace_fd)
     except OSError as exc:
         raise ValueError("Workspace descriptor is not open.") from exc
-    if not stat.S_ISDIR(info.st_mode):
+    if not os.path.isdir(f"/proc/self/fd/{workspace_fd}") or not __import__("stat").S_ISDIR(info.st_mode):
         raise ValueError("Workspace descriptor must refer to a directory.")
+    python = str(Path(sys.executable).resolve(strict=True))
+    package_root = str(Path(__file__).resolve().parents[1])
+    return [
+        _SUDO, "-n", _HELPER, mode,
+        "--workspace-pid", str(os.getpid()),
+        "--workspace-fd", str(workspace_fd),
+        "--python", python,
+        "--pythonpath", package_root,
+    ]
+
+
+def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]:
+    """Build a shell-free system-manager launch bound to one Project Store FD."""
     if (
         not isinstance(argv, (list, tuple))
         or not argv
-        or any(
-            not isinstance(part, str) or not part or "\x00" in part
-            for part in argv
-        )
+        or any(not isinstance(part, str) or not part or "\x00" in part for part in argv)
     ):
         raise ValueError("Workspace command arguments are invalid.")
-    return [
-        sys.executable,
-        "-m",
-        "nexbridge_agent.workspace_exec",
-        str(workspace_fd),
-        "--",
-        *argv,
-    ]
+    return [*_helper_prefix(workspace_fd, mode="--workspace"), "--", *argv]
+
+
+def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) -> None:
+    """Run the fixed root-helper preflight before the Executor IPC socket is exposed."""
+    command = _helper_prefix(workspace_fd, mode="--verify")
+    try:
+        result = subprocess.run(
+            command,
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("System-manager workspace sandbox preflight could not run.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "System-manager workspace sandbox is unavailable or rejected its policy."
+            + (f" {detail}" if detail else "")
+        )
 
 
 def start_workspace_process(
@@ -43,11 +71,11 @@ def start_workspace_process(
     argv: Sequence[str],
     environment: Mapping[str, str],
 ) -> subprocess.Popen[bytes]:
-    """Start a managed child with only the workspace directory FD passed through.
+    """Start a process through the privileged helper, retaining FD identity until pinned.
 
-    The child changes directory by descriptor and installs Landlock in
-    workspace_exec before replacing itself with the requested executable.
-    No project path or parent-process cwd is accepted by this API.
+    The root-owned helper opens /proc/<Executor PID>/fd/<N> and pins that
+    Project Store workspace descriptor before acknowledging startup. The
+    systemd scope then bind-mounts the pinned descriptor at /workspace.
     """
     if not isinstance(environment, Mapping) or any(
         not isinstance(key, str)
@@ -63,14 +91,30 @@ def start_workspace_process(
     package_root = str(Path(__file__).resolve().parents[1])
     inherited_pythonpath = child_environment.get("PYTHONPATH", "")
     child_environment["PYTHONPATH"] = package_root + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
-    return subprocess.Popen(
+    process = subprocess.Popen(
         command,
         env=child_environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         close_fds=True,
-        pass_fds=(workspace_fd,),
         start_new_session=True,
         bufsize=0,
     )
+    if process.stdout is None:
+        process.kill()
+        process.wait()
+        raise RuntimeError("Workspace sandbox helper did not expose its startup stream.")
+    acknowledgement = process.stdout.readline()
+    if acknowledgement != _READY:
+        detail = acknowledgement.decode("utf-8", errors="replace").strip()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        raise RuntimeError(
+            "Workspace sandbox helper failed before pinning the Project Store FD."
+            + (f" {detail}" if detail else "")
+        )
+    return process

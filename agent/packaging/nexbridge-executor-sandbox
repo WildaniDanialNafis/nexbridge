@@ -57,6 +57,18 @@ _PROBE = (
     "fd=os.open('/etc/passwd',os.O_WRONLY) if False else None\n"
 )
 
+def reject_extended_acl(path: Path, label: str) -> None:
+    if not hasattr(os, "getxattr"):
+        fail("POSIX ACL inspection is required for protected workspace paths")
+    for attribute in ("system.posix_acl_access", "system.posix_acl_default"):
+        try:
+            os.getxattr(path, attribute, follow_symlinks=False)
+        except OSError as exc:
+            if exc.errno in {getattr(__import__("errno"), "ENODATA"), getattr(__import__("errno"), "ENOTSUP"), getattr(__import__("errno"), "EOPNOTSUPP")}:
+                continue
+            fail(f"could not verify ACLs for {label}")
+        fail(f"{label} must not have extended POSIX ACL entries")
+
 def fail(message: str) -> None:
     print(f"nexbridge-executor-sandbox: {message}", file=sys.stderr)
     raise SystemExit(126)
@@ -66,9 +78,11 @@ def _read_root_policy() -> dict:
         fail("must be invoked through the root-owned sudo policy")
     try:
         parent = _CONFIG.parent.lstat()
+        reject_extended_acl(_CONFIG.parent, "sandbox policy directory")
         if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
             fail("policy directory must be root-owned and not group/world writable")
         info = _CONFIG.lstat()
+        reject_extended_acl(_CONFIG, "sandbox policy")
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > _MAX_CONFIG:
             fail("sandbox policy ownership or permissions are invalid")
         fd = os.open(_CONFIG, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
@@ -121,6 +135,7 @@ def _canonical_directory(raw: str, label: str, *, owner: int, mode: int) -> Path
         info = resolved.stat()
     except OSError:
         fail(f"{label} is unavailable")
+    reject_extended_acl(resolved, label)
     if resolved != path or not stat.S_ISDIR(info.st_mode) or info.st_uid != owner or stat.S_IMODE(info.st_mode) != mode:
         fail(f"{label} ownership, mode, or canonical path is invalid")
     return resolved
@@ -128,6 +143,7 @@ def _canonical_directory(raw: str, label: str, *, owner: int, mode: int) -> Path
 def _read_workspace_record(path: Path, *, workspace_id: str, config: dict, executor_uid: int) -> dict:
     try:
         info = path.lstat()
+        reject_extended_acl(path, "workspace ownership record")
         if not stat.S_ISREG(info.st_mode) or info.st_uid != config["project_store_uid"] or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400 or info.st_size > _MAX_RECORD:
             fail("workspace ownership record is not immutable and Project-Store-owned")
         fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
@@ -225,6 +241,7 @@ def _pin_workspace(config: dict, pid_text: str, fd_text: str):
         path_info = (workspace_root / workspace_id).stat(follow_symlinks=False)
     except OSError:
         fail("workspace directory could not be pinned safely")
+    reject_extended_acl(Path(source_link), "workspace directory")
     if (
         not stat.S_ISDIR(pinned.st_mode)
         or (pinned.st_dev, pinned.st_ino) != (path_info.st_dev, path_info.st_ino)

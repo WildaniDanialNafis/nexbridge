@@ -331,13 +331,15 @@ class WorkspaceProcessTable:
             try:
                 self._persist_record(record)
             except Exception as start_error:
-                cleanup_errors: list[Exception] = []
+                cleanup_error: Exception | None = None
                 cleanup_deadline = time.monotonic() + 5
                 while process.poll() is None and time.monotonic() < cleanup_deadline:
                     try:
                         self._signal_record(record, signal.SIGKILL)
-                    except (OSError, RuntimeError) as cleanup_error:
-                        cleanup_errors.append(cleanup_error)
+                    except (OSError, RuntimeError) as exc:
+                        cleanup_error = exc
+                    else:
+                        cleanup_error = None
                     remaining = cleanup_deadline - time.monotonic()
                     try:
                         process.wait(timeout=min(0.2, max(0.0, remaining)))
@@ -347,9 +349,11 @@ class WorkspaceProcessTable:
                     # Repeat after the launcher exits to cover the race where
                     # systemd had not registered the transient scope yet.
                     self._signal_record(record, signal.SIGKILL)
-                except (OSError, RuntimeError) as cleanup_error:
-                    cleanup_errors.append(cleanup_error)
-                if process.poll() is None or cleanup_errors:
+                except (OSError, RuntimeError) as exc:
+                    cleanup_error = exc
+                else:
+                    cleanup_error = None
+                if process.poll() is None or cleanup_error is not None:
                     with record.lock:
                         record.status = "failed"
                         record.exit_code = process.poll()
@@ -360,7 +364,7 @@ class WorkspaceProcessTable:
                     self._records[record.process_id] = record
                     raise RuntimeError(
                         "Workspace process startup failed and scope cleanup could not be confirmed."
-                    ) from (cleanup_errors[-1] if cleanup_errors else start_error)
+                    ) from (cleanup_error or start_error)
                 self._records.pop(record.process_id, None)
                 raise
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True)

@@ -32,6 +32,7 @@ Capture, without changing the host:
 - Landlock ABI availability;
 - systemd version and whether the system manager accepts every mandatory scope property;
 - whether the root-owned helper can bind `/proc/<Executor PID>/fd/<N>` to `/workspace` without exposing the Project Store root;
+- whether the Executor service runs in the host user namespace with `NoNewPrivileges=no` (the child scope must independently enforce `NoNewPrivileges=yes`);
 - whether `PrivateTmp=yes`, `ProtectSystem=strict`, `InaccessiblePaths`, `NoNewPrivileges`, and the configured UID/GID are effective inside the scope;
 - whether process-group stop terminates the systemd scope and reaps every descendant;
 - mount IDs and filesystem type for source root, Project Store and workspace root.

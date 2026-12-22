@@ -1,197 +1,184 @@
 #!/usr/bin/env python3
-"""Root-owned, narrow launcher for NexBridge's system-manager Executor scopes.
-
-Install as /usr/local/libexec/nexbridge-executor-sandbox (root:root 0755).
-The only privileged operation is starting one allowlisted project command under
-the dedicated, non-root Executor UID with the mandatory systemd restrictions.
-"""
+"""Root-owned launcher for isolated NexBridge Executor systemd scopes."""
 from __future__ import annotations
 
+import grp
 import json
 import os
 import pwd
-import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
 _CONFIG = Path("/etc/nexbridge/executor-sandbox.json")
 _SYSTEMD_RUN = Path("/usr/bin/systemd-run")
-_PROJECT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_MANAGER = {"npm", "pnpm", "yarn", "bun"}
-_SCRIPT = re.compile(r"^[A-Za-z0-9:_-]{1,80}$")
+_PROJECT = __import__("re").compile(r"^[A-Za-z0-9._-]{1,64}$")
 _MAX_CONFIG = 16_384
-_MAX_ARGV = 32
+_MAX_ARGV = 256
+_MAX_ARG_BYTES = 48 * 1024
+_PROPERTIES = (
+    "NoNewPrivileges=yes", "PrivateUsers=yes", "ProtectSystem=strict",
+    "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+    "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
+    "ProtectControlGroups=yes", "RestrictSUIDSGID=yes",
+    "LockPersonality=yes", "RestrictRealtime=yes",
+    "ProtectProc=invisible", "ProcSubset=pid", "RestrictNamespaces=yes",
+    "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS",
+    "UMask=0077",
+)
+_PROBE = (
+    "import os,pathlib,sys\n"
+    "project,cache,uid,gid,*hidden=sys.argv[1:]\n"
+    "if os.geteuid()!=int(uid) or os.getegid()!=int(gid): raise SystemExit('Executor identity mismatch')\n"
+    "if os.environ.get('HOME')!=project: raise SystemExit('HOME is not project-scoped')\n"
+    "if 'XDG_RUNTIME_DIR' in os.environ or 'DBUS_SESSION_BUS_ADDRESS' in os.environ: raise SystemExit('user manager environment leaked')\n"
+    "for base in (pathlib.Path(project),pathlib.Path(cache)):\n"
+    " p=base/'.nexbridge-sandbox-preflight'; p.write_text('ok'); p.unlink()\n"
+    "for name in hidden:\n"
+    " try: os.stat(name)\n"
+    " except OSError: continue\n"
+    " raise SystemExit('protected path is accessible: '+name)\n"
+)
 
-
-def fail(message: str) -> "NoReturn":
+def fail(message: str) -> None:
     print(f"nexbridge-executor-sandbox: {message}", file=sys.stderr)
     raise SystemExit(126)
-
 
 def read_config() -> dict:
     if os.geteuid() != 0:
         fail("must be invoked through the root-owned privileged policy")
     try:
+        parent = _CONFIG.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+            fail("policy directory must be root-owned and not group/world writable")
         info = _CONFIG.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != 0
-            or stat.S_IMODE(info.st_mode) != 0o600
-            or info.st_nlink != 1
-            or info.st_size > _MAX_CONFIG
-        ):
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > _MAX_CONFIG:
             fail("sandbox policy ownership or permissions are invalid")
         fd = os.open(_CONFIG, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         try:
             opened = os.fstat(fd)
-            if (opened.st_dev, opened.st_ino, opened.st_uid, opened.st_mode & 0o7777) != (
-                info.st_dev, info.st_ino, 0, 0o600
-            ):
+            if (opened.st_dev, opened.st_ino, opened.st_uid, stat.S_IMODE(opened.st_mode)) != (info.st_dev, info.st_ino, 0, 0o600):
                 fail("sandbox policy changed while opening")
-            chunks = bytearray()
-            while len(chunks) <= _MAX_CONFIG:
-                part = os.read(fd, _MAX_CONFIG + 1 - len(chunks))
-                if not part:
-                    break
-                chunks.extend(part)
+            raw = bytearray()
+            while len(raw) <= _MAX_CONFIG:
+                part = os.read(fd, _MAX_CONFIG + 1 - len(raw))
+                if not part: break
+                raw.extend(part)
         finally:
             os.close(fd)
-        config = json.loads(chunks.decode("utf-8"))
+        config = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         fail("sandbox policy is unavailable or invalid")
-    expected = {"executor_user", "executor_group", "project_root", "projects", "cache_root", "inaccessible_paths"}
+    expected = {"executor_user","executor_group","project_root","projects","cache_root","inaccessible_paths"}
     if not isinstance(config, dict) or set(config) != expected:
         fail("sandbox policy schema is invalid")
-    if any(not isinstance(config[key], str) or not config[key] for key in (
-        "executor_user", "executor_group", "project_root", "cache_root"
-    )):
+    if any(not isinstance(config[k], str) or not config[k] for k in ("executor_user","executor_group","project_root","cache_root")):
         fail("sandbox identity or roots are invalid")
-    if (
-        not isinstance(config["projects"], list)
-        or not 1 <= len(config["projects"]) <= 32
-        or any(not isinstance(name, str) or not _PROJECT.fullmatch(name) or name in {".", ".."} for name in config["projects"])
-        or len(set(config["projects"])) != len(config["projects"])
-    ):
+    projects = config["projects"]
+    if not isinstance(projects,list) or not 1 <= len(projects) <= 32 or len(set(projects)) != len(projects) or any(not isinstance(x,str) or not _PROJECT.fullmatch(x) or x in {".",".."} for x in projects):
         fail("explicit project allowlist is invalid")
-    if (
-        not isinstance(config["inaccessible_paths"], list)
-        or not config["inaccessible_paths"]
-        or any(not isinstance(path, str) or not Path(path).is_absolute() for path in config["inaccessible_paths"])
-        or len(set(config["inaccessible_paths"])) != len(config["inaccessible_paths"])
-    ):
+    hidden = config["inaccessible_paths"]
+    if not isinstance(hidden,list) or not hidden or len(set(hidden)) != len(hidden) or any(not isinstance(x,str) or not Path(x).is_absolute() for x in hidden):
         fail("protected paths are invalid")
     return config
 
-
 def trusted_directory(value: str, label: str) -> Path:
-    path = Path(value)
-    if not path.is_absolute() or path.is_symlink():
-        fail(f"{label} must be absolute and must not be a symlink")
-    try:
-        resolved = path.resolve(strict=True)
-        metadata = resolved.stat()
-    except OSError:
-        fail(f"{label} is unavailable")
-    if not resolved.is_dir() or resolved != path:
-        fail(f"{label} must be a canonical directory")
+    path=Path(value)
+    if not path.is_absolute() or path.is_symlink(): fail(f"{label} must be absolute and non-symlink")
+    try: resolved=path.resolve(strict=True); info=resolved.stat()
+    except OSError: fail(f"{label} is unavailable")
+    if resolved != path or not stat.S_ISDIR(info.st_mode): fail(f"{label} must be a canonical directory")
     return resolved
 
+def overlap(left: Path, right: Path) -> bool:
+    return left == right or left in right.parents or right in left.parents
 
-def main() -> None:
-    config = read_config()
+def prepare(config: dict, project_arg: str, cache_arg: str):
     try:
-        account = pwd.getpwnam(config["executor_user"])
-        import grp
-        group = grp.getgrnam(config["executor_group"])
-    except KeyError:
-        fail("dedicated Executor account or group is not provisioned")
+        account=pwd.getpwnam(config["executor_user"]); group=grp.getgrnam(config["executor_group"])
+    except KeyError: fail("dedicated Executor account or group is not provisioned")
     if account.pw_uid <= 0 or group.gr_gid <= 0 or account.pw_gid != group.gr_gid:
         fail("Executor must use a dedicated non-root primary group")
-    root = trusted_directory(config["project_root"], "project root")
-    cache_root = trusted_directory(config["cache_root"], "cache root")
-    root_info = root.stat()
-    cache_info = cache_root.stat()
-    if (
-        root_info.st_uid != 0
-        or root_info.st_gid != group.gr_gid
-        or stat.S_IMODE(root_info.st_mode) != 0o750
-    ):
-        fail("project root must be root-owned, Executor-group traversable, and mode 0750")
-    if (
-        cache_info.st_uid != account.pw_uid
-        or cache_info.st_gid != group.gr_gid
-        or stat.S_IMODE(cache_info.st_mode) != 0o700
-    ):
-        fail("cache root must be private and owned by the dedicated Executor identity")
-    if len(sys.argv) < 6 or sys.argv[1] != "--project" or sys.argv[3] != "--cache" or sys.argv[5] != "--":
-        fail("invalid launcher arguments")
-    project_input, cache_input = Path(sys.argv[2]), Path(sys.argv[4])
-    argv = sys.argv[6:]
-    if not argv or len(argv) > _MAX_ARGV or any(not arg or "\x00" in arg for arg in argv):
-        fail("command arguments are invalid")
-    if (
-        project_input.is_symlink()
-        or project_input.parent != root
-        or project_input.name not in config["projects"]
-        or project_input.resolve(strict=True) != project_input
-    ):
+    root=trusted_directory(config["project_root"],"project root")
+    cache_root=trusted_directory(config["cache_root"],"cache root")
+    ri=root.stat(); ci=cache_root.stat()
+    if ri.st_uid != 0 or ri.st_gid != group.gr_gid or stat.S_IMODE(ri.st_mode) != 0o750:
+        fail("project root must be root-owned, Executor-group traversable, mode 0750")
+    if ci.st_uid != account.pw_uid or ci.st_gid != group.gr_gid or stat.S_IMODE(ci.st_mode) != 0o700:
+        fail("cache root must be private and owned by Executor")
+    project=Path(project_arg)
+    if project.is_symlink() or project.parent != root or project.name not in config["projects"]:
         fail("project is outside the explicit allowlist")
-    project_info = project_input.stat()
-    if not stat.S_ISDIR(project_info.st_mode) or project_info.st_uid != account.pw_uid:
-        fail("project must be a real directory owned by the Executor identity")
-    manifest = project_input / "package.json"
-    if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 1_048_576:
-        fail("project manifest is not a bounded regular file")
-    cache = cache_input
-    if cache.is_symlink() or cache.parent != cache_root or cache.resolve(strict=True) != cache:
+    try: resolved=project.resolve(strict=True); pi=resolved.stat()
+    except OSError: fail("project is unavailable")
+    if resolved != project or not stat.S_ISDIR(pi.st_mode) or pi.st_uid != account.pw_uid:
+        fail("project must be a canonical Executor-owned directory")
+    manifest=project/"package.json"
+    try: mi=manifest.lstat()
+    except OSError: fail("project package.json is unavailable")
+    if not stat.S_ISREG(mi.st_mode) or mi.st_size > 1_048_576:
+        fail("package.json must be a bounded regular non-symlink file")
+    cache=Path(cache_arg)
+    if cache.is_symlink() or cache.parent != cache_root:
         fail("cache is outside the dedicated Executor cache root")
-    cache_info = cache.stat()
-    if not stat.S_ISDIR(cache_info.st_mode) or cache_info.st_uid != account.pw_uid or stat.S_IMODE(cache_info.st_mode) != 0o700:
-        fail("project cache must be private and owned by the Executor identity")
-    if (
-        len(argv) != 3
-        or not Path(argv[0]).is_absolute()
-        or Path(argv[0]).name not in _MANAGER
-        or argv[1] != "run"
-        or not _SCRIPT.fullmatch(argv[2])
-    ):
-        fail("only an exact package-manager run script is permitted")
-    protected = []
+    try: cr=cache.resolve(strict=True); ci=cr.stat()
+    except OSError: fail("project cache is unavailable")
+    if cr != cache or not stat.S_ISDIR(ci.st_mode) or ci.st_uid != account.pw_uid or ci.st_gid != group.gr_gid or stat.S_IMODE(ci.st_mode) != 0o700:
+        fail("project cache must be private and Executor-owned")
+    protected=[]
     for raw in config["inaccessible_paths"]:
-        path = Path(raw)
-        if path.is_symlink() or path.resolve(strict=True) != path:
-            fail("protected path is not canonical")
-        if path == project_input or path == cache or project_input in path.parents or cache in path.parents:
-            fail("protected path overlaps writable project/cache")
+        path=Path(raw)
+        if path.is_symlink(): fail("protected path must not be a symlink")
+        try: resolved=path.resolve(strict=True)
+        except OSError: fail("protected path is unavailable")
+        if resolved != path or overlap(path,project) or overlap(path,cache):
+            fail("protected path overlaps writable project/cache or is not canonical")
         protected.append(str(path))
-    properties = [
-        "NoNewPrivileges=yes", "PrivateUsers=yes", "ProtectSystem=strict",
-        f"ReadWritePaths={project_input} {cache}", "ProtectHome=yes",
-        "PrivateTmp=yes", "PrivateDevices=yes", "ProtectKernelTunables=yes",
-        "ProtectKernelModules=yes", "ProtectControlGroups=yes",
-        "RestrictSUIDSGID=yes", "LockPersonality=yes", "RestrictRealtime=yes",
-        "ProtectProc=invisible", "ProcSubset=pid", "RestrictNamespaces=yes",
-        "UMask=0077", "InaccessiblePaths=" + " ".join(protected),
-    ]
-    command = [
-        str(_SYSTEMD_RUN), "--system", "--scope", "--quiet", "--collect",
-        f"--uid={account.pw_uid}", f"--gid={group.gr_gid}",
-    ]
-    command.extend(f"--property={item}" for item in properties)
+    return account,group,project,cache,protected
+
+def build_command(account,group,project,cache,protected,argv):
+    if not isinstance(argv,list) or not argv or len(argv)>_MAX_ARGV or any(not isinstance(x,str) or not x or "\x00" in x for x in argv) or sum(len(x.encode("utf-8")) for x in argv)>_MAX_ARG_BYTES:
+        fail("command arguments are invalid")
+    executable=Path(argv[0])
+    if not executable.is_absolute(): fail("command executable must be an absolute path")
+    try: resolved=executable.resolve(strict=True); meta=resolved.stat()
+    except OSError: fail("command executable is unavailable")
+    allowed_roots=(Path("/usr/bin"),Path("/usr/local/bin"),Path("/usr/lib"),Path("/usr/local/lib"))
+    if not any(resolved==base or base in resolved.parents for base in allowed_roots):
+        fail("command executable is outside trusted system executable roots")
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022 or not os.access(resolved,os.X_OK):
+        fail("command executable must be a root-owned, non-writable regular executable")
+    argv=[str(resolved),*argv[1:]]
+    props=list(_PROPERTIES)
+    props.extend([f"ReadWritePaths={project} {cache}","InaccessiblePaths="+" ".join(protected)])
+    command=[str(_SYSTEMD_RUN),"--system","--scope","--quiet","--collect",f"--uid={account.pw_uid}",f"--gid={group.gr_gid}"]
+    command.extend(f"--property={x}" for x in props)
     command.extend([
-        f"--working-directory={project_input}",
-        f"--setenv=HOME={project_input}",
-        f"--setenv=XDG_CACHE_HOME={cache / 'xdg'}",
-        f"--setenv=npm_config_cache={cache / 'npm'}",
-        f"--setenv=PNPM_STORE_DIR={cache / 'pnpm-store'}",
-        f"--setenv=YARN_CACHE_FOLDER={cache / 'yarn'}",
-        f"--setenv=BUN_INSTALL_CACHE_DIR={cache / 'bun'}",
-        "--",
-        *argv,
+        f"--working-directory={project}",f"--setenv=HOME={project}",
+        f"--setenv=XDG_CACHE_HOME={cache/'xdg'}",f"--setenv=npm_config_cache={cache/'npm'}",
+        f"--setenv=PNPM_STORE_DIR={cache/'pnpm-store'}",f"--setenv=YARN_CACHE_FOLDER={cache/'yarn'}",
+        f"--setenv=BUN_INSTALL_CACHE_DIR={cache/'bun'}","--",*argv,
     ])
-    os.execv(_SYSTEMD_RUN, command)
+    return command
 
+def main() -> None:
+    config=read_config()
+    if len(sys.argv)==6 and sys.argv[1]=="--verify" and sys.argv[2]=="--project" and sys.argv[4]=="--cache":
+        account,group,project,cache,protected=prepare(config,sys.argv[3],sys.argv[5])
+        command=build_command(account,group,project,cache,protected,["/usr/bin/python3","-c",_PROBE,str(project),str(cache),str(account.pw_uid),str(group.gr_gid),*protected])
+        env={"PATH":os.defpath,"HOME":str(project),"LANG":"C.UTF-8"}
+        try: result=subprocess.run(command,cwd=project,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=False)
+        except (OSError,subprocess.TimeoutExpired): fail("system-manager sandbox preflight could not run")
+        if result.returncode:
+            detail=result.stderr.decode("utf-8",errors="replace")[-1200:].strip()
+            fail("system-manager sandbox preflight failed"+(f": {detail}" if detail else ""))
+        raise SystemExit(0)
+    if len(sys.argv)<6 or sys.argv[1]!="--project" or sys.argv[3]!="--cache" or sys.argv[5]!="--":
+        fail("invalid launcher arguments")
+    account,group,project,cache,protected=prepare(config,sys.argv[2],sys.argv[4])
+    command=build_command(account,group,project,cache,protected,sys.argv[6:])
+    os.execv(_SYSTEMD_RUN,command)
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

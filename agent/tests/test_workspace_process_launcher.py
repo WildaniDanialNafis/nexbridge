@@ -256,7 +256,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"--process-id"',
             '"--signal"',
             '"--kill-whom=all"',
-            '"Description=NexBridge workspace process ',
+            '--description=NexBridge workspace process ',
             '"--verify-scope"',
             'record["state"] != "opened"',
             'os.environ.get("SUDO_UID"',

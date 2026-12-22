@@ -205,7 +205,7 @@ report = {
             "--property=PrivateUsers=yes", "--", "/usr/bin/true",
         ),
         "systemd_service_protect_system": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=ProtectSystem=strict", "--", "/usr/bin/true",
         ),
@@ -222,7 +222,7 @@ report = {
             "UMask": systemd_service_property_probe("UMask", "0077"),
         },
         "systemd_service_sandbox_no_collect": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe",
             "--property=Type=exec", "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes", "--property=ProtectSystem=strict",
             "--property=ReadWritePaths=/tmp", "--property=PrivateTmp=yes",
@@ -233,7 +233,7 @@ report = {
             "--", "/usr/bin/true",
         ),
         "systemd_service_sandbox": command_diagnostic(
-            "systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect",
+            "sudo", "-n", "systemd-run", "--system", "--wait", "--pipe", "--quiet", "--collect",
             "--property=NoNewPrivileges=yes",
             "--property=PrivateUsers=yes",
             "--property=ProtectSystem=strict",

@@ -881,5 +881,86 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 first.shutdown()
 
 
+    def test_stop_signals_scope_even_when_launcher_process_already_exited(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import signal
+
+        class ExitedProcess:
+            returncode = 0
+
+            def poll(self):
+                return 0
+
+            def wait(self, timeout=None):
+                return 0
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            identity=identity(),
+            script="test",
+            package_manager="npm",
+            pid=12345,
+            started_at_utc="2026-12-22T00:00:00+00:00",
+            process=ExitedProcess(),
+            scope_managed=True,
+            status="completed",
+            stop_requested=False,
+            exit_code=0,
+            lock=threading.Lock(),
+            reader=None,
+            watcher=None,
+        )
+        table = WorkspaceProcessTable()
+        with patch.object(table, "_get", return_value=record), \\
+             patch.object(table, "_persist_record"), \\
+             patch("nexbridge_agent.workspace_process_table.signal_workspace_process") as signal_scope:
+            result = table.stop(
+                process_id=record.process_id,
+                identity=identity(),
+                grace_seconds=0,
+            )
+
+        self.assertEqual(
+            [call.args[1] for call in signal_scope.call_args_list],
+            [signal.SIGTERM, signal.SIGKILL],
+        )
+        self.assertEqual(result["status"], "stopped")
+
+    def test_watcher_kills_remaining_scope_after_leader_exits(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import signal
+
+        class ExitedProcess:
+            returncode = 0
+
+            def wait(self, timeout=None):
+                return 0
+
+            def poll(self):
+                return 0
+
+        record = SimpleNamespace(
+            process_id="process_1234567890",
+            process=ExitedProcess(),
+            scope_managed=True,
+            deadline=time.monotonic() + 5,
+            reader=None,
+            lock=threading.Lock(),
+            status="running",
+            stop_requested=False,
+            exit_code=None,
+        )
+        table = WorkspaceProcessTable()
+        with patch.object(table, "_persist_record"), \\
+             patch("nexbridge_agent.workspace_process_table.signal_workspace_process") as signal_scope:
+            table._watch(record)
+
+        signal_scope.assert_called_once_with(record.process_id, signal.SIGKILL)
+        self.assertEqual(record.status, "completed")
+        self.assertEqual(record.exit_code, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,74 +1,44 @@
-# Dedicated Executor system-manager sandbox
+# NexBridge Executor system-manager sandbox
 
-This package introduces the narrow privileged launcher needed when the
-Executor's user systemd manager cannot apply the required namespace and
-capability restrictions. The production `ExecutorRuntime` now selects this backend through
-`SystemManagerExecutorSandbox`; it does not fall back to the user manager.
+## Active execution path
 
-## Security boundary
+Production runs `python -m nexbridge_agent.service executor`. Its active path is:
 
-- The Executor remains a dedicated, non-root account.
-- Only members of the dedicated `nexbridge-executor` group can invoke the
-  root-owned launcher through the single sudoers command.
-- The launcher accepts only an explicitly allowlisted project, its private
-  Executor-owned cache, and an absolute executable from trusted root-owned
-  system executable directories. All command arguments remain separate argv
-  entries; no shell is introduced by the launcher.
-- The root-owned policy is read from
-  `/etc/nexbridge/executor-sandbox.json`, must be a regular file owned by root,
-  mode `0600`, and is opened with `O_NOFOLLOW`.
-- The launcher uses `systemd-run --system --scope` with the dedicated
-  Executor UID/GID and the full mandatory restriction set. It never invokes a shell itself and never accepts caller-supplied systemd
-  properties. Arbitrary approved project commands execute only as the dedicated
-  non-root Executor identity inside the same mandatory systemd scope.
-- Any invalid identity, path, policy, command, or systemd invocation fails
-  closed. Do not remove a property to make startup succeed.
+`WorkspacePackageScriptController` / Git operations → `WorkspaceProcessTable` or one-shot Git launcher → `workspace_process_launcher` → root-owned `nexbridge-executor-sandbox` → systemd system-manager scope → `workspace_exec` → Landlock → approved executable.
 
-## Provisioning prerequisites
+The helper receives only the Executor PID and an already-open Project Store workspace FD number. It does not accept a project path or caller-supplied systemd properties. It pins the directory through `/proc/<Executor PID>/fd/<N>`, verifies that it is a direct child of the configured Project Store workspace root, checks the immutable `workspace-records/<workspace-id>.json` binding, and confirms that the workspace is assigned to the configured Executor UID and an allowlisted project.
 
-The host administrator must provision:
+The helper bind-mounts that pinned FD at `/workspace` in a system-manager scope. The command runs as the non-root Executor UID with the workspace group as its primary group. The scope applies:
 
-1. A non-root `nexbridge-executor` account and matching primary group.
-2. A root-owned project root at the configured path, mode `0750`, group
-   `nexbridge-executor`; each granted project directory must be owned by the
-   Executor account.
-3. A private cache root owned by the Executor account/group, mode `0700`.
-4. The exact inaccessible paths for Broker, Project Store, approval material,
-   and service runtime state.
-5. A root-owned policy file at
-   `/etc/nexbridge/executor-sandbox.json`, mode `0600`, with a reviewed,
-   explicit project allowlist.
+- `NoNewPrivileges=yes`, `PrivateUsers=yes`, and `ProtectSystem=strict`
+- `BindPaths=<pinned workspace FD>:/workspace` and `ReadWritePaths=/workspace`
+- `ProtectHome=yes`, `PrivateTmp=yes`, and `PrivateDevices=yes`
+- kernel, procfs, namespace, SUID/SGID, realtime, and umask restrictions
+- root-policy `InaccessiblePaths` for NexBridge service state and Project Store paths
+- a fixed environment with package-manager caches inside the scope's private `/tmp`
 
-Run `install-executor-sandbox.sh` as root to install the launcher and sudoers
-entry. The installer creates the example policy only when no policy exists;
-it does not overwrite an existing policy. Review and configure the policy
-before enabling the service. Validate the sudoers file with `visudo`.
+The trusted `workspace_exec` launcher opens the fixed `/workspace` working directory, applies the existing Landlock policy, and then replaces itself with the requested executable. Landlock remains active across `exec`; it permits workspace writes and the scope-private `/tmp`, plus read-only system runtime directories. No shell is introduced by the helper.
 
-## Runtime integration
+Both long-running package scripts and one-shot workspace Git operations use this launcher. The long-running path waits for a helper acknowledgement that the workspace FD has been pinned before the Project Store FD may be closed. A failed helper, invalid workspace record, rejected systemd property, or failed preflight aborts execution; there is no `systemd-run --user` or direct-execution fallback.
 
-The production Executor composition uses `SystemManagerExecutorSandbox` for
-both one-shot requests and long-running package-script processes. The runtime
-runs the helper's fixed `--verify` operation before constructing and exposing
-the IPC server. The helper verifies the real system-manager sandbox under the
-dedicated UID/GID; a missing helper, rejected property, bad policy, or failed
-probe aborts startup. There is no `systemd-run --user` or direct-execution
-fallback in this production composition.
+## Root-owned policy
 
-The helper validates the command executable as an absolute, root-owned,
-non-group/world-writable regular file under trusted system executable roots.
-The command itself runs as the dedicated non-root Executor, never as root.
-Caller-controlled environment variables and systemd properties are not passed
-across the privileged boundary. The helper also hides all other granted
-projects and their private caches from the selected project.
+Install the helper at `/usr/local/libexec/nexbridge-executor-sandbox` (root:root 0755), the policy at `/etc/nexbridge/executor-sandbox.json` (root:root 0600), and the sudoers rule at `/etc/sudoers.d/nexbridge-executor-sandbox` (root:root 0440). Run `install-executor-sandbox.sh` as root, then replace the example numeric IDs and paths with the actual dedicated service identities and Project Store paths.
 
-Target-host acceptance must then run as the actual dedicated Executor account
-and prove:
-- the process UID/GID is the configured non-root Executor identity;
-- writes succeed only in the selected project and its private cache;
-- protected service state is inaccessible;
-- each required systemd restriction is active;
-- invalid project paths, scripts, symlinks, and policy changes fail closed.
+The policy binds:
 
-A GitHub Actions test or successful helper installation is not a substitute
-for this target-host evidence. Until runtime wiring and target-host acceptance
-are complete, production readiness remains **NO-GO**.
+- the dedicated Executor user and primary group
+- the Project Store service UID and workspace group/GID
+- an explicit project allowlist
+- the canonical Project Store `workspaces` and `workspace-records` directories
+- protected host paths that must be inaccessible inside the scope
+
+The helper accepts only the fixed `--verify` operation or a workspace launch with the exact ordered PID/FD/interpreter/package-root arguments. It requires `SUDO_UID` to match the configured Executor UID, validates the opened workspace FD and immutable Project Store record, and only executes root-owned trusted system executables. The actual requested command is always launched as the non-root Executor inside the mandatory scope.
+
+The Executor validates that the helper and sudo binaries are root-owned, non-writable executables before exposing its IPC server. The first package-script or Git operation runs the fixed system-manager preflight against its authenticated workspace before consuming an approval grant. If preflight fails, the grant remains unconsumed and no command is started.
+
+## Acceptance boundary
+
+GitHub CI can validate source contracts, unit tests, and controlled fixtures. It cannot prove that the target Ubuntu system manager accepts and enforces the `BindPaths=/proc/<pid>/fd/<N>:/workspace` mount, all mandatory properties, private tmp, or process-group termination behavior on the actual host.
+
+Production remains **NO-GO** until the installed helper/policy, dedicated account and group membership, system-manager scope behavior, Landlock behavior, and process stop/cleanup are exercised on the exact target Ubuntu host with commit-bound evidence. No host provisioning, merge, or deployment is included in this code change.

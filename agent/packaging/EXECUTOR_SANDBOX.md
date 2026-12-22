@@ -35,7 +35,7 @@ The policy binds:
 
 The helper accepts only the fixed `--verify` operation or a workspace launch with the exact ordered PID/FD/interpreter/package-root arguments. It requires `SUDO_UID` to match the configured Executor UID, validates the opened workspace FD and immutable Project Store record, and only executes root-owned trusted system executables. The actual requested command is always launched as the non-root Executor inside the mandatory scope.
 
-The Executor validates that the helper and sudo binaries are root-owned, non-writable executables before exposing its IPC server. The first package-script or Git operation runs the fixed system-manager preflight against its authenticated workspace before consuming an approval grant. If preflight fails, the grant remains unconsumed and no command is started.
+The Executor validates that the helper and sudo binaries are root-owned, non-writable executables before exposing its IPC server. The Executor service itself must remain in the host user namespace and must not inherit `NoNewPrivileges=yes`, because it must invoke the narrowly scoped sudo helper. Do not grant the Executor service ambient capabilities or general root commands; `NoNewPrivileges=yes` is applied to every child scope instead. The first package-script or Git operation runs the fixed system-manager preflight against its authenticated workspace before consuming an approval grant. If preflight fails, the grant remains unconsumed and no command is started.
 
 ## Acceptance boundary
 

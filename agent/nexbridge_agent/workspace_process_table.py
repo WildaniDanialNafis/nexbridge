@@ -330,9 +330,37 @@ class WorkspaceProcessTable:
             self._records[record.process_id] = record
             try:
                 self._persist_record(record)
-            except Exception:
-                self._signal_record(record, signal.SIGKILL)
-                process.wait()
+            except Exception as start_error:
+                cleanup_errors: list[Exception] = []
+                cleanup_deadline = time.monotonic() + 5
+                while process.poll() is None and time.monotonic() < cleanup_deadline:
+                    try:
+                        self._signal_record(record, signal.SIGKILL)
+                    except (OSError, RuntimeError) as cleanup_error:
+                        cleanup_errors.append(cleanup_error)
+                    remaining = cleanup_deadline - time.monotonic()
+                    try:
+                        process.wait(timeout=min(0.2, max(0.0, remaining)))
+                    except subprocess.TimeoutExpired:
+                        continue
+                try:
+                    # Repeat after the launcher exits to cover the race where
+                    # systemd had not registered the transient scope yet.
+                    self._signal_record(record, signal.SIGKILL)
+                except (OSError, RuntimeError) as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+                if process.poll() is None or cleanup_errors:
+                    with record.lock:
+                        record.status = "failed"
+                        record.exit_code = process.poll()
+                    try:
+                        self._persist_record(record)
+                    except RuntimeError:
+                        pass
+                    self._records[record.process_id] = record
+                    raise RuntimeError(
+                        "Workspace process startup failed and scope cleanup could not be confirmed."
+                    ) from (cleanup_errors[-1] if cleanup_errors else start_error)
                 self._records.pop(record.process_id, None)
                 raise
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True)

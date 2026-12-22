@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import select
 import signal
 import subprocess
@@ -230,7 +231,7 @@ def start_workspace_process(
     workspace_fd: int,
     argv: Sequence[str],
     environment: Mapping[str, str],
-    process_id: str,
+    process_id: str | None = None,
 ) -> subprocess.Popen[bytes]:
     """Start a process through the privileged helper, retaining FD identity until pinned.
 
@@ -238,6 +239,10 @@ def start_workspace_process(
     Project Store workspace descriptor before acknowledging startup. The
     systemd scope then bind-mounts the pinned descriptor at /workspace.
     """
+    if process_id is None:
+        process_id = secrets.token_urlsafe(18)
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        raise ValueError("Workspace process ID is invalid.")
     if not isinstance(environment, Mapping) or any(
         not isinstance(key, str)
         or not key

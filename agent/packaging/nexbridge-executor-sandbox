@@ -77,11 +77,15 @@ def read_config() -> dict:
     if any(not isinstance(config[k], str) or not config[k] for k in ("executor_user","executor_group","project_root","cache_root")):
         fail("sandbox identity or roots are invalid")
     projects = config["projects"]
-    if not isinstance(projects,list) or not 1 <= len(projects) <= 32 or len(set(projects)) != len(projects) or any(not isinstance(x,str) or not _PROJECT.fullmatch(x) or x in {".",".."} for x in projects):
+    if not isinstance(projects,list) or not 1 <= len(projects) <= 32 or any(not isinstance(x,str) or not _PROJECT.fullmatch(x) or x in {".",".."} for x in projects):
         fail("explicit project allowlist is invalid")
+    if len(set(projects)) != len(projects):
+        fail("explicit project allowlist contains duplicates")
     hidden = config["inaccessible_paths"]
-    if not isinstance(hidden,list) or not hidden or len(set(hidden)) != len(hidden) or any(not isinstance(x,str) or not Path(x).is_absolute() for x in hidden):
+    if not isinstance(hidden,list) or not hidden or any(not isinstance(x,str) or not Path(x).is_absolute() for x in hidden):
         fail("protected paths are invalid")
+    if len(set(hidden)) != len(hidden):
+        fail("protected paths contain duplicates")
     return config
 
 def trusted_directory(value: str, label: str) -> Path:

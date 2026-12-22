@@ -292,7 +292,7 @@ def start_workspace_process(
             "Workspace sandbox helper failed before pinning the Project Store FD."
             + (f" {detail}" if detail else "")
         )
-    process.scope_unit = f"{_SCOPE_PREFIX}{process_id}.scope"
+    setattr(process, "scope_unit", f"{_SCOPE_PREFIX}{process_id}.scope")
     return process
 
  

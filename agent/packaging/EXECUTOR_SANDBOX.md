@@ -2,9 +2,8 @@
 
 This package introduces the narrow privileged launcher needed when the
 Executor's user systemd manager cannot apply the required namespace and
-capability restrictions. It is deliberately separate from the current
-`ExecutorCommandSandbox` user-manager backend; adding these files does **not**
-by itself switch production execution to this backend.
+capability restrictions. The production `ExecutorRuntime` now selects this backend through
+`SystemManagerExecutorSandbox`; it does not fall back to the user manager.
 
 ## Security boundary
 
@@ -12,13 +11,16 @@ by itself switch production execution to this backend.
 - Only members of the dedicated `nexbridge-executor` group can invoke the
   root-owned launcher through the single sudoers command.
 - The launcher accepts only an explicitly allowlisted project, its private
-  Executor-owned cache, and one exact package-manager `run <script>` argv.
+  Executor-owned cache, and an absolute executable from trusted root-owned
+  system executable directories. All command arguments remain separate argv
+  entries; no shell is introduced by the launcher.
 - The root-owned policy is read from
   `/etc/nexbridge/executor-sandbox.json`, must be a regular file owned by root,
   mode `0600`, and is opened with `O_NOFOLLOW`.
 - The launcher uses `systemd-run --system --scope` with the dedicated
-  Executor UID/GID and the full mandatory restriction set. It never invokes a
-  shell and never accepts caller-supplied systemd properties.
+  Executor UID/GID and the full mandatory restriction set. It never invokes a shell itself and never accepts caller-supplied systemd
+  properties. Arbitrary approved project commands execute only as the dedicated
+  non-root Executor identity inside the same mandatory systemd scope.
 - Any invalid identity, path, policy, command, or systemd invocation fails
   closed. Do not remove a property to make startup succeed.
 
@@ -42,14 +44,22 @@ entry. The installer creates the example policy only when no policy exists;
 it does not overwrite an existing policy. Review and configure the policy
 before enabling the service. Validate the sudoers file with `visudo`.
 
-## Integration and acceptance status
+## Runtime integration
 
-This launcher is a prerequisite, not proof of an integrated production
-runtime. The production Executor entrypoint must still select this backend,
-run its sandbox preflight before binding the IPC socket, and use the same
-command builder for one-shot and process-lifecycle execution. That wiring must
-be accompanied by tests proving that the Executor cannot invoke arbitrary
-root commands or change the configured policy.
+The production Executor composition uses `SystemManagerExecutorSandbox` for
+both one-shot requests and long-running package-script processes. The runtime
+runs the helper's fixed `--verify` operation before constructing and exposing
+the IPC server. The helper verifies the real system-manager sandbox under the
+dedicated UID/GID; a missing helper, rejected property, bad policy, or failed
+probe aborts startup. There is no `systemd-run --user` or direct-execution
+fallback in this production composition.
+
+The helper validates the command executable as an absolute, root-owned,
+non-group/world-writable regular file under trusted system executable roots.
+The command itself runs as the dedicated non-root Executor, never as root.
+Caller-controlled environment variables and systemd properties are not passed
+across the privileged boundary. The helper also hides all other granted
+projects and their private caches from the selected project.
 
 Target-host acceptance must then run as the actual dedicated Executor account
 and prove:

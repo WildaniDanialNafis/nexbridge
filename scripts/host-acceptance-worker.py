@@ -599,17 +599,32 @@ def broker_restart(root: Path) -> None:
 
 
 async def fail_closed(root: Path) -> None:
-    from nexbridge_agent.sandbox import verify_sandbox
+    from nexbridge_agent.workspace_process_launcher import (
+        validate_workspace_sandbox_helper,
+        verify_workspace_sandbox,
+    )
 
     project = fixture_path(root, "fail-closed-project")
+    validate_workspace_sandbox_helper()
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        await verify_sandbox(project)
-    except RuntimeError as exc:
-        require("Eksekusi Agent dinonaktifkan" in str(exc), f"Sandbox failure did not fail closed: {exc}")
-        require("PrivateUsers" in str(exc), "The controlled sandbox failure did not deny the mandatory PrivateUsers property.")
-    else:
-        raise AssertionError("Sandbox preflight accepted an unavailable systemd security property.")
-    report("actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled")
+        try:
+            verify_workspace_sandbox(descriptor)
+        except RuntimeError as exc:
+            diagnostic = str(exc)
+            require(
+                "workspace descriptor is not a direct child" in diagnostic,
+                f"System-manager helper rejected the fixture for an unexpected reason: {diagnostic}",
+            )
+        else:
+            raise AssertionError("System-manager helper accepted a fixture directory outside the Project Store workspace root.")
+    finally:
+        os.close(descriptor)
+    report(
+        "root-owned-system-manager-helper-and-sudo-policy-verified",
+        "unbound-workspace-fd-rejected-by-root-helper",
+        "no-user-manager-or-direct-execution-fallback",
+    )
 
 
 def main() -> int:

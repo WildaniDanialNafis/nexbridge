@@ -377,8 +377,11 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
         fail("systemd scope activity could not be inspected")
     if initial_state.returncode != 0:
         fail("systemd scope activity inspection failed")
-    if initial_state.stdout.decode("utf-8", errors="replace").strip() not in {"active", "activating", "deactivating"}:
+    active_state = initial_state.stdout.decode("utf-8", errors="replace").strip()
+    if active_state in {"", "inactive", "failed"}:
         return
+    if active_state not in {"active", "activating", "deactivating"}:
+        fail("systemd scope returned an unexpected activity state")
 
     try:
         result = subprocess.run(
@@ -406,7 +409,8 @@ def _signal_scope(config: dict, process_id: str, signal_name: str) -> None:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 env={"PATH": "/usr/bin:/bin", "LANG": "C"}, timeout=3, check=False,
             )
-            if current_state.returncode != 0 or current_state.stdout.decode("utf-8", errors="replace").strip() in {"active", "activating", "deactivating"}:
+            current_active_state = current_state.stdout.decode("utf-8", errors="replace").strip()
+            if current_state.returncode != 0 or current_active_state not in {"", "inactive", "failed"}:
                 detail = result.stderr.decode("utf-8", errors="replace")[-800:].strip()
                 fail("systemd scope signal failed" + (f": {detail}" if detail else ""))
 

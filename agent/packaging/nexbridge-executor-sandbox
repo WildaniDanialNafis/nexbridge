@@ -240,8 +240,8 @@ def _pin_workspace(config: dict, pid_text: str, fd_text: str):
 
 def _trusted_executable(raw: str, label: str) -> Path:
     path = Path(raw)
-    if not path.is_absolute() or path.is_symlink():
-        fail(f"{label} must be an absolute non-symlink path")
+    if not path.is_absolute():
+        fail(f"{label} must be an absolute path")
     try:
         resolved = path.resolve(strict=True)
         info = resolved.stat()
@@ -278,6 +278,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
     properties.extend((
         f"BindPaths={source}:/workspace",
         "ReadWritePaths=/workspace",
+        "InaccessiblePaths=" + " ".join(hidden),
     ))
     command = [
         str(_SYSTEMD_RUN), "--system", "--scope", "--quiet", "--collect",

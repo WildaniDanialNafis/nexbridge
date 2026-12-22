@@ -61,6 +61,6 @@ test("COMP-GO-005 preserves every referenced trusted-host evidence file across a
   const workflow = await (await import("node:fs/promises")).readFile(".github/workflows/production-readiness.yml", "utf8");
   for (const file of ["runner-identity.json", "agent-host-acceptance.junit"]) {
     assert.ok(handoff.includes('copyFileSync("host-attestation/" + file, file)'), "handoff must copy " + file);
-    assert.ok(workflow.includes("            " + file + "\\n"), "downstream artifact must include " + file);
+    assert.ok(workflow.includes("            " + file), "downstream artifact must include " + file);
   }
 });

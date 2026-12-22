@@ -912,8 +912,8 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             watcher=None,
         )
         table = WorkspaceProcessTable()
-        with patch.object(table, "_get", return_value=record), \\
-             patch.object(table, "_persist_record"), \\
+        with patch.object(table, "_get", return_value=record), \
+             patch.object(table, "_persist_record"), \
              patch("nexbridge_agent.workspace_process_table.signal_workspace_process") as signal_scope:
             result = table.stop(
                 process_id=record.process_id,
@@ -953,7 +953,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             exit_code=None,
         )
         table = WorkspaceProcessTable()
-        with patch.object(table, "_persist_record"), \\
+        with patch.object(table, "_persist_record"), \
              patch("nexbridge_agent.workspace_process_table.signal_workspace_process") as signal_scope:
             table._watch(record)
 

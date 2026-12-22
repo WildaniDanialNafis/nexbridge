@@ -8,7 +8,8 @@ const workflowPath = ".github/workflows/production-readiness.yml";
 const hostVerificationScriptPath = "scripts/verify-host-acceptance-event.sh";
 const trustedHostWorkflowPath = ".github/workflows/trusted-host-acceptance.yml";
 const trustedHostInventoryPath = ".github/workflows/trusted-host-inventory.yml";
-const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory] = await Promise.all([
+const provisionerPath = "scripts/provision-host-acceptance.sh";
+const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trustedHostWorkflow, trustedHostInventory, provisioner] = await Promise.all([
   readFile(matrixPath, "utf8"),
   readFile(architecturePath, "utf8"),
   readFile(hostRunbookPath, "utf8"),
@@ -16,6 +17,7 @@ const [matrix, architecture, hostRunbook, workflow, hostVerificationScript, trus
   readFile(hostVerificationScriptPath, "utf8"),
   readFile(trustedHostWorkflowPath, "utf8"),
   readFile(trustedHostInventoryPath, "utf8"),
+  readFile(provisionerPath, "utf8"),
 ]);
 
 // Parse only the first cell of Markdown table rows. This avoids counting IDs
@@ -135,7 +137,11 @@ const trustedHostWorkflowValid = trustedHostWorkflow.includes("workflow_dispatch
   trustedHostWorkflow.includes("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0") &&
   trustedHostWorkflow.includes("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") &&
   !trustedHostWorkflow.includes("security/pinned-root-host-bootstrap") &&
-  trustedHostWorkflow.includes("1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399") &&
+  (() => {
+    const workflowPin = trustedHostWorkflow.match(/EXPECTED_ROOT_CONTROLLER_BLOB:\s*([0-9a-f]{64})/)?.[1];
+    const provisionerPin = provisioner.match(/HELPER_GIT_BLOB_SHA256="([0-9a-f]{64})"/)?.[1];
+    return Boolean(workflowPin && provisionerPin && workflowPin === provisionerPin);
+  })() &&
   trustedHostWorkflow.includes("sudo -n /usr/local/libexec/nexbridge-host-acceptance") &&
   trustedHostWorkflow.includes("linux-host-verification-${{ inputs.candidate_sha }}");
 

@@ -415,7 +415,6 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         f"--property=User={user.pw_name}",
         f"--property=Group={primary_group}",
         *([f"--property=SupplementaryGroups={' '.join(SUPPLEMENTARY_GROUPS[user.pw_name])}"] if SUPPLEMENTARY_GROUPS.get(user.pw_name) else []),
-        "--property=NoNewPrivileges=yes",
         "--property=KillMode=control-group",
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
@@ -434,6 +433,7 @@ def systemd_properties(user: pwd.struct_passwd, root: Path, workspace: Path, env
         "--property=RestrictRealtime=yes",
         "--property=UMask=0077",
         f"--property=WorkingDirectory={root}",
+        "--property=NoNewPrivileges=yes",
     ]
     for key, value in env.items():
         if key in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_EXPECTED_BROKER_UID", "NEXBRIDGE_EXPECTED_BROKER_GID", "NEXBRIDGE_APPROVAL_GID", "NEXBRIDGE_EXECUTOR_RPC_GID", "NEXBRIDGE_PROJECT_READ_GID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:

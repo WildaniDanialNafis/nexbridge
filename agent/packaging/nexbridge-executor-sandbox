@@ -190,7 +190,7 @@ def build_command(account,group,project,cache,protected,argv):
     command=[str(_SYSTEMD_RUN),"--system","--scope","--quiet","--collect",f"--uid={account.pw_uid}",f"--gid={group.gr_gid}"]
     command.extend(f"--property={x}" for x in props)
     command.extend([
-        f"--working-directory={project}",f"--setenv=HOME={project}",
+        f"--working-directory={project}",f"--setenv=HOME={project}","--setenv=PATH=/usr/local/bin:/usr/bin:/bin",
         f"--setenv=XDG_CACHE_HOME={cache/'xdg'}",f"--setenv=npm_config_cache={cache/'npm'}",
         f"--setenv=PNPM_STORE_DIR={cache/'pnpm-store'}",f"--setenv=YARN_CACHE_FOLDER={cache/'yarn'}",
         f"--setenv=BUN_INSTALL_CACHE_DIR={cache/'bun'}","--",*argv,

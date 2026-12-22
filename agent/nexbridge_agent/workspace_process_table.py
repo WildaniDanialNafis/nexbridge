@@ -629,6 +629,10 @@ class WorkspaceProcessTable:
                 for record in self._records.values()
                 if record.status in {"running", "stopping"}
                 or (record.process is not None and record.process.poll() is None)
+                # A prior watcher may have marked a managed record failed
+                # after scope cleanup failed. Retry every managed scope at
+                # shutdown, including records whose leader has already exited.
+                or getattr(record, "scope_managed", False)
             ]
 
         failures: list[str] = []

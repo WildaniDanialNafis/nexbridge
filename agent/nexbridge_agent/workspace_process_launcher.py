@@ -11,8 +11,22 @@ _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 
 def validate_workspace_sandbox_helper() -> None:
-    """Fail startup if the fixed privileged launcher or sudo binary is not trusted."""
+    """Fail startup if the fixed helper can safely cross into the host system manager."""
     import stat
+
+    try:
+        status = Path("/proc/self/status").read_text(encoding="ascii")
+        uid_map = Path("/proc/self/uid_map").read_text(encoding="ascii").splitlines()
+    except OSError as exc:
+        raise RuntimeError("Executor host identity namespace cannot be verified.") from exc
+    no_new_privileges = next(
+        (line.split(":", 1)[1].strip() for line in status.splitlines() if line.startswith("NoNewPrivs:")),
+        None,
+    )
+    if no_new_privileges != "0":
+        raise PermissionError("Executor service must not inherit NoNewPrivileges; the child system-manager scope applies it.")
+    if uid_map != ["         0          0 4294967295"]:
+        raise PermissionError("Executor service must run in the host user namespace so sudo can enter the system manager.")
 
     for raw_path, label in ((_SUDO, "sudo"), (_HELPER, "Executor sandbox helper")):
         path = Path(raw_path)

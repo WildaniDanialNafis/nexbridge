@@ -195,11 +195,11 @@ class WorkspaceProcessTable:
                 output.append((item["sequence"], item["line"]))
             if status in {"starting", "running", "stopping"} and not scope_managed:
                 raise RuntimeError("Legacy active workspace process has no verifiable systemd scope identity; recovery is blocked.")
-            if scope_managed:
+            if scope_managed and status in {"starting", "running", "stopping", "failed", "interrupted"}:
                 try:
-                    # Also retry cleanup for terminal records: a previous
-                    # shutdown may have persisted failure after signal delivery
-                    # could not be confirmed.
+                    # Retry cleanup for every state that may represent an
+                    # unconfirmed stop. Completed/stopped records are only
+                    # written after the watcher/stop path confirms SIGKILL.
                     signal_workspace_process(process_id, signal.SIGKILL)
                 except (OSError, RuntimeError) as exc:
                     raise RuntimeError("Workspace systemd scope could not be cleaned up during recovery.") from exc
@@ -666,10 +666,13 @@ class WorkspaceProcessTable:
                 for record in self._records.values()
                 if record.status in {"running", "stopping"}
                 or (record.process is not None and record.process.poll() is None)
-                # A prior watcher may have marked a managed record failed
-                # after scope cleanup failed. Retry every managed scope at
-                # shutdown, including records whose leader has already exited.
-                or getattr(record, "scope_managed", False)
+                # Retry unconfirmed managed scopes even if the launcher
+                # leader has already exited; skip terminal records whose
+                # whole-scope cleanup was previously confirmed.
+                or (
+                    getattr(record, "scope_managed", False)
+                    and record.status in {"starting", "running", "stopping", "failed", "interrupted"}
+                )
             ]
 
         failures: list[str] = []

@@ -241,7 +241,7 @@ def _pin_workspace(config: dict, pid_text: str, fd_text: str):
         path_info = (workspace_root / workspace_id).stat(follow_symlinks=False)
     except OSError:
         fail("workspace directory could not be pinned safely")
-    reject_extended_acl(Path(source_link), "workspace directory")
+    reject_extended_acl(workspace_root / workspace_id, "workspace directory")
     if (
         not stat.S_ISDIR(pinned.st_mode)
         or (pinned.st_dev, pinned.st_ino) != (path_info.st_dev, path_info.st_ino)

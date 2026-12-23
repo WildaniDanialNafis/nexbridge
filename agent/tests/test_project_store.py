@@ -626,8 +626,21 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             transaction_id,
             {
                 "transaction_id": transaction_id,
-                "state": "committed",
                 "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "process_id": "0123456789abcdef0123456789abcdef",
+                "executor_uid": os.getuid(),
+                "execution_status": "completed",
+                "state": "committed",
+                "stage_name": f".nexbridge-stage-{transaction_id}",
+                "original_inode": [1, 1],
+                "created_at_ns": 1,
+                "stage_inode": [1, 1],
+                "source_inode": [1, 1],
+                "retained_name": f"old-{transaction_id}",
             },
         )
 

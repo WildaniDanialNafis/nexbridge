@@ -477,7 +477,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 grace_seconds=0,
             )
 
-        stop_scope.assert_called_once_with(record)
+        stop_scope.assert_called_once_with(record, grace_seconds=0)
         self.assertTrue(record.stop_requested)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["exit_code"], 17)

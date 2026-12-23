@@ -199,7 +199,7 @@ class WorkspacePackageControllerTests(unittest.TestCase):
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 with (
-                    patch.object(self.client, "open_workspace", return_value=descriptor),
+                    patch.object(self.client, "open_workspace", side_effect=lambda _workspace: os.dup(descriptor)),
                     patch("nexbridge_agent.workspace_package_controller.shutil.which", return_value="/usr/bin/git"),
                     patch("nexbridge_agent.workspace_package_controller.workspace_launcher_argv", return_value=["/usr/bin/sudo", "-n", "/helper"]),
                     patch("nexbridge_agent.workspace_package_controller.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"git output", b"")),

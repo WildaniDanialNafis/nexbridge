@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import select
+import secrets
 import subprocess
 import sys
 import time
@@ -152,6 +153,14 @@ def _helper_prefix(workspace_fd: int, *, mode: str, process_id: str | None = Non
         raise ValueError("Workspace descriptor is not open.") from exc
     if not os.path.isdir(f"/proc/self/fd/{workspace_fd}") or not __import__("stat").S_ISDIR(info.st_mode):
         raise ValueError("Workspace descriptor must refer to a directory.")
+    if process_id is None:
+        process_id = secrets.token_urlsafe(18)
+    if (
+        not isinstance(process_id, str)
+        or not 16 <= len(process_id) <= 64
+        or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for ch in process_id)
+    ):
+        raise ValueError("Workspace process identity is invalid.")
     python = str(Path(sys.executable).resolve(strict=True))
     package_root = str(Path(__file__).resolve().parents[1])
     command = [

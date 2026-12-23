@@ -16,6 +16,7 @@ _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 _UNIT_PREFIX = "nexbridge-workspace-"
 
 _STARTUP_ACK_TIMEOUT_SECONDS = 10.0
+_SCOPE_STOP_TIMEOUT_SECONDS = 20.0
 _MAX_STARTUP_ACK_BYTES = 256
 
 
@@ -205,6 +206,29 @@ def verify_workspace_sandbox(workspace_fd: int, *, process_id: str | None = None
         detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
         raise RuntimeError(
             "System-manager workspace sandbox is unavailable or rejected its policy."
+            + (f" {detail}" if detail else "")
+        )
+
+
+def stop_workspace_scope(workspace_fd: int, *, process_id: str) -> None:
+    """Ask the root helper to stop one workspace-bound systemd scope and verify its cgroup is empty."""
+    command = _helper_prefix(workspace_fd, mode="--stop", process_id=process_id)
+    try:
+        result = subprocess.run(
+            command,
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=_SCOPE_STOP_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Workspace system-manager scope stop could not be completed.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Workspace system-manager scope stop was not verified."
             + (f" {detail}" if detail else "")
         )
 

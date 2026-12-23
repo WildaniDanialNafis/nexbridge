@@ -577,6 +577,21 @@ def _scope_populated(unit_name: str, process_id: str) -> bool:
     return True
 
 
+def _verify_registered_scope_properties(registration: dict, config: dict, properties: tuple[str, str, str, str, str, str, str]) -> None:
+    load_state, _control_group, user, group, kill_mode, _active_state, _sub_state = properties
+    if load_state != "loaded":
+        fail("system-manager workspace scope is not loaded")
+    if user != str(registration["executor_uid"]):
+        fail("registered system-manager scope runs under an unexpected UID")
+    try:
+        workspace_group = grp.getgrnam(config["workspace_group"])
+    except KeyError:
+        fail("workspace group is no longer provisioned")
+    if workspace_group.gr_gid != config["workspace_gid"] or group != str(workspace_group.gr_gid):
+        fail("registered system-manager scope runs under an unexpected GID")
+    if kill_mode != "control-group":
+        fail("registered system-manager scope does not use control-group termination")
+
 def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: float = 3.0) -> None:
     process_id = registration["process_id"]
     unit_name = registration["unit_name"]
@@ -589,18 +604,7 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
         return
     if load_state != "loaded":
         fail("system-manager workspace scope load state is invalid")
-    if user and user != str(registration["executor_uid"]):
-        fail("registered system-manager scope runs under an unexpected UID")
-    try:
-        workspace_group = grp.getgrnam(config["workspace_group"])
-    except KeyError:
-        fail("workspace group is no longer provisioned")
-    if workspace_group.gr_gid != config["workspace_gid"]:
-        fail("workspace group identity no longer matches root policy")
-    if group and group != str(workspace_group.gr_gid):
-        fail("registered system-manager scope runs under an unexpected GID")
-    if kill_mode and kill_mode != "control-group":
-        fail("registered system-manager scope does not use control-group termination")
+    _verify_registered_scope_properties(registration, config, (load_state, control_group, user, group, kill_mode, active_state, _sub_state))
 
     if active_state not in {"inactive", "failed"} and _scope_populated(unit_name, process_id):
         _systemctl_action(
@@ -638,6 +642,10 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
             return
         if load_state != "loaded":
             fail("system-manager workspace scope load state is invalid")
+        _verify_registered_scope_properties(
+            registration, config,
+            (load_state, control_group, user, group, kill_mode, active_state, _sub_state),
+        )
         if control_group:
             cgroup = _verify_scope_cgroup(control_group, process_id)
             if not _scope_is_empty(cgroup):

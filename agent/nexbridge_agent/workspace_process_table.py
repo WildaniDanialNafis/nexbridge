@@ -424,7 +424,7 @@ class WorkspaceProcessTable:
                 pass
 
     @staticmethod
-    def _stop_scope(record: _WorkspaceRecord) -> None:
+    def _stop_scope(record: _WorkspaceRecord, *, grace_seconds: float = 3.0) -> None:
         with record.scope_stop_lock:
             if record.scope_verified_empty:
                 return
@@ -432,7 +432,7 @@ class WorkspaceProcessTable:
                 raise RuntimeError(
                     "Workspace scope cannot be stopped without its authenticated workspace descriptor."
                 )
-            stop_workspace_scope(record.workspace_fd, process_id=record.process_id)
+            stop_workspace_scope(record.workspace_fd, process_id=record.process_id, grace_seconds=grace_seconds)
             record.scope_verified_empty = True
             descriptor = record.workspace_fd
             record.workspace_fd = None
@@ -535,7 +535,7 @@ class WorkspaceProcessTable:
             # The root-owned stop path is independent of Executor history.
             pass
 
-        self._stop_scope(record)
+        self._stop_scope(record, grace_seconds=grace_seconds)
         if process is not None:
             try:
                 process.wait(timeout=5)

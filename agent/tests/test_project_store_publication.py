@@ -396,8 +396,67 @@ class ProjectStorePublicationTests(unittest.TestCase):
         journal = recovered._read_publication_journal(self.transaction_id)
         self.assertEqual(journal["state"], "committed")
         self.assertTrue((self.source_root / ".nexbridge-retained" / retained_name).is_dir())
-        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\\n")
+        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\n")
         self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+
+    def test_rec_016_invalid_journal_paths_fail_closed_without_filesystem_changes(self):
+        """TEST-ID: REC-016"""
+        source = self.source_root / "demo"
+        original_source = (source / "main.txt").read_bytes()
+        stage_name = f".nexbridge-stage-{self.transaction_id}"
+        stage = self.source_root / stage_name
+        stage.mkdir()
+        (stage / "staged.txt").write_text("must remain", encoding="utf-8")
+        stage_info = stage.stat()
+        source_info = source.stat()
+        base_record = {
+            "transaction_id": self.transaction_id,
+            "workspace_id": self.workspace.workspace_id,
+            "project_id": "demo",
+            "snapshot_id": self.snapshot.snapshot_id,
+            "digest": self.snapshot.digest,
+            "source_generation": self.snapshot.source_generation,
+            "process_id": self.process_id,
+            "executor_uid": os.getuid(),
+            "execution_status": "completed",
+            "state": "swapped",
+            "stage_name": stage_name,
+            "original_inode": [source_info.st_dev, source_info.st_ino],
+            "created_at_ns": 1,
+            "stage_inode": [stage_info.st_dev, stage_info.st_ino],
+            "source_inode": [source_info.st_dev, source_info.st_ino],
+            "retained_name": f"old-{self.transaction_id}",
+        }
+        mutations = (
+            ("workspace traversal", {"workspace_id": "../outside"}),
+            ("workspace absolute", {"workspace_id": "/tmp/outside"}),
+            ("transaction mismatch", {"transaction_id": "../outside"}),
+            ("empty transaction", {"transaction_id": ""}),
+            ("retained traversal", {"retained_name": "../outside"}),
+            ("retained absolute", {"retained_name": "/tmp/outside"}),
+            ("retained empty", {"retained_name": ""}),
+            ("retained mismatch", {"retained_name": "old-another-transaction"}),
+            ("stage traversal", {"stage_name": "../outside"}),
+            ("stage absolute", {"stage_name": "/tmp/outside"}),
+            ("project traversal", {"project_id": "../outside"}),
+            ("snapshot traversal", {"snapshot_id": "../outside"}),
+        )
+        journal_path = self.store.transactions_root / f"{self.transaction_id}.json"
+        for label, mutation in mutations:
+            with self.subTest(label=label):
+                record = dict(base_record)
+                record.update(mutation)
+                journal_path.write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+                journal_path.chmod(0o600)
+                with self.assertRaises(ProjectStoreError):
+                    self._new_store()
+                self.assertEqual((source / "main.txt").read_bytes(), original_source)
+                self.assertTrue(stage.is_dir())
+                self.assertEqual((stage / "staged.txt").read_text(encoding="utf-8"), "must remain")
+                self.assertFalse((self.source_root / ".nexbridge-retained" / f"old-{self.transaction_id}").exists())
+                self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
+        journal_path.unlink()
+        self.store._remove_staging(stage)
 
     def test_rec_009_crash_after_copying_journal_retains_opened_workspace(self):
         recovered = self._crash_after_journal_state("copying")

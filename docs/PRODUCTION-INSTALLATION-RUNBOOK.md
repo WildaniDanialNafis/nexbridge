@@ -1,6 +1,6 @@
 # NexBridge Production Installation and Operations Runbook
 
-Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–16 below supersede conflicting earlier instructions.**
+Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–17 below supersede conflicting earlier instructions.**
 
 Target baseline: PR #99 merge commit `27bd2422fea29981628876088cf8efbce1f908c44456e3d52db6a834a4327bf8`.
 The owner reports the 151/151 evidence ledger, HOST-001..HOST-010, and a successful host `PrivateUsers=yes` scope test for this baseline. Re-run neither acceptance nor deployment as part of reviewing this document.
@@ -27,7 +27,7 @@ Not supplied as a complete operator workflow in this repository:
 - The Project Store unit intentionally has no `[Install]` section. It is started as an Executor dependency; do not invent an enablement target for it.
 - No automated rollback, backup/restore, disk quota, or workspace-retention cleanup command.
 
-The expected root helper path is `/usr/local/libexec/nexbridge-executor-sandbox`, with policy at `/etc/nexbridge/executor-sandbox.json` and a sudoers rule under `/etc/sudoers.d/`. The runtime validates these paths, but a complete tracked installer for them is not part of the inspected deployment templates. Treat their host installation as a separate, manually verified prerequisite.
+The root helper, policy example, sudoers template, and first-install installer are present under `agent/packaging/`. The installer is `agent/packaging/install-executor-sandbox.sh`; it installs the helper and sudoers file but deliberately requires the operator to create and validate `/etc/nexbridge/executor-sandbox.json` first. Follow §15; do not use a guessed `scripts/` installer path.
 
 ## 2. Values the operator must supply
 

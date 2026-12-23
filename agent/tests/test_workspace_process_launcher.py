@@ -190,6 +190,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                         "Popen",
                         return_value=process,
                     ),
+                    patch.object(workspace_process_launcher, "stop_workspace_scope"),
                 ):
                     with self.assertRaisesRegex(
                         RuntimeError, "acknowledgement timed out"
@@ -257,6 +258,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                     patch.object(
                         workspace_process_launcher.subprocess, "Popen", return_value=process
                     ),
+                    patch.object(workspace_process_launcher, "stop_workspace_scope"),
                 ):
                     with self.assertRaisesRegex(RuntimeError, "before pinning"):
                         workspace_process_launcher.start_workspace_process(

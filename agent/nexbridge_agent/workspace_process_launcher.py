@@ -327,13 +327,21 @@ def start_workspace_process(
         bufsize=0,
     )
     def cleanup_failed_start() -> None:
-        _terminate_startup_process(process)
+        termination_error: Exception | None = None
+        try:
+            _terminate_startup_process(process)
+        except Exception as exc:
+            termination_error = exc
         try:
             stop_workspace_scope(workspace_fd, process_id=process_id)
-        except RuntimeError:
-            # No root registration exists when the helper failed before scope
-            # creation; otherwise the root helper must complete cgroup cleanup.
-            pass
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "Workspace startup failed and scope cleanup could not be verified."
+            ) from cleanup_error
+        if termination_error is not None:
+            raise RuntimeError(
+                "Workspace startup helper did not exit after bounded cleanup."
+            ) from termination_error
 
     if process.stdout is None:
         cleanup_failed_start()

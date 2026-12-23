@@ -443,7 +443,7 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str]:
         fail("system-manager scope state could not be queried")
     if result.returncode != 0:
         fail("system-manager scope state query failed")
-    values = result.stdout.decode("utf-8", errors="strict").rstrip("\\n").split("\\n")
+    values = result.stdout.decode("utf-8", errors="strict").rstrip("\n").split("\n")
     if len(values) != 6:
         fail("system-manager returned an incomplete scope identity")
     return tuple(values)

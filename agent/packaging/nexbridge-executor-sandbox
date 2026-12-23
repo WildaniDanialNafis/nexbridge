@@ -426,6 +426,42 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
     return record
 
 
+def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
+    path = _registry_path(process_id)
+    try:
+        info = path.lstat()
+        reject_extended_acl(path, "workspace scope registration")
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > 2048:
+            fail("workspace scope registration permissions are invalid")
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            opened = os.fstat(fd)
+            if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                fail("workspace scope registration changed while opening")
+            raw = os.read(fd, 2049)
+        finally:
+            os.close(fd)
+        record = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        fail("workspace scope registration is missing or malformed")
+    if (
+        not isinstance(record, dict)
+        or set(record) != {"version", "process_id", "workspace_id", "executor_uid", "workspace_dev", "workspace_ino", "unit_name"}
+        or record.get("version") != 1
+        or record.get("process_id") != process_id
+        or not isinstance(record.get("workspace_id"), str)
+        or not _WORKSPACE_ID.fullmatch(record["workspace_id"])
+        or record.get("executor_uid") != executor_uid
+        or type(record.get("workspace_dev")) is not int
+        or type(record.get("workspace_ino")) is not int
+        or record["workspace_dev"] < 0
+        or record["workspace_ino"] <= 0
+        or record.get("unit_name") != f"{_SCOPE_PREFIX}{process_id}.scope"
+    ):
+        fail("workspace scope registration identity is invalid")
+    return record
+
+
 def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str]:
     try:
         result = subprocess.run(
@@ -496,8 +532,8 @@ def _remove_scope_registration(process_id: str) -> None:
         fail("stopped workspace scope registration could not be cleared")
 
 
-def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int) -> None:
-    registration = _read_scope_registration(process_id, workspace_id, executor_uid, pinned_fd)
+def _stop_registered_scope(registration: dict, config: dict) -> None:
+    process_id = registration["process_id"]
     unit_name = registration["unit_name"]
     load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
     expected_cgroup = Path("/sys/fs/cgroup/system.slice") / unit_name
@@ -508,12 +544,14 @@ def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd
         return
     if load_state != "loaded":
         fail("system-manager workspace scope load state is invalid")
-    if user and user != str(executor_uid):
+    if user and user != str(registration["executor_uid"]):
         fail("registered system-manager scope runs under an unexpected UID")
     try:
-        workspace_group = grp.getgrnam(_read_root_policy()["workspace_group"])
+        workspace_group = grp.getgrnam(config["workspace_group"])
     except KeyError:
         fail("workspace group is no longer provisioned")
+    if workspace_group.gr_gid != config["workspace_gid"]:
+        fail("workspace group identity no longer matches root policy")
     if group and group != str(workspace_group.gr_gid):
         fail("registered system-manager scope runs under an unexpected GID")
     if kill_mode and kill_mode != "control-group":
@@ -558,8 +596,46 @@ def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd
     fail("workspace scope cgroup did not become empty before the stop deadline")
 
 
+def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int, config: dict) -> None:
+    registration = _read_scope_registration(process_id, workspace_id, executor_uid, pinned_fd)
+    _stop_registered_scope(registration, config)
+
+
+def _reconcile_scopes(config: dict) -> None:
+    try:
+        executor = pwd.getpwnam(config["executor_user"])
+        executor_group = grp.getgrnam(config["executor_group"])
+    except KeyError:
+        fail("Executor account or group is no longer provisioned")
+    if executor.pw_uid <= 0 or executor.pw_gid != executor_group.gr_gid:
+        fail("Executor identity no longer matches root policy")
+    try:
+        caller_uid = int(os.environ.get("SUDO_UID", ""))
+    except ValueError:
+        fail("scope reconciliation caller identity is invalid")
+    if caller_uid != executor.pw_uid:
+        fail("only the configured Executor may reconcile its workspace scopes")
+    registry = _registry_directory()
+    try:
+        entries = sorted(os.scandir(registry), key=lambda item: item.name)
+    except OSError:
+        fail("workspace scope registry could not be enumerated")
+    for entry in entries:
+        if not entry.name.endswith(".json"):
+            fail("workspace scope registry contains an unexpected entry")
+        process_id = entry.name[:-5]
+        if not _PROCESS_ID.fullmatch(process_id):
+            fail("workspace scope registry contains an invalid process identity")
+        registration = _read_registered_scope(process_id, executor.pw_uid)
+        _stop_registered_scope(registration, config)
+
+
+
 def main() -> None:
     config = _read_root_policy()
+    if len(sys.argv) == 2 and sys.argv[1] == "--reconcile":
+        _reconcile_scopes(config)
+        raise SystemExit(0)
     if len(sys.argv) < 10 or sys.argv[1] not in {"--verify", "--workspace", "--stop"}:
         fail("invalid workspace launcher arguments")
     mode = sys.argv[1]
@@ -590,7 +666,7 @@ def main() -> None:
         config, sys.argv[3], sys.argv[5]
     )
     if mode == "--stop":
-        _stop_scope(process_id, _workspace_id, executor_uid, pinned_fd)
+        _stop_scope(process_id, _workspace_id, executor_uid, pinned_fd, config)
         os.close(pinned_fd)
         raise SystemExit(0)
 

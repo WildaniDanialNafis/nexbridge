@@ -135,6 +135,14 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | REC-011 | High | Disk-full, permission and journal corruption fail closed | storage fault injection |
 | REC-012 | High | Recovery and cleanup are safe under concurrent restart/retry | race tests |
 | REC-016 | Critical | Invalid publication journal paths fail closed before filesystem mutation | `test_rec_016_invalid_journal_paths_fail_closed_without_filesystem_changes` verifies traversal, absolute, empty and mismatched identities are rejected while source, stage and workspace contents remain unchanged. |
+| REC-017 | Critical | Workspace open and release are serialized across descriptor handoff | `test_rec_017_open_and_release_are_serialized` verifies release cannot complete while the workspace-open ownership transition is in flight. |
+| REC-018 | Critical | Recursive cleanup does not delete a child moved outside its expected parent | `test_rec_018_recursive_cleanup_does_not_delete_renamed_child` verifies moved directory content remains intact when parent identity changes. |
+| REC-019 | Critical | Recovery rejects a symlink at the retained-generation path | `test_rec_019_recovery_rejects_symlink_retained_generation` verifies recovery does not follow or replace a symlink retained-generation entry. |
+| REC-020 | Critical | Publication journal reads remain pinned to one trusted file descriptor | `test_rec_020_journal_reader_uses_one_pinned_file_descriptor` verifies a journal path replacement cannot substitute data after open. |
+| REC-021 | Critical | Snapshot manifest reads remain pinned to one trusted file descriptor | `test_rec_021_snapshot_manifest_reader_uses_one_pinned_file_descriptor` verifies a manifest path replacement cannot substitute metadata after open. |
+| REC-022 | Critical | Workspace release uses the pinned ownership-record identity | `test_rec_022_release_reads_pinned_ownership_record` verifies release acts on the record opened before a path replacement, not a symlink target. |
+| REC-023 | Critical | Startup recovery uses the pinned ownership-record identity | `test_rec_023_startup_recovery_reads_pinned_ownership_record` verifies recovery reads the record inode opened before a path replacement. |
+| REC-025 | Critical | Recovery rejects a replaced swapped staging generation | `test_rec_025_recovery_rejects_replaced_swapped_stage_generation` verifies recovery preserves both the original generation and untrusted replacement when inode identity mismatches. |
 
 ## I. Quality, supply chain and delivery controls
 

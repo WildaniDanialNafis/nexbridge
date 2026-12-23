@@ -95,17 +95,23 @@ HMAC grant before process start. A grant for another snapshot or source
 generation cannot authorize this request.
 
 This closes the snapshot-identity substitution gap at the approval/RPC boundary.
-It does not yet close the broader approval-to-execution TOCTOU gap: Executor
-still checks and executes against the legacy source project path, not a
-Project-Store-created isolated workspace. Executor remains able to access the
-legacy project root until workspace lifecycle integration is complete.
+The Broker creates a fresh workspace from the approved immutable snapshot,
+then sends only the opaque workspace identity and signed grant to the
+Executor. The Executor obtains the directory through the authenticated
+Project Store endpoint using SCM_RIGHTS; no source path, working-directory
+path, or arbitrary destination crosses the process RPC boundary.
 
-Other parsed/authorized operations remain disabled and fail closed. The
-Project Store entrypoint and Broker client are repository code only; the
-future systemd templates are not installed, enabled, or started.
+The path-free workspace Executor is wired into the production service
+entrypoint. It verifies the installed root-owned sandbox helper and reconciles
+managed systemd scopes before opening its RPC socket. Workspace process start,
+read, list, stop, Git status, and approved Git mutation are scoped to the
+persisted workspace identity. Terminal process results are published only
+after the process controller reports a terminal state.
 
-No operation accepts project_path, cwd, source_root, or an arbitrary
-destination path.
+No process RPC accepts project_path, cwd, source_root, or an arbitrary
+destination path. The older one-shot Executor request handler remains a
+separate compatibility surface and is not used by the production Executor
+service entrypoint.
 
 ## Snapshot and approval identity
 
@@ -152,11 +158,13 @@ one snapshot or generation must not authorize another.
    explicit release outcome. Failed/conflicted publication retains the
    workspace and transaction evidence for recovery.
 
-The Executor may resolve an opaque workspace ID only beneath one fixed,
-preconfigured workspace access root. It must never resolve client-provided
-filesystem paths. The final implementation must prove that workspace
-ownership and directory permissions prevent access to other workspace IDs;
-randomness alone is not an authorization boundary.
+The Project Store resolves opaque workspace IDs only beneath its fixed,
+service-owned workspace root. It validates the persisted ownership record,
+the exact project/snapshot/digest/generation/Executor tuple, and directory
+owner/group/mode before opening the workspace with no-follow semantics.
+The Executor receives the opened directory descriptor over its dedicated
+authenticated socket; it does not enumerate the private workspace root.
+Randomness is an identifier property, not an authorization boundary.
 
 ## Publication and recovery invariants
 
@@ -219,14 +227,37 @@ documented under `deploy/systemd/`. They are explicitly not installable or
 enableable in this phase. The Project Store account, source grants, directories,
 unit files, and service process have not been provisioned on the host.
 
-The entrypoint currently enables `snapshot.create`, `snapshot.inspect_script`,
-`workspace.create`, and `workspace.release`. Workspace lifecycle records
-bind the project, immutable snapshot identity, and configured Executor UID.
-This does **not** grant the Executor filesystem access: the workspace remains
-under the Project Store's private 0700 storage root, and the service returns no
-path. Per-process workspace-only access, source-path removal from Executor,
-managed-process integration, publication, durable crash recovery, and
-readiness signaling remain unimplemented. Workspace orphan recovery after a
-crash between materialization and ownership-record persistence is also not
-implemented. The Executor still has legacy direct-source access and must remain
-disabled. Production remains **NO-GO**.
+The service exposes two authenticated sockets. The Broker endpoint enables
+`snapshot.create`, `snapshot.inspect_script`, `workspace.create`, and
+`workspace.abort`. The Executor endpoint enables `workspace.open`,
+`workspace.release`, `publication.publish`, and `publication.status`.
+The Project Store creates a readiness marker only after both sockets are
+accepting connections and removes only the marker inode it created during
+shutdown.
+
+Workspace ownership records bind the project, immutable snapshot identity,
+and configured Executor UID. The Executor receives a descriptor rather than
+a filesystem path. Publication compares the authoritative source generation,
+writes and fsyncs a transaction journal before mutation, exchanges the project
+directory with Linux `renameat2(RENAME_EXCHANGE)`, retains the prior
+generation, and reconciles interrupted transactions at startup. Conflicts
+retain the workspace and transaction evidence. Startup now removes abandoned
+workspace materializations that have no committed ownership record, removes
+stale record temporaries, and clears a pending marker left behind after a
+committed publication. Ambiguous or malformed state fails closed.
+
+The systemd unit and environment file remain future-only templates. They are
+not installed or activated on the current host, and the Project Store account,
+source grants, storage directories, service configuration, and process have
+not been provisioned there. The current host's source-root ownership/mode also
+does not yet satisfy the Project Store runtime contract. Do not create or
+chmod those paths manually as a substitute for the reviewed provisioning
+workflow.
+
+Production remains **NO-GO** until the target Ubuntu host has the complete
+Project Store configuration and service, the installed Executor helper/policy,
+a supported and verified systemd sandbox (including mandatory
+`PrivateUsers`), multi-UID source/workspace isolation evidence, publication
+crash/fault-injection evidence on the supported filesystem, and the full
+host-acceptance suite. A green GitHub Actions run alone is not production
+acceptance.

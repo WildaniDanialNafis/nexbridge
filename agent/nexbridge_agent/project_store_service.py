@@ -17,11 +17,11 @@ _MAX_CLIENT_SECONDS = 5.0
 
 
 class ProjectStoreUnixServer:
-    """Authenticated, bounded Unix-socket endpoint for the Project Store.
+    """Authenticated, bounded Broker and Executor Unix-socket endpoints.
 
-    The first vertical slice deliberately exposes snapshot.create only.
-    Other protocol operations are rejected until their storage and lifecycle
-    invariants are implemented; authorization alone never enables an operation.
+    Broker operations manage snapshots and create or abort unopened workspaces.
+    Executor operations open ownership-bound workspace descriptors, release
+    workspaces and publish terminal execution results.
     """
 
     def __init__(

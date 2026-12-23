@@ -62,12 +62,12 @@ class ProjectStoreError(RuntimeError):
 
 
 class ProjectStore:
-    """Filesystem snapshot/workspace primitives for the trusted Project Store.
+    """Trusted Project Store snapshots, workspaces, publication and recovery.
 
-    This module deliberately does not expose source paths to the Executor and
-    does not implement publication. The service boundary, authenticated IPC,
-    OS identity separation, durable transaction journal and atomic publisher
-    must be supplied before production use.
+    The service owns source access and private storage. Broker and Executor
+    clients receive opaque identities; the Executor receives only an
+    authenticated, ownership-checked workspace directory descriptor.
+    Publication is generation-checked and journaled before atomic exchange.
     """
 
     def __init__(
@@ -131,6 +131,149 @@ class ProjectStore:
             if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
                 raise PermissionError("Project Store internal directories must be private and service-owned.")
         self.recover_publications()
+        self._recover_orphaned_workspaces()
+
+    def _recover_orphaned_workspaces(self) -> None:
+        """Reconcile workspace materialization with its durable ownership record.
+
+        A workspace is renamed into its final directory before its ownership
+        record is committed. A process or host crash in that interval leaves
+        an unreachable directory. No Executor can have received its FD because
+        create_bound_workspace has not returned yet, so removing that directory
+        is safe. Conversely, malformed records or pending publication markers
+        are ambiguous and stop startup rather than trigger destructive cleanup.
+        """
+        workspaces_changed = False
+        records_changed = False
+        staging_changed = False
+
+        with self._workspace_lock:
+            for entry in os.scandir(self.workspaces_root):
+                workspace_id = entry.name
+                if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                    raise ProjectStoreError("Workspace store contains an invalid entry name.")
+                info = entry.stat(follow_symlinks=False)
+                if (
+                    not stat.S_ISDIR(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or info.st_gid != self.workspace_gid
+                    or stat.S_IMODE(info.st_mode) != 0o770
+                ):
+                    raise ProjectStoreError("Workspace store contains an untrusted directory.")
+
+                record_path = self.workspace_records_root / f"{workspace_id}.json"
+                pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+                try:
+                    record_info = record_path.lstat()
+                except FileNotFoundError:
+                    if pending_path.exists() or pending_path.is_symlink():
+                        raise ProjectStoreError("Orphan workspace has a pending publication marker.")
+                    self._remove_staging(self.workspaces_root / workspace_id)
+                    workspaces_changed = True
+                    continue
+
+                if (
+                    not stat.S_ISREG(record_info.st_mode)
+                    or record_info.st_uid != os.geteuid()
+                    or record_info.st_nlink != 1
+                    or stat.S_IMODE(record_info.st_mode) != 0o400
+                    or record_info.st_size > 4096
+                ):
+                    raise ProjectStoreError("Workspace ownership record is not trusted during recovery.")
+                try:
+                    record = json.loads(record_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ProjectStoreError("Workspace ownership record is corrupt during recovery.") from exc
+                expected_fields = {
+                    "version", "workspace_id", "project_id", "snapshot_id",
+                    "digest", "source_generation", "executor_uid", "state",
+                }
+                if (
+                    not isinstance(record, dict)
+                    or set(record) != expected_fields
+                    or record.get("version") != 1
+                    or record.get("workspace_id") != workspace_id
+                    or record.get("state") not in {"created", "opened"}
+                    or type(record.get("executor_uid")) is not int
+                    or record["executor_uid"] <= 0
+                    or not isinstance(record.get("digest"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", record["digest"])
+                    or not isinstance(record.get("source_generation"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", record["source_generation"])
+                ):
+                    raise ProjectStoreError("Workspace ownership record fields are invalid during recovery.")
+                self._validate_project_id(record["project_id"])
+                self._validate_snapshot_id(record["snapshot_id"])
+
+            for entry in os.scandir(self.workspace_records_root):
+                if entry.name.endswith(".pending-transaction"):
+                    workspace_id = entry.name[:-len(".pending-transaction")]
+                    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                        raise ProjectStoreError("Workspace pending-transaction marker name is invalid.")
+                    if not (self.workspace_records_root / f"{workspace_id}.json").is_file():
+                        raise ProjectStoreError("Pending publication marker has no ownership record.")
+                    continue
+                if entry.name.endswith(".json"):
+                    workspace_id = entry.name[:-5]
+                    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                        raise ProjectStoreError("Workspace ownership record name is invalid.")
+                    workspace_path = self.workspaces_root / workspace_id
+                    if workspace_path.exists() or workspace_path.is_symlink():
+                        continue
+                    record_path = self.workspace_records_root / entry.name
+                    record_info = entry.stat(follow_symlinks=False)
+                    if (
+                        not stat.S_ISREG(record_info.st_mode)
+                        or record_info.st_uid != os.geteuid()
+                        or record_info.st_nlink != 1
+                        or stat.S_IMODE(record_info.st_mode) != 0o400
+                    ):
+                        raise ProjectStoreError("Stale workspace record is not trusted.")
+                    pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+                    if pending_path.exists() or pending_path.is_symlink():
+                        raise ProjectStoreError("Missing workspace still has a pending publication marker.")
+                    record_path.unlink()
+                    records_changed = True
+                    continue
+                if entry.name.startswith(".") and entry.name.endswith(".tmp"):
+                    if not re.fullmatch(r"\.[A-Za-z0-9_-]{16,64}\.[0-9a-f]{16}\.tmp", entry.name):
+                        raise ProjectStoreError("Workspace record temporary file name is invalid.")
+                    temporary_info = entry.stat(follow_symlinks=False)
+                    if (
+                        not stat.S_ISREG(temporary_info.st_mode)
+                        or temporary_info.st_uid != os.geteuid()
+                        or temporary_info.st_nlink != 1
+                        or stat.S_IMODE(temporary_info.st_mode) not in {0o400, 0o600}
+                    ):
+                        raise ProjectStoreError("Workspace record temporary file is not trusted.")
+                    (self.workspace_records_root / entry.name).unlink()
+                    records_changed = True
+                    continue
+                raise ProjectStoreError("Workspace records directory contains an unknown entry.")
+
+            for entry in os.scandir(self.staging_root):
+                if not entry.name.startswith(("snapshot-", "workspace-")):
+                    raise ProjectStoreError("Project Store staging directory contains an unknown entry.")
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+                    raise ProjectStoreError("Project Store staging entry is not a service-owned directory.")
+                self._remove_staging(self.staging_root / entry.name)
+                staging_changed = True
+
+            for changed, directory in (
+                (workspaces_changed, self.workspaces_root),
+                (records_changed, self.workspace_records_root),
+                (staging_changed, self.staging_root),
+            ):
+                if changed:
+                    descriptor = os.open(
+                        directory,
+                        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                    )
+                    try:
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
 
     @staticmethod
     def _existing_directory(path: Path, label: str) -> Path:
@@ -707,11 +850,12 @@ class ProjectStore:
         source_generation: str,
         executor_uid: int,
     ) -> Workspace:
-        """Materialize a workspace and persist its trusted ownership binding.
+        """Materialize a workspace and durably persist its trusted ownership binding.
 
-        The returned object contains no filesystem path. The workspace remains
-        beneath the Project Store's private root until a separately verified
-        per-process access mechanism is implemented.
+        The returned object contains no filesystem path. The Executor can open
+        the workspace only through the authenticated FD-handoff endpoint after
+        this ownership record has been committed. Startup recovery removes a
+        workspace left behind if the process crashes before the record commit.
         """
         project_id = self._validate_project_id(project_id)
         snapshot_id = self._validate_snapshot_id(snapshot_id)
@@ -1159,7 +1303,13 @@ class ProjectStore:
                         continue
                     state = record.get("state")
                     if state == "committed":
-                        # Keep the immutable workspace and its ownership record for recovery and audit.
+                        # Publication is durable. A crash may have happened
+                        # after the committed journal was fsynced but before
+                        # the pending-workspace marker was removed.
+                        workspace_id = record.get("workspace_id")
+                        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                            raise ProjectStoreError("Committed publication workspace identity is invalid.")
+                        self._remove_pending_publication(workspace_id)
                         continue
                     if state in {"conflict", "failed", "needs_review"}:
                         continue

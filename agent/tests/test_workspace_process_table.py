@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -27,7 +28,7 @@ def _test_workspace_process_starter(*, workspace_fd: int, argv, environment, pro
     package_root = str(Path(__file__).resolve().parents[1])
     inherited = child_environment.get("PYTHONPATH", "")
     child_environment["PYTHONPATH"] = package_root + (os.pathsep + inherited if inherited else "")
-    return subprocess.Popen(
+    process = subprocess.Popen(
         command,
         env=child_environment,
         stdin=subprocess.DEVNULL,
@@ -38,6 +39,31 @@ def _test_workspace_process_starter(*, workspace_fd: int, argv, environment, pro
         start_new_session=True,
         bufsize=0,
     )
+    _TEST_PROCESSES[process_id] = process
+    return process
+
+
+_TEST_PROCESSES: dict[str, subprocess.Popen[bytes]] = {}
+
+
+def _test_scope_stopper(_workspace_fd: int, *, process_id: str, grace_seconds: float = 3.0) -> None:
+    process = _TEST_PROCESSES.pop(process_id, None)
+    if process is None or process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=grace_seconds)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait(timeout=5)
 
 
 def identity(workspace_id: str = "workspace_123456789") -> WorkspaceProcessIdentity:
@@ -61,7 +87,8 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self._starter_patch.start()
         self.addCleanup(self._starter_patch.stop)
         self._scope_stop_patch = patch(
-            "nexbridge_agent.workspace_process_table.stop_workspace_scope"
+            "nexbridge_agent.workspace_process_table.stop_workspace_scope",
+            side_effect=_test_scope_stopper,
         )
         self._scope_stop_patch.start()
         self.addCleanup(self._scope_stop_patch.stop)

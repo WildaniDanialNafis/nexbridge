@@ -210,6 +210,28 @@ def verify_workspace_sandbox(workspace_fd: int, *, process_id: str | None = None
         )
 
 
+def reconcile_workspace_scopes() -> None:
+    """Stop and verify every root-registered scope owned by this Executor before service recovery."""
+    try:
+        result = subprocess.run(
+            [_SUDO, "-n", _HELPER, "--reconcile"],
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=180.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Orphaned workspace scopes could not be reconciled.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Orphaned workspace scope reconciliation failed."
+            + (f" {detail}" if detail else "")
+        )
+
+
 def stop_workspace_scope(workspace_fd: int, *, process_id: str) -> None:
     """Ask the root helper to stop one workspace-bound systemd scope and verify its cgroup is empty."""
     command = _helper_prefix(workspace_fd, mode="--stop", process_id=process_id)

@@ -64,6 +64,32 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_stop_uses_the_same_authenticated_workspace_fd_and_process_id(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            process_id = "workspace_process_123456"
+            try:
+                with patch(
+                    "nexbridge_agent.workspace_process_launcher.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 0, b"", b""),
+                ) as run:
+                    workspace_process_launcher.stop_workspace_scope(
+                        descriptor, process_id=process_id
+                    )
+                command = run.call_args.args[0]
+                self.assertEqual(command[:4], [
+                    "/usr/bin/sudo", "-n",
+                    "/usr/local/libexec/nexbridge-executor-sandbox", "--stop",
+                ])
+                self.assertEqual(command[4:8], [
+                    "--workspace-pid", str(os.getpid()),
+                    "--workspace-fd", str(descriptor),
+                ])
+                self.assertEqual(command[12:], ["--process-id", process_id])
+                self.assertEqual(run.call_args.kwargs["timeout"], 20.0)
+            finally:
+                os.close(descriptor)
+
     def test_fixed_preflight_uses_authenticated_workspace_fd_and_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -261,9 +287,17 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"--verify-scope"',
             'record["state"] != "opened"',
             'os.environ.get("SUDO_UID"',
+            '_SCOPE_REGISTRY = Path("/var/lib/nexbridge/executor-sandbox-scopes")',
+            'os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL',
+            '"--stop"',
+            '"cgroup.events"',
+            'values["populated"] == "0"',
+            '[str(_SYSTEMCTL), "stop", unit_name]',
         ):
             self.assertIn(required, source)
         self.assertNotIn('"--user"', source)
+        installer = (Path(__file__).parents[1] / "packaging" / "install-executor-sandbox.sh").read_text(encoding="utf-8")
+        self.assertIn('install -d -o root -g root -m 0700 "$SCOPE_REGISTRY"', installer)
 
 
 if __name__ == "__main__":

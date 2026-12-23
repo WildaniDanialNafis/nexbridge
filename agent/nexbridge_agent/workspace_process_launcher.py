@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import os
+import select
+import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -10,6 +13,37 @@ _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _SYSTEMD_RUN = "/usr/bin/systemd-run"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
+_UNIT_PREFIX = "nexbridge-workspace-"
+
+_STARTUP_ACK_TIMEOUT_SECONDS = 10.0
+_SCOPE_STOP_TIMEOUT_SECONDS = 45.0
+_MAX_STARTUP_ACK_BYTES = 256
+
+
+def _read_startup_acknowledgement(stream, *, timeout_seconds: float) -> bytes:
+    """Read a bounded startup acknowledgement."""
+    deadline = time.monotonic() + timeout_seconds
+    acknowledgement = bytearray()
+
+    while len(acknowledgement) < _MAX_STARTUP_ACK_BYTES:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Workspace startup acknowledgement timed out.")
+
+        readable, _, _ = select.select([stream], [], [], remaining)
+        if not readable:
+            raise TimeoutError("Workspace startup acknowledgement timed out.")
+
+        chunk = os.read(stream.fileno(), 1)
+        if not chunk:
+            return bytes(acknowledgement)
+
+        acknowledgement.extend(chunk)
+        if chunk == b"\n":
+            return bytes(acknowledgement)
+
+    raise RuntimeError("Workspace startup acknowledgement exceeded its size limit.")
+
 
 def validate_workspace_sandbox_helper() -> None:
     """Fail startup if the fixed helper can safely cross into the host system manager."""
@@ -105,7 +139,13 @@ def validate_workspace_sandbox_helper() -> None:
 
 
 
-def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
+def workspace_unit_name(process_id: str) -> str:
+    if not isinstance(process_id, str) or not process_id or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for ch in process_id):
+        raise ValueError("Workspace process identity is invalid.")
+    return _UNIT_PREFIX + process_id + ".scope"
+
+
+def _helper_prefix(workspace_fd: int, *, mode: str, process_id: str | None = None) -> list[str]:
     if type(workspace_fd) is not int or workspace_fd < 3:
         raise ValueError("Workspace descriptor must be an open non-standard FD.")
     try:
@@ -114,18 +154,29 @@ def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
         raise ValueError("Workspace descriptor is not open.") from exc
     if not os.path.isdir(f"/proc/self/fd/{workspace_fd}") or not __import__("stat").S_ISDIR(info.st_mode):
         raise ValueError("Workspace descriptor must refer to a directory.")
+    if process_id is None:
+        process_id = secrets.token_urlsafe(18)
+    if (
+        not isinstance(process_id, str)
+        or not 16 <= len(process_id) <= 64
+        or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for ch in process_id)
+    ):
+        raise ValueError("Workspace process identity is invalid.")
     python = str(Path(sys.executable).resolve(strict=True))
     package_root = str(Path(__file__).resolve().parents[1])
-    return [
+    command = [
         _SUDO, "-n", _HELPER, mode,
         "--workspace-pid", str(os.getpid()),
         "--workspace-fd", str(workspace_fd),
         "--python", python,
         "--pythonpath", package_root,
     ]
+    if process_id is not None:
+        command.extend(("--process-id", process_id))
+    return command
 
 
-def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]:
+def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str], *, process_id: str | None = None) -> list[str]:
     """Build a shell-free system-manager launch bound to one Project Store FD."""
     if (
         not isinstance(argv, (list, tuple))
@@ -133,12 +184,12 @@ def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]
         or any(not isinstance(part, str) or not part or "\x00" in part for part in argv)
     ):
         raise ValueError("Workspace command arguments are invalid.")
-    return [*_helper_prefix(workspace_fd, mode="--workspace"), "--", *argv]
+    return [*_helper_prefix(workspace_fd, mode="--workspace", process_id=process_id), "--", *argv]
 
 
-def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) -> None:
+def verify_workspace_sandbox(workspace_fd: int, *, process_id: str | None = None, timeout_seconds: int = 50) -> None:
     """Run the fixed root-helper preflight before the first approved command can execute."""
-    command = _helper_prefix(workspace_fd, mode="--verify")
+    command = _helper_prefix(workspace_fd, mode="--verify", process_id=process_id)
     try:
         result = subprocess.run(
             command,
@@ -159,17 +210,95 @@ def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) ->
         )
 
 
+def reconcile_workspace_scopes() -> None:
+    """Stop and verify every root-registered scope owned by this Executor before service recovery."""
+    try:
+        result = subprocess.run(
+            [_SUDO, "-n", _HELPER, "--reconcile"],
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=420.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Orphaned workspace scopes could not be reconciled.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Orphaned workspace scope reconciliation failed."
+            + (f" {detail}" if detail else "")
+        )
+
+
+def stop_workspace_scope(workspace_fd: int, *, process_id: str, grace_seconds: float = 3.0) -> None:
+    """Ask the root helper to stop one workspace-bound systemd scope and verify its cgroup is empty."""
+    if isinstance(grace_seconds, bool) or not isinstance(grace_seconds, (int, float)) or not 0 <= grace_seconds <= 10:
+        raise ValueError("Workspace scope stop grace period is invalid.")
+    command = [*_helper_prefix(workspace_fd, mode="--stop", process_id=process_id), "--grace-ms", str(round(grace_seconds * 1000))]
+    try:
+        result = subprocess.run(
+            command,
+            env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=_SCOPE_STOP_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Workspace system-manager scope stop could not be completed.") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace")[-1200:].strip()
+        raise RuntimeError(
+            "Workspace system-manager scope stop was not verified."
+            + (f" {detail}" if detail else "")
+        )
+
+
+def _terminate_startup_process(process: subprocess.Popen[bytes]) -> None:
+    """Stop a failed startup process using bounded waits."""
+    if process.poll() is not None:
+        return
+
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        return
+
+    try:
+        process.wait(timeout=3.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass
+
+    try:
+        process.wait(timeout=3.0)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            "Workspace sandbox startup process did not exit after forced termination."
+        ) from exc
+
+
 def start_workspace_process(
     *,
     workspace_fd: int,
     argv: Sequence[str],
     environment: Mapping[str, str],
+    process_id: str | None = None,
 ) -> subprocess.Popen[bytes]:
-    """Start a process through the privileged helper, retaining FD identity until pinned.
+    """Start a process and wait for an acknowledgement from inside its sandbox.
 
-    The root-owned helper opens /proc/<Executor PID>/fd/<N> and pins that
-    Project Store workspace descriptor before acknowledging startup. The
-    systemd scope then bind-mounts the pinned descriptor at /workspace.
+    The root-owned helper pins /proc/<Executor PID>/fd/<N>, then systemd-run
+    creates the scope. workspace_exec acknowledges only after verifying the
+    system-manager restrictions and applying Landlock, immediately before
+    replacing itself with the requested command.
     """
     if not isinstance(environment, Mapping) or any(
         not isinstance(key, str)
@@ -180,7 +309,9 @@ def start_workspace_process(
         for key, value in environment.items()
     ):
         raise ValueError("Workspace process environment is invalid.")
-    command = workspace_launcher_argv(workspace_fd, argv)
+    if process_id is None:
+        process_id = secrets.token_urlsafe(18)
+    command = workspace_launcher_argv(workspace_fd, argv, process_id=process_id)
     child_environment = dict(environment)
     package_root = str(Path(__file__).resolve().parents[1])
     inherited_pythonpath = child_environment.get("PYTHONPATH", "")
@@ -195,18 +326,44 @@ def start_workspace_process(
         start_new_session=True,
         bufsize=0,
     )
+    def cleanup_failed_start() -> None:
+        termination_error: Exception | None = None
+        try:
+            _terminate_startup_process(process)
+        except Exception as exc:
+            termination_error = exc
+        try:
+            stop_workspace_scope(workspace_fd, process_id=process_id)
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "Workspace startup failed and scope cleanup could not be verified."
+            ) from cleanup_error
+        if termination_error is not None:
+            raise RuntimeError(
+                "Workspace startup helper did not exit after bounded cleanup."
+            ) from termination_error
+
     if process.stdout is None:
-        process.kill()
-        process.wait()
+        cleanup_failed_start()
         raise RuntimeError("Workspace sandbox helper did not expose its startup stream.")
-    acknowledgement = process.stdout.readline()
+
+    try:
+        acknowledgement = _read_startup_acknowledgement(
+            process.stdout,
+            timeout_seconds=_STARTUP_ACK_TIMEOUT_SECONDS,
+        )
+    except TimeoutError as exc:
+        cleanup_failed_start()
+        raise RuntimeError(
+            "Workspace sandbox helper startup acknowledgement timed out."
+        ) from exc
+    except Exception:
+        cleanup_failed_start()
+        raise
+
     if acknowledgement != _READY:
         detail = acknowledgement.decode("utf-8", errors="replace").strip()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+        cleanup_failed_start()
         raise RuntimeError(
             "Workspace sandbox helper failed before pinning the Project Store FD."
             + (f" {detail}" if detail else "")

@@ -193,6 +193,7 @@ jobs:
           set -euo pipefail
           /tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
 
+
       - name: Build candidate-bound component GO evidence
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}

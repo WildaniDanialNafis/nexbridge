@@ -19,7 +19,7 @@ from .project_store import ProjectStore
 from .project_store_client import ProjectStoreClient
 from .project_store_runtime import load_project_store_config
 from .project_store_service import ProjectStoreUnixServer
-from .workspace_process_launcher import validate_workspace_sandbox_helper
+from .workspace_process_launcher import reconcile_workspace_scopes, validate_workspace_sandbox_helper
 from .service_runtime import (
     load_grant_key,
     load_public_grant_key,
@@ -170,13 +170,17 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     # The actual policy is exercised against the first approved workspace before
     # any command grant is consumed.
     validate_workspace_sandbox_helper()
+    reconcile_workspace_scopes()
 
     project_store_client = ProjectStoreClient(
         socket_path=project_store_socket,
         workspace_socket_path=project_store_executor_socket,
         expected_uid=project_store_uid,
     )
-    process_table = WorkspaceProcessTable(history_path=state_dir / "workspace-processes.sqlite3")
+    process_table = WorkspaceProcessTable(
+        history_path=state_dir / "workspace-processes.sqlite3",
+        scopes_reconciled=True,
+    )
     controller = WorkspacePackageScriptController(
         project_store_client=project_store_client,
         executor_uid=executor_uid,

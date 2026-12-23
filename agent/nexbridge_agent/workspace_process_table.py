@@ -529,9 +529,12 @@ class WorkspaceProcessTable:
             return self._public(record)
 
         with record.lock:
+            failed_before_stop = (
+                record.status == "failed"
+                or (record.exit_code is not None and record.exit_code != 0)
+            )
             record.stop_requested = True
-            if record.status != "failed":
-                record.status = "stopping"
+            record.status = "stopping"
 
         try:
             self._persist_record(record)
@@ -557,8 +560,7 @@ class WorkspaceProcessTable:
 
         with record.lock:
             record.exit_code = process.returncode
-            if record.status != "failed":
-                record.status = "stopped"
+            record.status = "failed" if failed_before_stop or record.status == "failed" else "stopped"
 
         self._persist_record(record)
         return self._public(record)
@@ -615,9 +617,12 @@ class WorkspaceProcessTable:
                 continue
 
             with record.lock:
-                if record.status in {"running", "stopping"}:
-                    record.stop_requested = True
-                    record.status = "stopping"
+                failed_before_shutdown = (
+                    record.status == "failed"
+                    or (record.exit_code is not None and record.exit_code != 0)
+                )
+                record.stop_requested = True
+                record.status = "stopping"
 
             persist(record, "persist stopping state")
 
@@ -662,8 +667,8 @@ class WorkspaceProcessTable:
 
             with record.lock:
                 record.exit_code = process.returncode
-                if record.status not in {"failed", "completed"}:
-                    record.status = "interrupted"
+                if record.status != "failed":
+                    record.status = "failed" if failed_before_shutdown else "interrupted"
 
             persist(record, "persist final state")
 

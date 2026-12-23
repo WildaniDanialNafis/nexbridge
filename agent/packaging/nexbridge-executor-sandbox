@@ -669,13 +669,15 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
         # execing systemd-run. A concurrent stop/reconcile must not delete that
         # registration while the launcher is still creating the scope.
         deadline = time.monotonic() + _SCOPE_STARTUP_TIMEOUT
-        while _launcher_is_pending(registration) and time.monotonic() < deadline:
+        launcher_pending = _launcher_is_pending(registration)
+        while launcher_pending and time.monotonic() < deadline:
             time.sleep(0.05)
             load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
             if load_state != "not-found":
                 break
+            launcher_pending = _launcher_is_pending(registration)
         if load_state == "not-found":
-            if _launcher_is_pending(registration):
+            if launcher_pending:
                 fail("workspace scope startup did not settle before the stop deadline")
             if expected_cgroup.exists():
                 fail("unloaded workspace scope still has a cgroup directory")

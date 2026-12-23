@@ -213,7 +213,14 @@ class WorkspacePackageControllerTests(unittest.TestCase):
                 self.assertEqual(result["status"], "completed")
                 self.assertEqual(result["output"], "git output")
                 stop_scope.assert_called_once()
-                self.assertEqual(stop_scope.call_args.args[0], descriptor)
+                self.assertEqual(
+                    os.fstat(stop_scope.call_args.args[0]).st_ino,
+                    os.fstat(descriptor).st_ino,
+                )
+                self.assertEqual(
+                    os.fstat(stop_scope.call_args.args[0]).st_dev,
+                    os.fstat(descriptor).st_dev,
+                )
                 self.assertNotEqual(stop_scope.call_args.kwargs["process_id"], "operation_1234567890")
                 self.assertEqual(stop_scope.call_args.kwargs["grace_seconds"], 0)
             finally:

@@ -213,6 +213,8 @@ Before installing the units, verify the root helper is already installed from a 
 
 The runtime checks the helper, systemd-run, sudo trust chain, host user namespace, and that the Executor service has `NoNewPrivs: 0`. Child command scopes then set `NoNewPrivileges=yes` and `PrivateUsers=yes`. Do not set `NoNewPrivileges=yes` on the Executor service unit itself.
 
+When inspecting a process from inside a `PrivateUsers=yes` scope, host supplementary GIDs that are not mapped into that user namespace may be rendered as the overflow group (`nogroup`). That namespace-local display alone does not prove the host account lost its memberships. Verify the Executor's actual supplementary groups from the host (`id -nG nexbridge-executor`) and inspect the scope's UID/GID maps separately; do not add broader host group memberships merely to change the in-scope name.
+
 Install the three reviewed unit files under `/etc/systemd/system/` and validate them:
 
 ```bash

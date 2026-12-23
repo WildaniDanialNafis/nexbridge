@@ -183,6 +183,16 @@ class WorkspacePackageScriptController:
                 )
             except Exception as start_error:
                 try:
+                    scope_unverified = self.process_table.has_unverified_scope(identity=identity)
+                except Exception as cleanup_check_error:
+                    raise RuntimeError(
+                        "Executor failed to start and could not verify that its workspace scope is empty; workspace retained."
+                    ) from cleanup_check_error
+                if scope_unverified:
+                    raise RuntimeError(
+                        "Executor failed to start while its systemd scope cleanup remained unverified; workspace retained."
+                    ) from start_error
+                try:
                     self.project_store_client.release_workspace(workspace_id=workspace.workspace_id)
                 except Exception as cleanup_error:
                     raise RuntimeError("Executor failed to start and Project Store workspace cleanup also failed.") from cleanup_error

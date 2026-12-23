@@ -6,7 +6,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import stat
 import threading
 import time
@@ -62,12 +61,12 @@ class ProjectStoreError(RuntimeError):
 
 
 class ProjectStore:
-    """Filesystem snapshot/workspace primitives for the trusted Project Store.
+    """Trusted Project Store snapshots, workspaces, publication and recovery.
 
-    This module deliberately does not expose source paths to the Executor and
-    does not implement publication. The service boundary, authenticated IPC,
-    OS identity separation, durable transaction journal and atomic publisher
-    must be supplied before production use.
+    The service owns source access and private storage. Broker and Executor
+    clients receive opaque identities; the Executor receives only an
+    authenticated, ownership-checked workspace directory descriptor.
+    Publication is generation-checked and journaled before atomic exchange.
     """
 
     def __init__(
@@ -131,6 +130,179 @@ class ProjectStore:
             if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
                 raise PermissionError("Project Store internal directories must be private and service-owned.")
         self.recover_publications()
+        self._recover_orphaned_workspaces()
+
+    def _recover_orphaned_workspaces(self) -> None:
+        """Reconcile workspace materialization with its durable ownership record.
+
+        A workspace is renamed into its final directory before its ownership
+        record is committed. A process or host crash in that interval leaves
+        an unreachable directory. No Executor can have received its FD because
+        create_bound_workspace has not returned yet, so removing that directory
+        is safe. Conversely, malformed records or pending publication markers
+        are ambiguous and stop startup rather than trigger destructive cleanup.
+        """
+        workspaces_changed = False
+        records_changed = False
+        staging_changed = False
+
+        with self._workspace_lock:
+            for entry in list(os.scandir(self.workspaces_root)):
+                workspace_id = entry.name
+                if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                    raise ProjectStoreError("Workspace store contains an invalid entry name.")
+                info = entry.stat(follow_symlinks=False)
+                if (
+                    not stat.S_ISDIR(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or info.st_gid != self.workspace_gid
+                    or stat.S_IMODE(info.st_mode) != 0o770
+                ):
+                    raise ProjectStoreError("Workspace store contains an untrusted directory.")
+
+                record_path = self.workspace_records_root / f"{workspace_id}.json"
+                pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+                try:
+                    record = self._read_trusted_workspace_record(record_path)
+                except ProjectStoreError as exc:
+                    if isinstance(exc.__cause__, FileNotFoundError):
+                        # A missing ownership record is not proof that the workspace
+                        # was never handed to the Executor. Preserve the directory
+                        # and stop startup.
+                        raise ProjectStoreError(
+                            "Workspace ownership record is missing; recovery retained the workspace."
+                        ) from exc
+                    raise ProjectStoreError(
+                        "Workspace ownership record is corrupt or untrusted during recovery."
+                    ) from exc
+                expected_fields = {
+                    "version", "workspace_id", "project_id", "snapshot_id",
+                    "digest", "source_generation", "executor_uid", "state",
+                }
+                if (
+                    not isinstance(record, dict)
+                    or set(record) != expected_fields
+                    or type(record.get("version")) is not int
+                    or record.get("version") != 1
+                    or record.get("workspace_id") != workspace_id
+                    or record.get("state") not in {"created", "opened"}
+                    or type(record.get("executor_uid")) is not int
+                    or record["executor_uid"] <= 0
+                    or not isinstance(record.get("digest"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", record["digest"])
+                    or not isinstance(record.get("source_generation"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", record["source_generation"])
+                ):
+                    raise ProjectStoreError("Workspace ownership record fields are invalid during recovery.")
+                self._validate_project_id(record["project_id"])
+                self._validate_snapshot_id(record["snapshot_id"])
+
+            for entry in list(os.scandir(self.workspace_records_root)):
+                if entry.name.endswith(".pending-transaction"):
+                    workspace_id = entry.name[:-len(".pending-transaction")]
+                    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                        raise ProjectStoreError("Workspace pending-transaction marker name is invalid.")
+                    try:
+                        transaction_id = self._read_trusted_pending_transaction(
+                            self.workspace_records_root / entry.name
+                        )
+                        journal = self._read_publication_journal(transaction_id)
+                    except (OSError, UnicodeDecodeError, ValueError, ProjectStoreError) as exc:
+                        raise ProjectStoreError("Workspace pending-transaction marker is invalid.") from exc
+                    if journal is None or journal.get("workspace_id") != workspace_id:
+                        raise ProjectStoreError("Pending publication marker has no matching durable journal.")
+                    try:
+                        self._read_trusted_workspace_record(
+                            self.workspace_records_root / f"{workspace_id}.json"
+                        )
+                    except ProjectStoreError as exc:
+                        raise ProjectStoreError(
+                            "Pending publication marker has no ownership record."
+                        ) from exc
+                    continue
+                if entry.name.endswith(".json"):
+                    workspace_id = entry.name[:-5]
+                    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                        raise ProjectStoreError("Workspace ownership record name is invalid.")
+                    workspace_path = self.workspaces_root / workspace_id
+                    if workspace_path.exists() or workspace_path.is_symlink():
+                        continue
+                    record_path = self.workspace_records_root / entry.name
+                    try:
+                        stale_record = self._read_trusted_workspace_record(record_path)
+                    except ProjectStoreError as exc:
+                        raise ProjectStoreError(
+                            "Stale workspace record is corrupt or untrusted."
+                        ) from exc
+                    expected_fields = {
+                        "version", "workspace_id", "project_id", "snapshot_id",
+                        "digest", "source_generation", "executor_uid", "state",
+                    }
+                    if (
+                        not isinstance(stale_record, dict)
+                        or set(stale_record) != expected_fields
+                        or type(stale_record.get("version")) is not int
+                        or stale_record.get("version") != 1
+                        or stale_record.get("workspace_id") != workspace_id
+                        or stale_record.get("state") not in {"created", "opened"}
+                        or type(stale_record.get("executor_uid")) is not int
+                        or stale_record["executor_uid"] <= 0
+                        or not isinstance(stale_record.get("digest"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", stale_record["digest"])
+                        or not isinstance(stale_record.get("source_generation"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", stale_record["source_generation"])
+                    ):
+                        raise ProjectStoreError("Stale workspace record fields are invalid.")
+                    self._validate_project_id(stale_record["project_id"])
+                    self._validate_snapshot_id(stale_record["snapshot_id"])
+                    pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
+                    if pending_path.exists() or pending_path.is_symlink():
+                        raise ProjectStoreError("Missing workspace still has a pending publication marker.")
+                    # The directory may have been unlinked or moved while
+                    # an Executor still holds an open descriptor. A stale record
+                    # is ambiguous and must not be silently discarded.
+                    raise ProjectStoreError(
+                        "Workspace directory is missing while its ownership record remains; recovery stopped."
+                    )
+                if entry.name.startswith(".") and entry.name.endswith(".tmp"):
+                    if not re.fullmatch(r"\.[A-Za-z0-9_-]{16,64}\.[0-9a-f]{16}\.tmp", entry.name):
+                        raise ProjectStoreError("Workspace record temporary file name is invalid.")
+                    temporary_info = entry.stat(follow_symlinks=False)
+                    if (
+                        not stat.S_ISREG(temporary_info.st_mode)
+                        or temporary_info.st_uid != os.geteuid()
+                        or temporary_info.st_nlink != 1
+                        or stat.S_IMODE(temporary_info.st_mode) not in {0o400, 0o600}
+                    ):
+                        raise ProjectStoreError("Workspace record temporary file is not trusted.")
+                    (self.workspace_records_root / entry.name).unlink()
+                    records_changed = True
+                    continue
+                raise ProjectStoreError("Workspace records directory contains an unknown entry.")
+
+            for entry in list(os.scandir(self.staging_root)):
+                if not re.fullmatch(r"(?:snapshot|workspace)-[A-Za-z0-9_-]{16,64}", entry.name):
+                    raise ProjectStoreError("Project Store staging directory contains an unknown entry.")
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+                    raise ProjectStoreError("Project Store staging entry is not a service-owned directory.")
+                self._remove_staging(self.staging_root / entry.name)
+                staging_changed = True
+
+            for changed, directory in (
+                (workspaces_changed, self.workspaces_root),
+                (records_changed, self.workspace_records_root),
+                (staging_changed, self.staging_root),
+            ):
+                if changed:
+                    descriptor = os.open(
+                        directory,
+                        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                    )
+                    try:
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
 
     @staticmethod
     def _existing_directory(path: Path, label: str) -> Path:
@@ -178,6 +350,198 @@ class ProjectStore:
             os.close(descriptor)
             raise ProjectStoreError("Granted source project is not a directory.")
         return descriptor, info.st_dev
+
+    def _read_trusted_snapshot_metadata(self, path: Path) -> dict[str, object]:
+        """Read immutable snapshot metadata through one no-follow file descriptor."""
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        max_bytes = 64 * 1024
+        try:
+            descriptor = os.open(path, flags)
+        except OSError as exc:
+            raise ProjectStoreError("Approved snapshot metadata is unavailable or unsafe.") from exc
+
+        try:
+            before = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_nlink != 1
+                or before.st_uid != os.geteuid()
+                or stat.S_IMODE(before.st_mode) != 0o400
+                or before.st_size > max_bytes
+            ):
+                raise ProjectStoreError("Snapshot metadata is not a trusted immutable regular file.")
+
+            payload = bytearray()
+            while len(payload) <= max_bytes:
+                chunk = os.read(
+                    descriptor,
+                    min(_CHUNK_SIZE, max_bytes + 1 - len(payload)),
+                )
+                if not chunk:
+                    break
+                payload.extend(chunk)
+
+            after = os.fstat(descriptor)
+            if (
+                len(payload) > max_bytes
+                or before.st_dev != after.st_dev
+                or before.st_ino != after.st_ino
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns
+                or len(payload) != after.st_size
+            ):
+                raise ProjectStoreError("Snapshot metadata changed or exceeded its size limit while being read.")
+
+            try:
+                metadata = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Snapshot metadata is not valid UTF-8 JSON.") from exc
+
+            if not isinstance(metadata, dict):
+                raise ProjectStoreError("Snapshot metadata must contain a JSON object.")
+            return metadata
+        except OSError as exc:
+            raise ProjectStoreError("Approved snapshot metadata could not be read safely.") from exc
+        finally:
+            os.close(descriptor)
+
+    def _read_trusted_workspace_record(self, path: Path) -> dict[str, object]:
+        """Read a workspace ownership record from one pinned no-follow descriptor."""
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        try:
+            descriptor = os.open(path, flags)
+        except OSError as exc:
+            raise ProjectStoreError("Workspace ownership record is unavailable or unsafe.") from exc
+
+        try:
+            before = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_uid != os.geteuid()
+                or before.st_nlink != 1
+                or stat.S_IMODE(before.st_mode) != 0o400
+                or before.st_size > 4096
+            ):
+                raise ProjectStoreError("Workspace ownership record is not trusted.")
+
+            payload = bytearray()
+            while len(payload) <= 4096:
+                chunk = os.read(descriptor, min(_CHUNK_SIZE, 4097 - len(payload)))
+                if not chunk:
+                    break
+                payload.extend(chunk)
+
+            after = os.fstat(descriptor)
+            if (
+                len(payload) > 4096
+                or before.st_dev != after.st_dev
+                or before.st_ino != after.st_ino
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns
+                or len(payload) != after.st_size
+            ):
+                raise ProjectStoreError("Workspace ownership record changed or exceeded its size limit.")
+
+            try:
+                record = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Workspace ownership record is corrupt.") from exc
+
+            if not isinstance(record, dict):
+                raise ProjectStoreError("Workspace ownership record must be a JSON object.")
+            return record
+        except OSError as exc:
+            raise ProjectStoreError("Workspace ownership record could not be read safely.") from exc
+        finally:
+            os.close(descriptor)
+
+    def _read_trusted_pending_transaction(self, path: Path) -> str:
+        """Read a pending transaction marker from one pinned no-follow descriptor."""
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        try:
+            descriptor = os.open(path, flags)
+        except OSError as exc:
+            raise ProjectStoreError("Pending publication marker is unavailable or unsafe.") from exc
+
+        try:
+            before = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_uid != os.geteuid()
+                or before.st_nlink != 1
+                or stat.S_IMODE(before.st_mode) != 0o600
+                or before.st_size > 64
+            ):
+                raise ProjectStoreError("Pending publication marker is not trusted.")
+
+            payload = bytearray()
+            while len(payload) <= 64:
+                chunk = os.read(descriptor, min(_CHUNK_SIZE, 65 - len(payload)))
+                if not chunk:
+                    break
+                payload.extend(chunk)
+
+            after = os.fstat(descriptor)
+            if (
+                len(payload) > 64
+                or before.st_dev != after.st_dev
+                or before.st_ino != after.st_ino
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns
+                or len(payload) != after.st_size
+            ):
+                raise ProjectStoreError("Pending publication marker changed or exceeded its size limit.")
+
+            try:
+                transaction_id = payload.decode("ascii")
+            except UnicodeDecodeError as exc:
+                raise ProjectStoreError("Pending publication marker is not ASCII.") from exc
+
+            return self._validate_snapshot_id(transaction_id)
+        except OSError as exc:
+            raise ProjectStoreError("Pending publication marker could not be read safely.") from exc
+        finally:
+            os.close(descriptor)
+
+    def _pending_publication_exists(self, workspace_id: str) -> bool:
+        """Check a marker without following links; validate any existing entry."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ProjectStoreError("Workspace ID is invalid.")
+
+        name = f"{workspace_id}.pending-transaction"
+        directory_fd = os.open(
+            self.workspace_records_root,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            try:
+                os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return False
+        finally:
+            os.close(directory_fd)
+
+        # O_NOFOLLOW rejects a symlink; the reader pins and validates the file.
+        self._read_trusted_pending_transaction(self.workspace_records_root / name)
+        return True
 
     def _read_file(self, parent_fd: int, name: str, device: int) -> tuple[bytes, os.stat_result]:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -390,31 +754,124 @@ class ProjectStore:
         }
         return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
-    @staticmethod
-    def _remove_staging(path: Path) -> None:
-        if not path.exists():
-            return
-        for current, directories, files in os.walk(path, topdown=False, followlinks=False):
-            current_path = Path(current)
-            for name in files:
-                target = current_path / name
-                if not target.is_symlink():
-                    try:
-                        target.chmod(0o600)
-                    except OSError:
-                        pass
-            for name in directories:
-                target = current_path / name
-                if not target.is_symlink():
-                    try:
-                        target.chmod(0o700)
-                    except OSError:
-                        pass
+    def _remove_staging(self, path: Path) -> None:
+        """Remove one Project Store-owned tree without crossing trust boundaries.
+
+        The target must be a direct child of a configured staging/workspace
+        root or the source root. Traversal is descriptor-relative and rejects
+        symlinks, hard links, special files, mount crossings and ownership
+        changes. Any uncertainty aborts without deleting the remaining tree.
+        """
+        candidate = Path(path)
+        allowed_parents = {
+            self.staging_root,
+            self.workspaces_root,
+            self.source_root,
+        }
+        parent = candidate.parent
+        if parent not in allowed_parents or candidate.name in {"", ".", ".."}:
+            raise ProjectStoreError("Refusing to remove a path outside a configured Project Store root.")
+
+        parent_fd = os.open(
+            parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
             try:
-                current_path.chmod(0o700)
-            except OSError:
-                pass
-        shutil.rmtree(path)
+                root_info = os.stat(candidate.name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            if not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.geteuid():
+                raise ProjectStoreError("Refusing to remove an untrusted staging root.")
+            parent_mount_id = self._mount_id_for_fd(parent_fd)
+            if self._mount_id_at(parent_fd, candidate.name) != parent_mount_id:
+                raise ProjectStoreError("Refusing to remove a staging root on another mount.")
+            root_fd = os.open(
+                candidate.name,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                dir_fd=parent_fd,
+            )
+            try:
+                opened_root = os.fstat(root_fd)
+                if (opened_root.st_dev, opened_root.st_ino) != (root_info.st_dev, root_info.st_ino):
+                    raise ProjectStoreError("Staging root changed during safe removal.")
+                parent_info = os.fstat(parent_fd)
+                self._remove_tree_contents(
+                    root_fd,
+                    opened_root.st_dev,
+                    parent_mount_id,
+                    (parent_info.st_dev, parent_info.st_ino),
+                )
+                os.fchmod(root_fd, 0o700)
+            finally:
+                os.close(root_fd)
+            current = os.stat(candidate.name, dir_fd=parent_fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != (root_info.st_dev, root_info.st_ino):
+                raise ProjectStoreError("Staging root identity changed before removal.")
+            os.rmdir(candidate.name, dir_fd=parent_fd)
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+
+    def _remove_tree_contents(
+        self,
+        directory_fd: int,
+        device: int,
+        mount_id: int,
+        expected_parent: tuple[int, int],
+    ) -> None:
+        parent_fd = os.open(
+            "..",
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0),
+            dir_fd=directory_fd,
+        )
+        try:
+            actual_parent = os.fstat(parent_fd)
+            if (actual_parent.st_dev, actual_parent.st_ino) != expected_parent:
+                raise ProjectStoreError(
+                    "Staging directory was moved outside its expected parent during safe removal."
+                )
+        finally:
+            os.close(parent_fd)
+
+        for name in os.listdir(directory_fd):
+            metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if metadata.st_dev != device or self._mount_id_at(directory_fd, name) != mount_id:
+                raise ProjectStoreError("Refusing to remove an entry across a filesystem or mount boundary.")
+            if stat.S_ISDIR(metadata.st_mode):
+                child_fd = os.open(
+                    name,
+                    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    opened = os.fstat(child_fd)
+                    if (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
+                        raise ProjectStoreError("Staging directory changed during safe removal.")
+
+                    expected_parent_info = os.fstat(directory_fd)
+                    self._remove_tree_contents(
+                        child_fd,
+                        device,
+                        mount_id,
+                        (expected_parent_info.st_dev, expected_parent_info.st_ino),
+                    )
+                    os.fchmod(child_fd, 0o700)
+                finally:
+                    os.close(child_fd)
+                current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != (metadata.st_dev, metadata.st_ino):
+                    raise ProjectStoreError("Staging directory identity changed before removal.")
+                os.rmdir(name, dir_fd=directory_fd)
+            elif stat.S_ISREG(metadata.st_mode):
+                if metadata.st_nlink != 1:
+                    raise ProjectStoreError("Refusing to remove a hard-linked staging file.")
+                os.unlink(name, dir_fd=directory_fd)
+            else:
+                raise ProjectStoreError("Refusing to remove a symlink or special staging entry.")
+        os.fsync(directory_fd)
 
     def _copy_tree(self, source_fd: int, destination_fd: int, device: int, *, destination_gid: int | None = None) -> None:
         for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
@@ -577,14 +1034,7 @@ class ProjectStore:
         if snapshot.is_symlink() or not snapshot.is_dir():
             raise ProjectStoreError("Approved snapshot does not exist.")
         metadata_path = snapshot / "manifest.json"
-        info = metadata_path.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o400
-        ):
-            raise ProjectStoreError("Snapshot metadata is not immutable.")
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata = self._read_trusted_snapshot_metadata(metadata_path)
         if (
             metadata.get("version") != 1
             or metadata.get("project_id") != project_id
@@ -637,10 +1087,7 @@ class ProjectStore:
         if snapshot.is_symlink() or not snapshot.is_dir():
             raise ProjectStoreError("Approved snapshot does not exist.")
         metadata_path = snapshot / "manifest.json"
-        info = metadata_path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400:
-            raise ProjectStoreError("Snapshot metadata is not a private immutable regular file.")
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata = self._read_trusted_snapshot_metadata(metadata_path)
         if (
             metadata.get("snapshot_id") != snapshot_id
             or metadata.get("version") != 1
@@ -707,11 +1154,12 @@ class ProjectStore:
         source_generation: str,
         executor_uid: int,
     ) -> Workspace:
-        """Materialize a workspace and persist its trusted ownership binding.
+        """Materialize a workspace and durably persist its trusted ownership binding.
 
-        The returned object contains no filesystem path. The workspace remains
-        beneath the Project Store's private root until a separately verified
-        per-process access mechanism is implemented.
+        The returned object contains no filesystem path. The Executor can open
+        the workspace only through the authenticated FD-handoff endpoint after
+        this ownership record has been committed. Startup recovery removes a
+        workspace left behind if the process crashes before the record commit.
         """
         project_id = self._validate_project_id(project_id)
         snapshot_id = self._validate_snapshot_id(snapshot_id)
@@ -727,17 +1175,7 @@ class ProjectStore:
 
         snapshot_root = self.snapshots_root / snapshot_id
         metadata_path = snapshot_root / "manifest.json"
-        try:
-            info = metadata_path.lstat()
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_nlink != 1
-                or stat.S_IMODE(info.st_mode) != 0o400
-            ):
-                raise ProjectStoreError("Snapshot metadata is not immutable.")
-            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ProjectStoreError("Approved snapshot metadata is unavailable.") from exc
+        metadata = self._read_trusted_snapshot_metadata(metadata_path)
         if (
             metadata.get("version") != 1
             or metadata.get("project_id") != project_id
@@ -804,6 +1242,33 @@ class ProjectStore:
         return record
 
     def open_bound_workspace_fd(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        snapshot_id: str,
+        digest: str,
+        source_generation: str,
+        executor_uid: int,
+    ) -> int:
+        """Serialize FD handoff against workspace abort and release.
+
+        Lock order: publication operations may acquire _publication_lock
+        before this method acquires _workspace_lock. Workspace lifecycle
+        operations must not acquire _publication_lock while holding
+        _workspace_lock.
+        """
+        with self._workspace_lock:
+            return self._open_bound_workspace_fd_unlocked(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                snapshot_id=snapshot_id,
+                digest=digest,
+                source_generation=source_generation,
+                executor_uid=executor_uid,
+            )
+
+    def _open_bound_workspace_fd_unlocked(
         self,
         *,
         workspace_id: str,
@@ -928,18 +1393,11 @@ class ProjectStore:
             raise ValueError("Workspace Executor identity is invalid.")
         record_path = self.workspace_records_root / f"{workspace_id}.json"
         try:
-            info = record_path.lstat()
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_nlink != 1
-                or stat.S_IMODE(info.st_mode) != 0o400
-            ):
-                raise ProjectStoreError("Workspace ownership record is not immutable.")
-            record = json.loads(record_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return False
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+            record = self._read_trusted_workspace_record(record_path)
+        except ProjectStoreError as exc:
+            if isinstance(exc.__cause__, FileNotFoundError):
+                return False
+            raise
         if (
             record.get("version") != 1
             or record.get("workspace_id") != workspace_id
@@ -949,10 +1407,14 @@ class ProjectStore:
             raise ProjectStoreError("Workspace ownership record is invalid.")
         if record["executor_uid"] != executor_uid:
             raise PermissionError("Workspace is not assigned to this Executor identity.")
+        if record["state"] == "opened":
+            # Project Store has no trusted attestation from the root-owned
+            # systemd scope controller. An Executor UID or caller assertion
+            # alone cannot prove that descendants released every workspace FD.
+            return False
 
         workspace_path = self.workspaces_root / workspace_id
-        pending_transaction = self.workspace_records_root / f"{workspace_id}.pending-transaction"
-        if pending_transaction.exists() or pending_transaction.is_symlink():
+        if self._pending_publication_exists(workspace_id):
             return False
         if workspace_path.is_symlink():
             raise ProjectStoreError("Workspace path is not a real directory.")
@@ -1030,14 +1492,13 @@ class ProjectStore:
         with self._workspace_lock:
             record_path = self.workspace_records_root / f"{workspace_id}.json"
             try:
-                info = record_path.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o400:
-                    raise ProjectStoreError("Workspace ownership record is not immutable.")
-                record = json.loads(record_path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
-                return False
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+                record = self._read_trusted_workspace_record(record_path)
+            except ProjectStoreError as exc:
+                if isinstance(exc.__cause__, FileNotFoundError):
+                    return False
+                raise ProjectStoreError(
+                    "Workspace ownership record is unavailable or untrusted."
+                ) from exc
             if record.get("workspace_id") != workspace_id or record.get("state") != "created" or record.get("project_id") not in allowed_projects:
                 raise PermissionError("Broker may abort only its allowlisted workspace before Executor opens it.")
             executor_uid = record.get("executor_uid")
@@ -1048,7 +1509,99 @@ class ProjectStore:
                 executor_uid=executor_uid,
             )
 
+    def _validate_publication_journal_record(
+        self, transaction_id: str, record: dict[str, object]
+    ) -> dict[str, object]:
+        """Validate every persisted identity and path component before recovery."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", transaction_id):
+            raise ProjectStoreError("Publication journal filename identity is invalid.")
+        if not isinstance(record, dict):
+            raise ProjectStoreError("Publication journal must contain an object.")
+        required = {
+            "transaction_id", "workspace_id", "project_id", "snapshot_id",
+            "digest", "source_generation", "process_id", "executor_uid",
+            "execution_status", "state",
+        }
+        optional = {
+            "workspace_digest", "reason", "stage_name", "original_inode",
+            "created_at_ns", "stage_inode", "source_inode", "retained_name",
+            "recovery", "workspace_cleanup_pending",
+        }
+        if not required.issubset(record) or set(record) - required - optional:
+            raise ProjectStoreError("Publication journal fields are invalid.")
+        if record.get("transaction_id") != transaction_id:
+            raise ProjectStoreError("Publication journal transaction identity is invalid.")
+        workspace_id = record.get("workspace_id")
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ProjectStoreError("Publication journal workspace identity is invalid.")
+        try:
+            self._validate_project_id(record.get("project_id"))
+            self._validate_snapshot_id(record.get("snapshot_id"))
+        except (TypeError, ValueError) as exc:
+            raise ProjectStoreError("Publication journal project or snapshot identity is invalid.") from exc
+        for key in ("digest", "source_generation"):
+            value = record.get(key)
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ProjectStoreError(f"Publication journal {key} is invalid.")
+        if "workspace_digest" in record and (
+            not isinstance(record["workspace_digest"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", record["workspace_digest"])
+        ):
+            raise ProjectStoreError("Publication journal workspace digest is invalid.")
+        process_id = record.get("process_id")
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", process_id):
+            raise ProjectStoreError("Publication journal process identity is invalid.")
+        if type(record.get("executor_uid")) is not int or record["executor_uid"] <= 0:
+            raise ProjectStoreError("Publication journal Executor identity is invalid.")
+        execution_status = record.get("execution_status")
+        if not isinstance(execution_status, str) or execution_status not in {"completed", "failed", "stopped"}:
+            raise ProjectStoreError("Publication journal execution status is invalid.")
+        state = record.get("state")
+        if not isinstance(state, str) or state not in {"conflict", "copying", "prepared", "swapped", "committed", "failed", "needs_review"}:
+            raise ProjectStoreError("Publication journal state is invalid.")
+        if "reason" in record and (not isinstance(record["reason"], str) or len(record["reason"]) > 256):
+            raise ProjectStoreError("Publication journal reason is invalid.")
+        if "recovery" in record and (not isinstance(record["recovery"], str) or len(record["recovery"]) > 128):
+            raise ProjectStoreError("Publication journal recovery metadata is invalid.")
+        if "workspace_cleanup_pending" in record and type(record["workspace_cleanup_pending"]) is not bool:
+            raise ProjectStoreError("Publication journal cleanup marker is invalid.")
+
+        has_stage = "stage_name" in record
+        if state in {"copying", "prepared", "swapped", "committed"} and not has_stage:
+            raise ProjectStoreError("Publication journal staging identity is missing.")
+        if state in {"copying", "prepared", "swapped", "committed"} and (
+            "original_inode" not in record or "created_at_ns" not in record
+        ):
+            raise ProjectStoreError("Publication journal original generation identity is incomplete.")
+        if has_stage:
+            expected_stage = f".nexbridge-stage-{transaction_id}"
+            if record["stage_name"] != expected_stage:
+                raise ProjectStoreError("Publication journal staging path is invalid.")
+        if state in {"prepared", "swapped", "committed"}:
+            if "stage_inode" not in record or "source_inode" not in record:
+                raise ProjectStoreError("Publication journal exchanged generation identity is incomplete.")
+            if record.get("retained_name") != f"old-{transaction_id}":
+                raise ProjectStoreError("Publication journal retained path is invalid.")
+            for key in ("original_inode", "stage_inode", "source_inode"):
+                value = record.get(key)
+                if (
+                    not isinstance(value, list)
+                    or len(value) != 2
+                    or any(type(part) is not int or part < 0 for part in value)
+                ):
+                    raise ProjectStoreError(f"Publication journal {key} is invalid.")
+        elif "retained_name" in record and record["retained_name"] != f"old-{transaction_id}":
+            raise ProjectStoreError("Publication journal retained path is invalid.")
+        if "original_inode" in record:
+            value = record["original_inode"]
+            if not isinstance(value, list) or len(value) != 2 or any(type(part) is not int or part < 0 for part in value):
+                raise ProjectStoreError("Publication journal original inode is invalid.")
+        if "created_at_ns" in record and (type(record["created_at_ns"]) is not int or record["created_at_ns"] <= 0):
+            raise ProjectStoreError("Publication journal creation timestamp is invalid.")
+        return record
+
     def _write_publication_journal(self, transaction_id: str, record: dict[str, object]) -> None:
+        self._validate_publication_journal_record(transaction_id, record)
         final = self.transactions_root / f"{transaction_id}.json"
         temporary = self.transactions_root / f".{transaction_id}.{secrets.token_hex(8)}.tmp"
         descriptor = os.open(
@@ -1077,20 +1630,58 @@ class ProjectStore:
             os.close(directory_fd)
 
     def _read_publication_journal(self, transaction_id: str) -> dict[str, object] | None:
+        if not isinstance(transaction_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", transaction_id):
+            raise ProjectStoreError("Publication journal lookup identity is invalid.")
+
         path = self.transactions_root / f"{transaction_id}.json"
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         try:
-            info = path.lstat()
+            descriptor = os.open(path, flags)
         except FileNotFoundError:
             return None
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
-            raise ProjectStoreError("Publication journal ownership or permissions are not trusted.")
+        except OSError as exc:
+            raise ProjectStoreError("Publication journal is unavailable or not a trusted regular file.") from exc
+
+        max_bytes = 64 * 1024
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+            info = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > max_bytes
+            ):
+                raise ProjectStoreError("Publication journal ownership, size, or permissions are not trusted.")
+
+            payload = bytearray()
+            while len(payload) <= max_bytes:
+                chunk = os.read(
+                    descriptor,
+                    min(8192, max_bytes + 1 - len(payload)),
+                )
+                if not chunk:
+                    break
+                payload.extend(chunk)
+
+            if len(payload) > max_bytes:
+                raise ProjectStoreError("Publication journal exceeds the maximum allowed size.")
+
+            try:
+                record = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ProjectStoreError("Publication journal is corrupt or unavailable.") from exc
+        except OSError as exc:
             raise ProjectStoreError("Publication journal is corrupt or unavailable.") from exc
-        if not isinstance(record, dict) or record.get("transaction_id") != transaction_id:
-            raise ProjectStoreError("Publication journal identity is invalid.")
-        return record
+        finally:
+            os.close(descriptor)
+
+        return self._validate_publication_journal_record(transaction_id, record)
 
     def _exchange_project_directories(self, source_root_fd: int, project_id: str, stage_name: str) -> None:
         libc = ctypes.CDLL(None, use_errno=True)
@@ -1129,12 +1720,32 @@ class ProjectStore:
         os.fchmod(descriptor, 0o2770)
         return descriptor
 
-    def _remove_pending_publication(self, workspace_id: str) -> None:
+    def _remove_pending_publication(
+        self, workspace_id: str, transaction_id: str
+    ) -> None:
+        if not isinstance(workspace_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{16,64}", workspace_id
+        ):
+            raise ProjectStoreError("Pending publication workspace identity is invalid.")
+        if not isinstance(transaction_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{16,64}", transaction_id
+        ):
+            raise ProjectStoreError("Pending publication transaction identity is invalid.")
+
         marker = self.workspace_records_root / f"{workspace_id}.pending-transaction"
         try:
-            marker.unlink()
-        except FileNotFoundError:
-            return
+            actual_transaction_id = self._read_trusted_pending_transaction(marker)
+        except ProjectStoreError as exc:
+            if isinstance(exc.__cause__, FileNotFoundError):
+                return
+            raise
+
+        if actual_transaction_id != transaction_id:
+            raise ProjectStoreError(
+                "Pending publication marker belongs to a different transaction."
+            )
+
+        marker.unlink()
         directory_fd = os.open(
             self.workspace_records_root,
             os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
@@ -1147,19 +1758,33 @@ class ProjectStore:
     def recover_publications(self) -> list[dict[str, object]]:
         recovered: list[dict[str, object]] = []
         with self._publication_lock:
+            # Validate the complete journal set before opening paths for recovery
+            # mutations. A later corrupt journal must not be discovered only
+            # after an earlier transaction has already been moved or deleted.
+            journals: list[tuple[str, dict[str, object]]] = []
+            for journal_path in sorted(self.transactions_root.iterdir(), key=lambda item: item.name):
+                if not journal_path.name.endswith(".json"):
+                    raise ProjectStoreError("Publication transaction directory contains an unknown entry.")
+                transaction_id = journal_path.name[:-5]
+                record = self._read_publication_journal(transaction_id)
+                if record is not None:
+                    journals.append((transaction_id, record))
+
             source_root_fd = os.open(
                 self.source_root,
                 os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
             )
             try:
-                for journal_path in sorted(self.transactions_root.glob("*.json")):
-                    transaction_id = self._validate_snapshot_id(journal_path.stem)
-                    record = self._read_publication_journal(transaction_id)
-                    if record is None:
-                        continue
+                for transaction_id, record in journals:
                     state = record.get("state")
                     if state == "committed":
-                        # Keep the immutable workspace and its ownership record for recovery and audit.
+                        # Publication is durable. A crash may have happened
+                        # after the committed journal was fsynced but before
+                        # the pending-workspace marker was removed.
+                        workspace_id = record.get("workspace_id")
+                        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+                            raise ProjectStoreError("Committed publication workspace identity is invalid.")
+                        self._remove_pending_publication(workspace_id, transaction_id)
                         continue
                     if state in {"conflict", "failed", "needs_review"}:
                         continue
@@ -1171,19 +1796,15 @@ class ProjectStore:
                     retained_name = str(record.get("retained_name", ""))
                     retained_path = self.source_root / ".nexbridge-retained" / retained_name if retained_name else None
                     if state == "copying":
-                        if stage_path.exists() and not stage_path.is_symlink():
+                        if stage_path.exists() or stage_path.is_symlink():
                             self._remove_staging(stage_path)
+                        # Publication recovery cannot prove that the Executor's
+                        # systemd scope is empty. Retain its workspace and the
+                        # pending marker; never call release_bound_workspace here.
                         record["state"] = "failed"
                         record["recovery"] = "discarded-incomplete-stage"
+                        record["workspace_cleanup_pending"] = True
                         self._write_publication_journal(transaction_id, record)
-                        self._remove_pending_publication(str(record["workspace_id"]))
-                        executor_uid = record.get("executor_uid")
-                        if type(executor_uid) is int:
-                            record["workspace_cleanup_pending"] = not self.release_bound_workspace(
-                                workspace_id=str(record["workspace_id"]),
-                                executor_uid=executor_uid,
-                            )
-                            self._write_publication_journal(transaction_id, record)
                         recovered.append(record)
                         continue
                     if state not in {"prepared", "swapped"}:
@@ -1218,7 +1839,7 @@ class ProjectStore:
                         record["state"] = "failed"
                         record["recovery"] = "exchange-not-performed"
                         self._write_publication_journal(transaction_id, record)
-                        self._remove_pending_publication(str(record["workspace_id"]))
+                        self._remove_pending_publication(str(record["workspace_id"]), transaction_id)
                         recovered.append(record)
                         continue
                     if state == "prepared" and not exchanged:
@@ -1231,32 +1852,140 @@ class ProjectStore:
                         record["state"] = "swapped"
                         self._write_publication_journal(transaction_id, record)
                     if record.get("state") == "swapped":
+                        expected_published_inode = record.get("source_inode")
+                        try:
+                            published_info = os.stat(
+                                project_id,
+                                dir_fd=source_root_fd,
+                                follow_symlinks=False,
+                            )
+                        except FileNotFoundError as exc:
+                            raise ProjectStoreError(
+                                "Swapped publication has no active project generation."
+                            ) from exc
+                        if (
+                            not stat.S_ISDIR(published_info.st_mode)
+                            or published_info.st_uid != os.geteuid()
+                            or published_info.st_gid != self.project_write_gid
+                            or stat.S_IMODE(published_info.st_mode) != 0o770
+                            or expected_published_inode
+                            != [published_info.st_dev, published_info.st_ino]
+                        ):
+                            raise ProjectStoreError(
+                                "Swapped publication active project generation identity is not trusted."
+                            )
+
                         retained_fd = self._ensure_retained_root(source_root_fd)
                         try:
-                            if stage_path.exists() and not stage_path.is_symlink():
+                            try:
+                                stage_info = os.stat(
+                                    stage_name,
+                                    dir_fd=source_root_fd,
+                                    follow_symlinks=False,
+                                )
+                            except FileNotFoundError:
+                                stage_info = None
+
+                            if stage_info is not None:
+                                original_inode = record.get("original_inode")
+                                if (
+                                    not stat.S_ISDIR(stage_info.st_mode)
+                                    or stage_info.st_uid != os.geteuid()
+                                    or original_inode != [
+                                        stage_info.st_dev,
+                                        stage_info.st_ino,
+                                    ]
+                                ):
+                                    raise ProjectStoreError(
+                                        "Staging generation type, owner, or inode identity is not trusted."
+                                    )
+
                                 if not retained_name:
                                     retained_name = f"old-{transaction_id}"
                                     record["retained_name"] = retained_name
+
+                                try:
+                                    os.stat(
+                                        retained_name,
+                                        dir_fd=retained_fd,
+                                        follow_symlinks=False,
+                                    )
+                                except FileNotFoundError:
+                                    pass
+                                else:
+                                    raise ProjectStoreError(
+                                        "Retained generation destination already exists."
+                                    )
+
                                 os.rename(
                                     stage_name,
                                     retained_name,
                                     src_dir_fd=source_root_fd,
                                     dst_dir_fd=retained_fd,
                                 )
-                            elif retained_path is None or not retained_path.exists():
-                                record["state"] = "needs_review"
-                                record["recovery"] = "previous-generation-missing"
-                                self._write_publication_journal(transaction_id, record)
-                                recovered.append(record)
-                                continue
+
+                            else:
+                                if not retained_name:
+                                    raise ProjectStoreError(
+                                        "Retained generation identity is missing."
+                                    )
+
+                                try:
+                                    retained_info = os.stat(
+                                        retained_name,
+                                        dir_fd=retained_fd,
+                                        follow_symlinks=False,
+                                    )
+                                except FileNotFoundError as exc:
+                                    record["state"] = "needs_review"
+                                    record["recovery"] = "previous-generation-missing"
+                                    self._write_publication_journal(transaction_id, record)
+                                    recovered.append(record)
+                                    continue
+
+                                original_inode = record.get("original_inode")
+                                if (
+                                    not stat.S_ISDIR(retained_info.st_mode)
+                                    or retained_info.st_uid != os.geteuid()
+                                    or original_inode != [
+                                        retained_info.st_dev,
+                                        retained_info.st_ino,
+                                    ]
+                                ):
+                                    raise ProjectStoreError(
+                                        "Retained generation type, owner, or inode identity is not trusted."
+                                    )
+
                             os.fsync(retained_fd)
                         finally:
                             os.close(retained_fd)
                         os.fsync(source_root_fd)
+                        try:
+                            confirmed_published_info = os.stat(
+                                project_id,
+                                dir_fd=source_root_fd,
+                                follow_symlinks=False,
+                            )
+                        except FileNotFoundError as exc:
+                            raise ProjectStoreError(
+                                "Published project generation disappeared before recovery commit."
+                            ) from exc
+                        if (
+                            not stat.S_ISDIR(confirmed_published_info.st_mode)
+                            or confirmed_published_info.st_uid != os.geteuid()
+                            or confirmed_published_info.st_gid != self.project_write_gid
+                            or stat.S_IMODE(confirmed_published_info.st_mode) != 0o770
+                            or expected_published_inode
+                            != [confirmed_published_info.st_dev, confirmed_published_info.st_ino]
+                        ):
+                            raise ProjectStoreError(
+                                "Published project generation changed before recovery commit."
+                            )
+
                         record["state"] = "committed"
                         record["recovery"] = "completed-after-restart"
                         self._write_publication_journal(transaction_id, record)
-                        self._remove_pending_publication(str(record["workspace_id"]))
+                        self._remove_pending_publication(str(record["workspace_id"]), transaction_id)
                         recovered.append(record)
             finally:
                 os.close(source_root_fd)
@@ -1330,12 +2059,11 @@ class ProjectStore:
 
             record_path = self.workspace_records_root / f"{workspace_id}.json"
             try:
-                record_info = record_path.lstat()
-                if not stat.S_ISREG(record_info.st_mode) or record_info.st_nlink != 1 or stat.S_IMODE(record_info.st_mode) != 0o400:
-                    raise ProjectStoreError("Workspace ownership record is not immutable.")
-                workspace_record = json.loads(record_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ProjectStoreError("Workspace ownership record is unavailable.") from exc
+                workspace_record = self._read_trusted_workspace_record(record_path)
+            except ProjectStoreError as exc:
+                raise ProjectStoreError(
+                    "Workspace ownership record is unavailable or untrusted."
+                ) from exc
             expected_record = {
                 "workspace_id": workspace_id,
                 "project_id": project_id,
@@ -1433,7 +2161,7 @@ class ProjectStore:
                 latest_generation = self._source_generation(os.fstat(source_fd), latest_entries)
                 if latest_generation != source_generation:
                     self._remove_staging(self.source_root / stage_name)
-                    self._remove_pending_publication(workspace_id)
+                    self._remove_pending_publication(workspace_id, transaction_id)
                     conflict = dict(identity)
                     conflict.update({"state": "conflict", "reason": "source-generation-changed-before-exchange"})
                     self._write_publication_journal(transaction_id, conflict)
@@ -1455,7 +2183,7 @@ class ProjectStore:
                 committed = dict(swapped)
                 committed["state"] = "committed"
                 self._write_publication_journal(transaction_id, committed)
-                self._remove_pending_publication(workspace_id)
+                self._remove_pending_publication(workspace_id, transaction_id)
                 result = self.publication_status(transaction_id=transaction_id)
                 result["execution_status"] = execution_status
                 result["publication_status"] = "published"
@@ -1482,7 +2210,7 @@ class ProjectStore:
                     stage_path = self.source_root / stage_name
                     if stage_path.exists() and not stage_path.is_symlink():
                         self._remove_staging(stage_path)
-                    self._remove_pending_publication(workspace_id)
+                    self._remove_pending_publication(workspace_id, transaction_id)
                     failed = dict(identity)
                     failed.update({"state": "failed", "reason": "publication-operation-failed"})
                     self._write_publication_journal(transaction_id, failed)

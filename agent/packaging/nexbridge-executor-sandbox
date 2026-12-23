@@ -792,7 +792,7 @@ def main() -> None:
     argv = sys.argv[separator + 1:]
     _register_scope(process_id, _workspace_id, executor_uid, pinned_fd)
     command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id=process_id)
-    os.execv(_SYSTEMD_RUN, command)
+    os.execv(command[0], command)
 
 if __name__ == "__main__":
     main()

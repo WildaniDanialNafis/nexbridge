@@ -60,13 +60,17 @@ class WorkspaceProcessTable:
         max_active: int = _MAX_ACTIVE,
         max_runtime_seconds: int = _MAX_RUNTIME_SECONDS,
         history_path: Path | None = None,
+        scopes_reconciled: bool = False,
     ):
         if type(max_active) is not int or not 1 <= max_active <= _MAX_ACTIVE:
             raise ValueError("Workspace process active limit is invalid.")
         if type(max_runtime_seconds) is not int or not 1 <= max_runtime_seconds <= _MAX_RUNTIME_SECONDS:
             raise ValueError("Workspace process runtime limit is invalid.")
+        if type(scopes_reconciled) is not bool:
+            raise ValueError("Workspace scope reconciliation state is invalid.")
         self.max_active = max_active
         self.max_runtime_seconds = max_runtime_seconds
+        self.scopes_reconciled = scopes_reconciled
         self.history_path = Path(history_path) if history_path is not None else None
         self._records: dict[str, _WorkspaceRecord] = {}
         self._lock = threading.RLock()
@@ -192,7 +196,11 @@ class WorkspaceProcessTable:
                 ):
                     raise RuntimeError("Workspace process history output entry is invalid.")
                 output.append((item["sequence"], item["line"]))
-            recovered_status = "stopping" if status in {"running", "stopping"} else status
+            recovered_status = (
+                "interrupted"
+                if self.scopes_reconciled and status in {"running", "stopping"}
+                else ("stopping" if status in {"running", "stopping"} else status)
+            )
             record = _WorkspaceRecord(
                 process_id=process_id,
                 identity=identity,

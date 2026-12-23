@@ -245,11 +245,12 @@ def start_workspace_process(
     environment: Mapping[str, str],
     process_id: str | None = None,
 ) -> subprocess.Popen[bytes]:
-    """Start a process through the privileged helper, retaining FD identity until pinned.
+    """Start a process and wait for an acknowledgement from inside its sandbox.
 
-    The root-owned helper opens /proc/<Executor PID>/fd/<N> and pins that
-    Project Store workspace descriptor before acknowledging startup. The
-    systemd scope then bind-mounts the pinned descriptor at /workspace.
+    The root-owned helper pins /proc/<Executor PID>/fd/<N>, then systemd-run
+    creates the scope. workspace_exec acknowledges only after verifying the
+    system-manager restrictions and applying Landlock, immediately before
+    replacing itself with the requested command.
     """
     if not isinstance(environment, Mapping) or any(
         not isinstance(key, str)

@@ -232,9 +232,11 @@ def reconcile_workspace_scopes() -> None:
         )
 
 
-def stop_workspace_scope(workspace_fd: int, *, process_id: str) -> None:
+def stop_workspace_scope(workspace_fd: int, *, process_id: str, grace_seconds: float = 3.0) -> None:
     """Ask the root helper to stop one workspace-bound systemd scope and verify its cgroup is empty."""
-    command = _helper_prefix(workspace_fd, mode="--stop", process_id=process_id)
+    if isinstance(grace_seconds, bool) or not isinstance(grace_seconds, (int, float)) or not 0 <= grace_seconds <= 10:
+        raise ValueError("Workspace scope stop grace period is invalid.")
+    command = [*_helper_prefix(workspace_fd, mode="--stop", process_id=process_id), "--grace-ms", str(round(grace_seconds * 1000))]
     try:
         result = subprocess.run(
             command,

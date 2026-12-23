@@ -337,7 +337,7 @@ class WorkspaceProcessTable:
                     process.wait(timeout=5)
                 except Exception as cleanup_error:
                     with record.lock:
-                        record.status = "failed"
+                        record.status = "stopping"
                     raise RuntimeError(
                         "Workspace history failed and scope cleanup could not be verified."
                     ) from cleanup_error
@@ -395,15 +395,16 @@ class WorkspaceProcessTable:
         except Exception:
             # Publish failure before attempting cleanup: signalling or history
             # failures must not prevent the in-memory terminal state.
-            with record.lock:
-                record.status = "failed"
-
             try:
                 self._stop_scope(record)
             except Exception:
-                # The failed status is visible, but cleanup is not claimed as
-                # complete unless the root helper verifies an empty cgroup.
-                pass
+                # Keep a non-terminal state when the root helper cannot prove
+                # the complete scope is empty.
+                with record.lock:
+                    record.status = "stopping"
+            else:
+                with record.lock:
+                    record.status = "failed"
 
             try:
                 self._persist_record(record)
@@ -454,7 +455,7 @@ class WorkspaceProcessTable:
                 code = process.wait(timeout=5)
             except Exception:
                 with record.lock:
-                    record.status = "failed"
+                    record.status = "stopping"
                     record.exit_code = process.poll()
                 try:
                     self._persist_record(record)

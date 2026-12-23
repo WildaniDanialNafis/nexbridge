@@ -1303,7 +1303,92 @@ class ProjectStore:
                 executor_uid=executor_uid,
             )
 
+    def _validate_publication_journal_record(
+        self, transaction_id: str, record: dict[str, object]
+    ) -> dict[str, object]:
+        """Validate every persisted identity and path component before recovery."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", transaction_id):
+            raise ProjectStoreError("Publication journal filename identity is invalid.")
+        if not isinstance(record, dict):
+            raise ProjectStoreError("Publication journal must contain an object.")
+        required = {
+            "transaction_id", "workspace_id", "project_id", "snapshot_id",
+            "digest", "source_generation", "process_id", "executor_uid",
+            "execution_status", "state",
+        }
+        optional = {
+            "workspace_digest", "reason", "stage_name", "original_inode",
+            "created_at_ns", "stage_inode", "source_inode", "retained_name",
+            "recovery", "workspace_cleanup_pending",
+        }
+        if not required.issubset(record) or set(record) - required - optional:
+            raise ProjectStoreError("Publication journal fields are invalid.")
+        if record.get("transaction_id") != transaction_id:
+            raise ProjectStoreError("Publication journal transaction identity is invalid.")
+        workspace_id = record.get("workspace_id")
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ProjectStoreError("Publication journal workspace identity is invalid.")
+        try:
+            self._validate_project_id(record.get("project_id"))
+            self._validate_snapshot_id(record.get("snapshot_id"))
+        except (TypeError, ValueError) as exc:
+            raise ProjectStoreError("Publication journal project or snapshot identity is invalid.") from exc
+        for key in ("digest", "source_generation"):
+            value = record.get(key)
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ProjectStoreError(f"Publication journal {key} is invalid.")
+        if "workspace_digest" in record and (
+            not isinstance(record["workspace_digest"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", record["workspace_digest"])
+        ):
+            raise ProjectStoreError("Publication journal workspace digest is invalid.")
+        process_id = record.get("process_id")
+        if not isinstance(process_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", process_id):
+            raise ProjectStoreError("Publication journal process identity is invalid.")
+        if type(record.get("executor_uid")) is not int or record["executor_uid"] <= 0:
+            raise ProjectStoreError("Publication journal Executor identity is invalid.")
+        if record.get("execution_status") not in {"completed", "failed", "stopped"}:
+            raise ProjectStoreError("Publication journal execution status is invalid.")
+        state = record.get("state")
+        if state not in {"conflict", "copying", "prepared", "swapped", "committed", "failed", "needs_review"}:
+            raise ProjectStoreError("Publication journal state is invalid.")
+        if "reason" in record and (not isinstance(record["reason"], str) or len(record["reason"]) > 256):
+            raise ProjectStoreError("Publication journal reason is invalid.")
+        if "recovery" in record and (not isinstance(record["recovery"], str) or len(record["recovery"]) > 128):
+            raise ProjectStoreError("Publication journal recovery metadata is invalid.")
+        if "workspace_cleanup_pending" in record and type(record["workspace_cleanup_pending"]) is not bool:
+            raise ProjectStoreError("Publication journal cleanup marker is invalid.")
+
+        has_stage = "stage_name" in record
+        if state in {"copying", "prepared", "swapped", "committed"} and not has_stage:
+            raise ProjectStoreError("Publication journal staging identity is missing.")
+        if has_stage:
+            expected_stage = f".nexbridge-stage-{transaction_id}"
+            if record["stage_name"] != expected_stage:
+                raise ProjectStoreError("Publication journal staging path is invalid.")
+        if state in {"prepared", "swapped", "committed"}:
+            if record.get("retained_name") != f"old-{transaction_id}":
+                raise ProjectStoreError("Publication journal retained path is invalid.")
+            for key in ("original_inode", "stage_inode", "source_inode"):
+                value = record.get(key)
+                if (
+                    not isinstance(value, list)
+                    or len(value) != 2
+                    or any(type(part) is not int or part < 0 for part in value)
+                ):
+                    raise ProjectStoreError(f"Publication journal {key} is invalid.")
+        elif "retained_name" in record and record["retained_name"] != f"old-{transaction_id}":
+            raise ProjectStoreError("Publication journal retained path is invalid.")
+        if "original_inode" in record:
+            value = record["original_inode"]
+            if not isinstance(value, list) or len(value) != 2 or any(type(part) is not int or part < 0 for part in value):
+                raise ProjectStoreError("Publication journal original inode is invalid.")
+        if "created_at_ns" in record and (type(record["created_at_ns"]) is not int or record["created_at_ns"] <= 0):
+            raise ProjectStoreError("Publication journal creation timestamp is invalid.")
+        return record
+
     def _write_publication_journal(self, transaction_id: str, record: dict[str, object]) -> None:
+        self._validate_publication_journal_record(transaction_id, record)
         final = self.transactions_root / f"{transaction_id}.json"
         temporary = self.transactions_root / f".{transaction_id}.{secrets.token_hex(8)}.tmp"
         descriptor = os.open(
@@ -1332,6 +1417,8 @@ class ProjectStore:
             os.close(directory_fd)
 
     def _read_publication_journal(self, transaction_id: str) -> dict[str, object] | None:
+        if not isinstance(transaction_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", transaction_id):
+            raise ProjectStoreError("Publication journal lookup identity is invalid.")
         path = self.transactions_root / f"{transaction_id}.json"
         try:
             info = path.lstat()
@@ -1343,9 +1430,7 @@ class ProjectStore:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ProjectStoreError("Publication journal is corrupt or unavailable.") from exc
-        if not isinstance(record, dict) or record.get("transaction_id") != transaction_id:
-            raise ProjectStoreError("Publication journal identity is invalid.")
-        return record
+        return self._validate_publication_journal_record(transaction_id, record)
 
     def _exchange_project_directories(self, source_root_fd: int, project_id: str, stage_name: str) -> None:
         libc = ctypes.CDLL(None, use_errno=True)
@@ -1385,6 +1470,8 @@ class ProjectStore:
         return descriptor
 
     def _remove_pending_publication(self, workspace_id: str) -> None:
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
+            raise ProjectStoreError("Pending publication workspace identity is invalid.")
         marker = self.workspace_records_root / f"{workspace_id}.pending-transaction"
         try:
             marker.unlink()
@@ -1402,16 +1489,24 @@ class ProjectStore:
     def recover_publications(self) -> list[dict[str, object]]:
         recovered: list[dict[str, object]] = []
         with self._publication_lock:
+            # Validate the complete journal set before opening paths for recovery
+            # mutations. A later corrupt journal must not be discovered only
+            # after an earlier transaction has already been moved or deleted.
+            journals: list[tuple[str, dict[str, object]]] = []
+            for journal_path in sorted(self.transactions_root.iterdir(), key=lambda item: item.name):
+                if not journal_path.name.endswith(".json"):
+                    raise ProjectStoreError("Publication transaction directory contains an unknown entry.")
+                transaction_id = journal_path.name[:-5]
+                record = self._read_publication_journal(transaction_id)
+                if record is not None:
+                    journals.append((transaction_id, record))
+
             source_root_fd = os.open(
                 self.source_root,
                 os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
             )
             try:
-                for journal_path in sorted(self.transactions_root.glob("*.json")):
-                    transaction_id = self._validate_snapshot_id(journal_path.stem)
-                    record = self._read_publication_journal(transaction_id)
-                    if record is None:
-                        continue
+                for transaction_id, record in journals:
                     state = record.get("state")
                     if state == "committed":
                         # Publication is durable. A crash may have happened

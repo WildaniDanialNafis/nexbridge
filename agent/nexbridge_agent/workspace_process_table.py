@@ -4,7 +4,6 @@ import json
 import os
 import re
 import secrets
-import signal
 import sqlite3
 import stat
 import subprocess
@@ -193,7 +192,7 @@ class WorkspaceProcessTable:
                 ):
                     raise RuntimeError("Workspace process history output entry is invalid.")
                 output.append((item["sequence"], item["line"]))
-            recovered_status = "interrupted" if status in {"running", "stopping"} else status
+            recovered_status = "stopping" if status in {"running", "stopping"} else status
             record = _WorkspaceRecord(
                 process_id=process_id,
                 identity=identity,
@@ -434,13 +433,6 @@ class WorkspaceProcessTable:
             except OSError:
                 pass
 
-    @staticmethod
-    def _signal_group(record: _WorkspaceRecord, sig: int) -> None:
-        try:
-            os.killpg(record.pid, sig)
-        except ProcessLookupError:
-            pass
-
     def _watch(self, record: _WorkspaceRecord) -> None:
         process = record.process
         if process is None:
@@ -602,9 +594,12 @@ class WorkspaceProcessTable:
             if process is None:
                 with record.lock:
                     if record.status not in {"failed", "completed"}:
-                        record.status = "interrupted"
+                        record.status = "stopping"
                     record.exit_code = None
-                persist(record, "persist interrupted state")
+                failures.append(
+                    f"{record.process_id}: restart recovery cannot be marked terminal until the root scope registry is reconciled."
+                )
+                persist(record, "persist unverified recovered state")
                 continue
 
             with record.lock:

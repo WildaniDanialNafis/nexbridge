@@ -80,8 +80,14 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="nexbridge-iso-fd-") as root:
             workspace_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                with patch.object(workspace_process_launcher.subprocess, "Popen") as popen:
-                    popen.return_value.stdout.readline.return_value = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
+                with (
+                    patch.object(workspace_process_launcher.subprocess, "Popen") as popen,
+                    patch.object(
+                        workspace_process_launcher,
+                        "_read_startup_acknowledgement",
+                        return_value=workspace_process_launcher._READY,
+                    ) as read_ack,
+                ):
                     workspace_process_launcher.start_workspace_process(
                         workspace_fd=workspace_fd,
                         argv=["/usr/bin/true"],
@@ -93,7 +99,10 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
                 self.assertIn("--workspace-fd", command)
                 self.assertNotIn("pass_fds", kwargs)
                 self.assertTrue(kwargs["close_fds"])
-                popen.return_value.stdout.readline.assert_called_once()
+                read_ack.assert_called_once_with(
+                    popen.return_value.stdout,
+                    timeout_seconds=workspace_process_launcher._STARTUP_ACK_TIMEOUT_SECONDS,
+                )
             finally:
                 os.close(workspace_fd)
 

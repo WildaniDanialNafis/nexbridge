@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import socket
@@ -61,11 +63,48 @@ _TEST_WORKSPACE_EXEC = (
 )
 
 
-def _test_workspace_launcher_argv(workspace_fd, argv):
+def _test_workspace_launcher_argv(workspace_fd, argv, *, process_id=None):
     return [
         sys.executable, "-c", _TEST_WORKSPACE_EXEC,
         str(os.getpid()), str(workspace_fd), "--", *argv,
     ]
+
+
+_TEST_WORKSPACE_PROCESSES: dict[str, subprocess.Popen[bytes]] = {}
+
+
+def _test_stop_workspace_scope(workspace_fd, *, process_id: str, grace_seconds: float = 3.0) -> None:
+    process = _TEST_WORKSPACE_PROCESSES.get(process_id)
+    if process is None or process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=max(0.0, grace_seconds))
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=5)
+
+
+_TEST_WORKSPACE_GIT_SCOPE_STOPS: list[tuple[int, int, str, float]] = []
+
+
+def _test_stop_workspace_git_scope(
+    workspace_fd: int, *, process_id: str, grace_seconds: float
+) -> None:
+    info = os.fstat(workspace_fd)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", process_id):
+        raise AssertionError("One-shot Git cleanup received an invalid scope identity.")
+    if grace_seconds != 0:
+        raise AssertionError("One-shot Git cleanup must verify an already-finished scope.")
+    _TEST_WORKSPACE_GIT_SCOPE_STOPS.append(
+        (info.st_dev, info.st_ino, process_id, grace_seconds)
+    )
 
 
 def _test_workspace_process_starter(*, workspace_fd, argv, environment, process_id: str):
@@ -87,6 +126,7 @@ def _test_workspace_process_starter(*, workspace_fd, argv, environment, process_
         process.kill()
         process.wait()
         raise RuntimeError("Test workspace launcher did not pin its Project Store FD.")
+    _TEST_WORKSPACE_PROCESSES[process_id] = process
     return process
 
 
@@ -110,6 +150,19 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         )
         self._workspace_process_starter_patch.start()
         self.addCleanup(self._workspace_process_starter_patch.stop)
+        self._workspace_scope_stop_patch = patch(
+            "nexbridge_agent.workspace_process_table.stop_workspace_scope",
+            side_effect=_test_stop_workspace_scope,
+        )
+        self._workspace_scope_stop_patch.start()
+        self.addCleanup(self._workspace_scope_stop_patch.stop)
+        _TEST_WORKSPACE_GIT_SCOPE_STOPS.clear()
+        self._workspace_git_scope_stop_patch = patch(
+            "nexbridge_agent.workspace_package_controller.stop_workspace_scope",
+            side_effect=_test_stop_workspace_git_scope,
+        )
+        self._workspace_git_scope_stop_patch.start()
+        self.addCleanup(self._workspace_git_scope_stop_patch.stop)
         # The isolated Executor's Landlock policy deliberately permits system
         # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
         # the explicitly installed system runtime for this security-boundary
@@ -334,6 +387,18 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             status_after = receive_json(connection)
         self.assertTrue(status_after.get("ok"), status_after)
         self.assertIn("A  README.md", status_after.get("output", ""))
+        self.assertEqual(len(_TEST_WORKSPACE_GIT_SCOPE_STOPS), 3)
+        self.assertEqual(
+            len({entry[2] for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS}), 3
+        )
+        expected_workspace_identity = (
+            workspace_path.stat().st_dev,
+            workspace_path.stat().st_ino,
+        )
+        self.assertTrue(all(
+            entry[:2] == expected_workspace_identity and entry[3] == 0
+            for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS
+        ))
 
         stopped = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,

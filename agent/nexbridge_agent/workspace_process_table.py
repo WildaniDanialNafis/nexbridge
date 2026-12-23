@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from .workspace_process_identity import WorkspaceProcessIdentity
-from .workspace_process_launcher import start_workspace_process, workspace_unit_name
+from .workspace_process_launcher import start_workspace_process, stop_workspace_scope, workspace_unit_name
 
 _MAX_ACTIVE = 8
 _MAX_LINES = 100
@@ -46,6 +46,9 @@ class _WorkspaceRecord:
     lock: threading.Lock = field(default_factory=threading.Lock)
     reader: threading.Thread | None = None
     watcher: threading.Thread | None = None
+    workspace_fd: int | None = None
+    scope_stop_lock: threading.Lock = field(default_factory=threading.Lock)
+    scope_verified_empty: bool = False
     started_at_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -301,12 +304,17 @@ class WorkspaceProcessTable:
                 raise RuntimeError("Workspace process active limit reached.")
             process_id = secrets.token_urlsafe(18)
             unit_name = workspace_unit_name(process_id)
-            process = start_workspace_process(
-                workspace_fd=workspace_fd,
-                argv=argv,
-                environment=environment,
-                process_id=process_id,
-            )
+            pinned_workspace_fd = os.dup(workspace_fd)
+            try:
+                process = start_workspace_process(
+                    workspace_fd=pinned_workspace_fd,
+                    argv=argv,
+                    environment=environment,
+                    process_id=process_id,
+                )
+            except Exception:
+                os.close(pinned_workspace_fd)
+                raise
             now = time.monotonic()
             record = _WorkspaceRecord(
                 process_id=process_id,
@@ -318,15 +326,23 @@ class WorkspaceProcessTable:
                 unit_name=unit_name,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
+                workspace_fd=pinned_workspace_fd,
             )
             self._records[record.process_id] = record
             try:
                 self._persist_record(record)
-            except Exception:
-                self._signal_group(record, signal.SIGKILL)
-                process.wait()
+            except Exception as history_error:
+                try:
+                    self._stop_scope(record)
+                    process.wait(timeout=5)
+                except Exception as cleanup_error:
+                    with record.lock:
+                        record.status = "failed"
+                    raise RuntimeError(
+                        "Workspace history failed and scope cleanup could not be verified."
+                    ) from cleanup_error
                 self._records.pop(record.process_id, None)
-                raise
+                raise history_error
             record.reader = threading.Thread(target=self._drain, args=(record,), daemon=True)
             record.reader.start()
             record.watcher = threading.Thread(target=self._watch, args=(record,), daemon=True)
@@ -383,8 +399,10 @@ class WorkspaceProcessTable:
                 record.status = "failed"
 
             try:
-                self._signal_group(record, signal.SIGKILL)
-            except OSError:
+                self._stop_scope(record)
+            except Exception:
+                # The failed status is visible, but cleanup is not claimed as
+                # complete unless the root helper verifies an empty cgroup.
                 pass
 
             try:
@@ -394,6 +412,24 @@ class WorkspaceProcessTable:
         finally:
             try:
                 stream.close()
+            except OSError:
+                pass
+
+    @staticmethod
+    def _stop_scope(record: _WorkspaceRecord) -> None:
+        with record.scope_stop_lock:
+            if record.scope_verified_empty:
+                return
+            if record.workspace_fd is None:
+                raise RuntimeError(
+                    "Workspace scope cannot be stopped without its authenticated workspace descriptor."
+                )
+            stop_workspace_scope(record.workspace_fd, process_id=record.process_id)
+            record.scope_verified_empty = True
+            descriptor = record.workspace_fd
+            record.workspace_fd = None
+            try:
+                os.close(descriptor)
             except OSError:
                 pass
 
@@ -414,13 +450,9 @@ class WorkspaceProcessTable:
         except subprocess.TimeoutExpired:
             timed_out = True
             try:
-                self._signal_group(record, signal.SIGKILL)
-            except OSError:
-                # Keep the timeout terminal even when signal delivery fails.
-                pass
-            try:
+                self._stop_scope(record)
                 code = process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
+            except Exception:
                 with record.lock:
                     record.status = "failed"
                     record.exit_code = process.poll()
@@ -429,6 +461,19 @@ class WorkspaceProcessTable:
                 except RuntimeError:
                     pass
                 return
+        try:
+            # The systemd-run client may exit while descendants remain in its
+            # scope. Only the root helper can establish that the cgroup is empty.
+            self._stop_scope(record)
+        except Exception:
+            with record.lock:
+                record.status = "failed"
+                record.exit_code = code
+            try:
+                self._persist_record(record)
+            except RuntimeError:
+                pass
+            return
         if record.reader is not None:
             record.reader.join(timeout=5)
         with record.lock:
@@ -479,38 +524,23 @@ class WorkspaceProcessTable:
             return self._public(record)
 
         with record.lock:
-            if process.poll() is not None:
-                return self._public(record)
-
             record.stop_requested = True
             if record.status != "failed":
                 record.status = "stopping"
 
-        # Signal first: a history failure must not leave the child running.
-        try:
-            self._signal_group(record, signal.SIGTERM)
-        except OSError:
-            pass
-
         try:
             self._persist_record(record)
         except RuntimeError:
-            # Continue process cleanup even when the intermediate history
-            # update fails. The final write below remains authoritative.
+            # The root-owned stop path is independent of Executor history.
             pass
 
-        try:
-            process.wait(timeout=grace_seconds)
-        except subprocess.TimeoutExpired:
-            try:
-                self._signal_group(record, signal.SIGKILL)
-            except OSError:
-                pass
+        self._stop_scope(record)
+        if process is not None:
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(
-                    "Workspace process did not exit after forced termination."
+                    "systemd-run client did not exit after its scope became empty."
                 ) from exc
 
         current_thread = threading.current_thread()
@@ -583,10 +613,12 @@ class WorkspaceProcessTable:
 
             persist(record, "persist stopping state")
 
+            # Ask the root-owned helper to stop the complete registered
+            # systemd scope; the Executor process group is not authoritative.
             try:
-                self._signal_group(record, signal.SIGTERM)
-            except OSError as exc:
-                failures.append(f"{record.process_id}: SIGTERM: {exc}")
+                self._stop_scope(record)
+            except Exception as exc:
+                failures.append(f"{record.process_id}: scope stop: {exc}")
 
         for record in active:
             process = record.process
@@ -594,20 +626,12 @@ class WorkspaceProcessTable:
                 continue
 
             try:
-                process.wait(timeout=3)
+                process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                try:
-                    self._signal_group(record, signal.SIGKILL)
-                except OSError as exc:
-                    failures.append(f"{record.process_id}: SIGKILL: {exc}")
-
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    failures.append(
-                        f"{record.process_id}: process remained alive after SIGKILL."
-                    )
-                    continue
+                failures.append(
+                    f"{record.process_id}: systemd-run client remained alive after scope stop."
+                )
+                continue
             except OSError as exc:
                 failures.append(f"{record.process_id}: process wait: {exc}")
                 continue

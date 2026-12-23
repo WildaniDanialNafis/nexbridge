@@ -96,7 +96,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                     "--workspace-pid", str(os.getpid()),
                     "--workspace-fd", str(descriptor),
                 ])
-                self.assertEqual(command[12:], ["--process-id", process_id])
+                self.assertEqual(command[12:], ["--process-id", process_id, "--grace-ms", "3000"])
                 self.assertEqual(run.call_args.kwargs["timeout"], 20.0)
             finally:
                 os.close(descriptor)

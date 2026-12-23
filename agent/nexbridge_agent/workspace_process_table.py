@@ -525,6 +525,8 @@ class WorkspaceProcessTable:
         process = record.process
         if process is None:
             return self._public(record)
+        if process.poll() is not None and record.scope_verified_empty:
+            return self._public(record)
 
         with record.lock:
             record.stop_requested = True

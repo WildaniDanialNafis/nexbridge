@@ -689,6 +689,13 @@ class WorkspaceProcessTable:
                         failures.append(
                             f"{record.process_id}: {worker.name or 'process worker'} did not stop."
                         )
+            if (
+                record.status in {"running", "stopping"}
+                and not record.scope_verified_empty
+            ):
+                failures.append(
+                    f"{record.process_id}: systemd scope cleanup remains unverified."
+                )
 
         if failures:
             details = "; ".join(failures)

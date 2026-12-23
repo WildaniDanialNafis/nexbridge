@@ -284,6 +284,65 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_scope_stop_waits_for_registered_launcher_before_removing_missing_unit(self) -> None:
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        process_id = "workspace_process_123456"
+        registration = {
+            "version": 1,
+            "process_id": process_id,
+            "workspace_id": "workspace_123456789",
+            "executor_uid": 993,
+            "workspace_dev": 1,
+            "workspace_ino": 2,
+            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+            "launcher_pid": 1234,
+            "launcher_start_time": 9876,
+        }
+        missing = ("not-found", "", "", "", "", "", "")
+        pending = MagicMock(side_effect=[True, False])
+        remove = MagicMock()
+        with (
+            patch.dict(namespace, {"_scope_properties": lambda _unit: missing}),
+            patch.dict(namespace, {"_launcher_is_pending": pending}),
+            patch.dict(namespace, {"_remove_scope_registration": remove}),
+            patch.object(Path, "exists", return_value=False),
+        ):
+            namespace["_stop_registered_scope"](registration, {})
+        self.assertEqual(pending.call_count, 2)
+        remove.assert_called_once_with(process_id)
+
+    def test_scope_stop_fails_closed_if_launcher_never_finishes_registering_unit(self) -> None:
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        process_id = "workspace_process_123456"
+        registration = {
+            "version": 1,
+            "process_id": process_id,
+            "workspace_id": "workspace_123456789",
+            "executor_uid": 993,
+            "workspace_dev": 1,
+            "workspace_ino": 2,
+            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+            "launcher_pid": 1234,
+            "launcher_start_time": 9876,
+        }
+        missing = ("not-found", "", "", "", "", "", "")
+        remove = MagicMock()
+        with (
+            patch.dict(namespace, {"_scope_properties": lambda _unit: missing}),
+            patch.dict(namespace, {"_launcher_is_pending": lambda _registration: True}),
+            patch.dict(namespace, {"_remove_scope_registration": remove}),
+            patch.dict(namespace, {"_SCOPE_STARTUP_TIMEOUT": 0.01}),
+            patch.object(Path, "exists", return_value=False),
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                namespace["_stop_registered_scope"](registration, {})
+        self.assertEqual(raised.exception.code, 126)
+        remove.assert_not_called()
+
     def test_privileged_helper_compiles_and_uses_system_manager_policy(self) -> None:
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
         source = helper.read_text(encoding="utf-8")

@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from contextlib import closing
 
 from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
@@ -850,7 +851,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 os.close(fd)
             first.shutdown()
             process_id = str(started["process_id"])
-            with sqlite3.connect(history) as database:
+            with closing(sqlite3.connect(history)) as database, database:
                 database.execute(
                     "UPDATE workspace_processes SET status='running', exit_code=NULL WHERE process_id=?",
                     (process_id,),
@@ -860,7 +861,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 recovered.read(process_id=process_id, identity=identity())["status"],
                 "stopping",
             )
-            with sqlite3.connect(history) as database:
+            with closing(sqlite3.connect(history)) as database, database:
                 database.execute(
                     "UPDATE workspace_processes SET status='running', exit_code=NULL WHERE process_id=?",
                     (process_id,),

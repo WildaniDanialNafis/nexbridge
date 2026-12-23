@@ -440,6 +440,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         workspace_path = self.store.workspaces_root / record.workspace_id
         pending_transaction = self.store.workspace_records_root / f"{record.workspace_id}.pending-transaction"
         pending_transaction.write_text("pending", encoding="utf-8")
+        pending_transaction.chmod(0o600)
         process = subprocess.Popen(
             [os.sys.executable, "-c", "import time; time.sleep(30)"],
             cwd=workspace_path,
@@ -550,14 +551,14 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             executor_uid=993,
         )
         record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
-        original_read_text = Path.read_text
+        original_open = os.open
 
-        def fail_record_read(path, *args, **kwargs):
-            if path == record_path:
+        def fail_record_open(path, *args, **kwargs):
+            if Path(path) == record_path:
                 raise OSError("simulated record I/O failure")
-            return original_read_text(path, *args, **kwargs)
+            return original_open(path, *args, **kwargs)
 
-        with patch.object(Path, "read_text", fail_record_read):
+        with patch("nexbridge_agent.project_store.os.open", side_effect=fail_record_open):
             with self.assertRaises(ProjectStoreError):
                 ProjectStore(source_root=self.source, store_root=self.store_root)
         self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
@@ -622,6 +623,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         transaction_id = "abcdef0123456789abcdef0123456789"
         marker = self.store.workspace_records_root / f"{workspace.workspace_id}.pending-transaction"
         marker.write_text(transaction_id, encoding="ascii")
+        marker.chmod(0o600)
         self.store._write_publication_journal(
             transaction_id,
             {

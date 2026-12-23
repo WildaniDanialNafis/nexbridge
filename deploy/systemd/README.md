@@ -56,7 +56,7 @@ The real project grant remains separate:
 - Executor: no source-project access; only a unique writable workspace created from an approved immutable snapshot.
 - Owner: existing owner access.
 
-Use a dedicated bind-mounted grant directory under /srv/nexbridge/projects and apply ACLs only to the one project the owner explicitly grants. Never recursively change ownership or permissions of the user's entire Downloads directory. This repository does not yet include a grant/revoke command or automated ACL provisioning. Review each ACL and mount manually before testing.
+Apply the Project Store UID read/search ACL only to each explicitly allowlisted project, and set the dedicated project-write group on the source root as documented in docs/PRODUCTION-INSTALLATION-RUNBOOK.md. Back up ACLs with getfacl first and restore with setfacl --restore if uninstalling before source generations change. Never grant source ACLs to Agent or Executor or recursively change a home/Downloads tree. No grant/revoke automation is included.
 
 Project names in NEXBRIDGE_PROJECTS must be unique, comma-separated, and match [A-Za-z0-9._-]{1,64}. The exact same project set and project root must be configured in Agent, Broker, and Executor.
 
@@ -76,7 +76,7 @@ The owner retains normal access to the source project root. The legacy `nexbridg
 - Owner Broker: uses the owner's normal owner permissions.
 - Agent: sees only the separate read-only metadata mirror.
 
-Do not recursively chown or chmod a user's home or Downloads directory. Do not create source-project ACLs for Executor. The Project Store's explicit grant/revoke workflow will own any narrowly scoped source access.
+Do not recursively chown or chmod a user's home or Downloads directory. Do not create source-project ACLs for Executor. The current manual Project Store ACL grant and backup/restore procedure is documented in docs/PRODUCTION-INSTALLATION-RUNBOOK.md; no automated grant/revoke command exists.
 
 ## Agent metadata mirror
 
@@ -123,7 +123,7 @@ The templates and entrypoints are repository code, not host evidence. No real Li
 
 The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the old provisioning helper with `--apply`, install these unit files, or create project ACLs from these instructions.
 
-The replacement implementation must introduce a separately isolated trusted Project Store / Snapshot Publisher. Only that component may read/mutate owner-managed source generations and immutable snapshots. Executor receives a distinct writable workspace derived from the approved immutable snapshot; it receives no source-project path or group membership. The current production path remains NO-GO until the host installation and end-to-end functional verification are complete.
+The separately isolated Project Store / Snapshot Publisher implementation is present: only Project Store reads the allowlisted source projects and publishes generations; Executor receives a distinct workspace derived from an approved immutable snapshot and no source-project path or source ACL. Production remains NO-GO until the host installation and end-to-end functional verification are complete.
 
 
 ## Project Store runtime entrypoint

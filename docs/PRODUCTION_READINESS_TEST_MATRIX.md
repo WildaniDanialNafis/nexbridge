@@ -134,6 +134,7 @@ This is the canonical inventory of required tests for a Production GO decision. 
 | REC-010 | High | Cleanup never deletes workspace with active process or pending transaction | lifecycle tests |
 | REC-011 | High | Disk-full, permission and journal corruption fail closed | storage fault injection |
 | REC-012 | High | Recovery and cleanup are safe under concurrent restart/retry | race tests |
+| REC-016 | Critical | Invalid publication journal paths fail closed before filesystem mutation | `test_rec_016_invalid_journal_paths_fail_closed_without_filesystem_changes` verifies traversal, absolute, empty and mismatched identities are rejected while source, stage and workspace contents remain unchanged. |
 
 ## I. Quality, supply chain and delivery controls
 

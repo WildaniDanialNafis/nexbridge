@@ -272,7 +272,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             finally:
                 table.shutdown()
 
-    def test_watcher_bounds_wait_when_timeout_signal_fails(self) -> None:
+    def test_watcher_keeps_scope_nonterminal_when_root_stop_fails(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -304,39 +304,17 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(
             table,
-            "_signal_group",
-            side_effect=PermissionError("injected SIGKILL failure"),
+            "_stop_scope",
+            side_effect=RuntimeError("injected root scope stop failure"),
         ), patch.object(table, "_persist_record") as persist:
             table._watch(record)
 
-        self.assertEqual(process.calls, 2)
-        self.assertEqual(record.status, "failed")
-        self.assertEqual(record.exit_code, 0)
+        self.assertEqual(process.calls, 1)
+        self.assertEqual(record.status, "stopping")
+        self.assertIsNone(record.exit_code)
         persist.assert_called_once_with(record)
 
-    def test_signal_group_ignores_only_missing_process(self) -> None:
-        from types import SimpleNamespace
-        from unittest.mock import patch
-
-        import signal
-
-        record = SimpleNamespace(pid=12345)
-        table = WorkspaceProcessTable()
-
-        with patch(
-            "nexbridge_agent.workspace_process_table.os.killpg",
-            side_effect=ProcessLookupError,
-        ):
-            table._signal_group(record, signal.SIGTERM)
-
-        with patch(
-            "nexbridge_agent.workspace_process_table.os.killpg",
-            side_effect=PermissionError("injected permission failure"),
-        ):
-            with self.assertRaises(PermissionError):
-                table._signal_group(record, signal.SIGTERM)
-
-    def test_reader_marks_failed_when_signal_delivery_fails(self) -> None:
+    def test_reader_keeps_scope_nonterminal_when_root_stop_fails(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -360,11 +338,11 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         with patch.object(
             table,
             "_signal_group",
-            side_effect=PermissionError("injected signal failure"),
+            side_effect=RuntimeError("injected root scope stop failure"),
         ), patch.object(table, "_persist_record") as persist:
             table._drain(record)
 
-        self.assertEqual(record.status, "failed")
+        self.assertEqual(record.status, "stopping")
         self.assertTrue(stream.closed)
         persist.assert_called_once_with(record)
 
@@ -406,7 +384,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record", autospec=True) as persist, \
-             patch.object(table, "_signal_group") as signal_group:
+             patch.object(table, "_signal_group") as stop_scope:
             persist.side_effect = persist_with_intermediate_failure
             result = table.stop(
                 process_id=record.process_id,
@@ -414,7 +392,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 grace_seconds=0,
             )
 
-        signal_group.assert_called_once_with(record, signal.SIGTERM)
+        stop_scope.assert_called_once_with(record)
         self.assertEqual(persist.call_count, 2)
         self.assertEqual(result["status"], "stopped")
         self.assertEqual(result["exit_code"], 0)
@@ -460,7 +438,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["exit_code"], 17)
 
-    def test_stop_attempts_termination_when_failed_process_is_still_alive(self) -> None:
+    def test_stop_requests_root_scope_cleanup_even_when_process_status_failed(self) -> None:
         import signal
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -544,7 +522,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "worker did not stop"):
                 table.stop(process_id="process_1234567890", identity=identity())
 
-    def test_stop_bounds_wait_after_sigkill(self) -> None:
+    def test_stop_bounds_wait_for_systemd_run_client_after_scope_cleanup(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -577,17 +555,17 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record"), \
              patch.object(table, "_signal_group") as signal_group:
-            with self.assertRaisesRegex(RuntimeError, "did not exit"):
+            with self.assertRaisesRegex(RuntimeError, "systemd-run client did not exit"):
                 table.stop(
                     process_id="process_1234567890",
                     identity=identity(),
                     grace_seconds=0,
                 )
 
-        self.assertEqual(signal_group.call_count, 2)
+        self.assertEqual(stop_scope.call_count, 1)
         self.assertEqual(record.status, "stopping")
 
-    def test_shutdown_continues_cleanup_when_sigterm_fails(self) -> None:
+    def test_shutdown_preserves_nonterminal_state_when_scope_stop_fails(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -618,17 +596,17 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         with patch.object(
             table,
             "_signal_group",
-            side_effect=PermissionError("injected SIGTERM failure"),
+            side_effect=RuntimeError("injected root scope stop failure"),
         ), patch.object(table, "_persist_record") as persist:
-            with self.assertRaisesRegex(RuntimeError, "SIGTERM"):
+            with self.assertRaisesRegex(RuntimeError, "scope stop"):
                 table.shutdown()
 
-        self.assertEqual(process.returncode, 0)
-        self.assertEqual(record.status, "interrupted")
-        self.assertEqual(record.exit_code, 0)
+        self.assertIsNone(process.returncode)
+        self.assertEqual(record.status, "stopping")
+        self.assertIsNone(record.exit_code)
         self.assertEqual(persist.call_count, 2)
 
-    def test_shutdown_reports_sigkill_failure_and_stuck_process(self) -> None:
+    def test_shutdown_reports_unverified_scope_stop(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -662,7 +640,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         ) as signal_group, patch.object(table, "_persist_record"):
             with self.assertRaisesRegex(
                 RuntimeError,
-                "SIGTERM.*SIGKILL.*remained alive",
+                "scope stop",
             ):
                 table.shutdown()
 

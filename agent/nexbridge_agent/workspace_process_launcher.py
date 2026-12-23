@@ -16,7 +16,7 @@ _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 _UNIT_PREFIX = "nexbridge-workspace-"
 
 _STARTUP_ACK_TIMEOUT_SECONDS = 10.0
-_SCOPE_STOP_TIMEOUT_SECONDS = 20.0
+_SCOPE_STOP_TIMEOUT_SECONDS = 45.0
 _MAX_STARTUP_ACK_BYTES = 256
 
 
@@ -219,7 +219,7 @@ def reconcile_workspace_scopes() -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=180.0,
+            timeout=420.0,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

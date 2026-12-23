@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,9 @@ class _RecordingProcessTable:
         os.fstat(descriptor)
         self.started = dict(kwargs)
         return {"process_id": "process_1234567890123456", "status": "running"}
+
+    def read(self, **kwargs: object) -> dict[str, object]:
+        return {"status": "completed"}
 
     def shutdown(self) -> None:
         return None
@@ -190,6 +194,30 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
 
+    def test_one_shot_git_verifies_scope_empty_before_returning(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", return_value=descriptor),
+                    patch("nexbridge_agent.workspace_package_controller.shutil.which", return_value="/usr/bin/git"),
+                    patch("nexbridge_agent.workspace_package_controller.workspace_launcher_argv", return_value=["/usr/bin/sudo", "-n", "/helper"]),
+                    patch("nexbridge_agent.workspace_package_controller.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"git output", b"")),
+                    patch("nexbridge_agent.workspace_package_controller.stop_workspace_scope") as stop_scope,
+                ):
+                    result = self.controller._run_workspace_git(
+                        workspace=self.workspace,
+                        process_id="operation_1234567890",
+                        argv=["status", "--short"],
+                    )
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(result["output"], "git output")
+                stop_scope.assert_called_once()
+                self.assertEqual(stop_scope.call_args.args[0], descriptor)
+                self.assertNotEqual(stop_scope.call_args.kwargs["process_id"], "operation_1234567890")
+                self.assertEqual(stop_scope.call_args.kwargs["grace_seconds"], 0)
+            finally:
+                os.close(descriptor)
     def test_manifest_change_rejects_before_consuming_grant(self) -> None:
         request = self._approved_request()
         grant = self.signer.issue(request)

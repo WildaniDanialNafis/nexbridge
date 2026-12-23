@@ -77,11 +77,13 @@ Executor-only: the Project Store verifies the complete identity tuple against
 its private ownership record and passes exactly one directory FD with
 SCM_RIGHTS. The Broker cannot open or receive an Executor workspace FD. The
 Project Store persists a private, read-only ownership record and returns only
-the opaque workspace ID to the Broker. Release is Executor-only and verifies
-that the authenticated Executor UID owns the record before removing the
-workspace. Broker abort is limited to an allowlisted workspace that has not
-yet been opened by the Executor. Missing release/abort records are treated as
-already-released results.
+the opaque workspace ID to the Broker. Broker abort is limited to an allowlisted
+workspace still in the `created` state. Executor release verifies the
+authenticated UID, but an `opened` workspace is retained because this service
+does not yet receive a trusted root-owned systemd-scope-empty attestation.
+Missing records are idempotent only for explicit release/abort requests; during
+startup recovery, a missing record or missing workspace path is ambiguous and
+stops startup without deleting either side.
 
 
 The Owner Broker now uses a dedicated Project Store client. The client verifies
@@ -165,9 +167,10 @@ one snapshot or generation must not authorize another.
 7. Once the managed process group is fully terminated, the Executor requests
    publication. Project Store verifies the approved snapshot and source
    generation before publishing.
-8. Workspace cleanup occurs only after a durable terminal publication or
-   explicit release outcome. Failed/conflicted publication retains the
-   workspace and transaction evidence for recovery.
+8. A committed publication retains the workspace. Opened workspace
+   cleanup is blocked until a trusted root-owned scope-empty attestation is
+   integrated. Failed/conflicted/interrupted publication retains the workspace
+   and transaction evidence for recovery.
 
 The Project Store resolves opaque workspace IDs only beneath its fixed,
 service-owned workspace root. It validates the persisted ownership record,
@@ -265,10 +268,15 @@ a filesystem path. Publication compares the authoritative source generation,
 writes and fsyncs a transaction journal before mutation, exchanges the project
 directory with Linux `renameat2(RENAME_EXCHANGE)`, retains the prior
 generation, and reconciles interrupted transactions at startup. Conflicts
-retain the workspace and transaction evidence. Startup now removes abandoned
-workspace materializations that have no committed ownership record, removes
-stale record temporaries, and clears a pending marker left behind after a
-committed publication. Ambiguous or malformed state fails closed.
+retain the workspace and transaction evidence. Startup never deletes a
+workspace whose ownership record is missing, malformed, unreadable, or
+unsupported, nor a record whose workspace directory is missing. Interrupted
+`copying` transactions retain their opened workspace and pending marker because
+Project Store cannot prove the Executor scope is empty. Safe staging cleanup
+uses descriptor-relative traversal and rejects symlinks, hard links, special
+files, mount crossings, and paths outside configured roots. A committed
+publication may clear its matching pending marker, but retains the workspace.
+Ambiguous or malformed state fails closed.
 
 The systemd unit and environment file remain future-only templates. They are
 not installed or activated on the current host, and the Project Store account,

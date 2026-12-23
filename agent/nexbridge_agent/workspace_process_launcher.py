@@ -285,6 +285,8 @@ def start_workspace_process(
         for key, value in environment.items()
     ):
         raise ValueError("Workspace process environment is invalid.")
+    if process_id is None:
+        process_id = secrets.token_urlsafe(18)
     command = workspace_launcher_argv(workspace_fd, argv, process_id=process_id)
     child_environment = dict(environment)
     package_root = str(Path(__file__).resolve().parents[1])
@@ -300,8 +302,17 @@ def start_workspace_process(
         start_new_session=True,
         bufsize=0,
     )
-    if process.stdout is None:
+    def cleanup_failed_start() -> None:
         _terminate_startup_process(process)
+        try:
+            stop_workspace_scope(workspace_fd, process_id=process_id)
+        except RuntimeError:
+            # No root registration exists when the helper failed before scope
+            # creation; otherwise the root helper must complete cgroup cleanup.
+            pass
+
+    if process.stdout is None:
+        cleanup_failed_start()
         raise RuntimeError("Workspace sandbox helper did not expose its startup stream.")
 
     try:
@@ -310,17 +321,17 @@ def start_workspace_process(
             timeout_seconds=_STARTUP_ACK_TIMEOUT_SECONDS,
         )
     except TimeoutError as exc:
-        _terminate_startup_process(process)
+        cleanup_failed_start()
         raise RuntimeError(
             "Workspace sandbox helper startup acknowledgement timed out."
         ) from exc
     except Exception:
-        _terminate_startup_process(process)
+        cleanup_failed_start()
         raise
 
     if acknowledgement != _READY:
         detail = acknowledgement.decode("utf-8", errors="replace").strip()
-        _terminate_startup_process(process)
+        cleanup_failed_start()
         raise RuntimeError(
             "Workspace sandbox helper failed before pinning the Project Store FD."
             + (f" {detail}" if detail else "")

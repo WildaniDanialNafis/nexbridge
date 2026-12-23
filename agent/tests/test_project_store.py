@@ -486,6 +486,40 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
 
+    def test_startup_fails_closed_on_corrupt_stale_workspace_record(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        workspace_path = self.store.workspaces_root / workspace.workspace_id
+        self.store._remove_staging(workspace_path)
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        record_path.chmod(0o600)
+        record_path.write_text("{invalid", encoding="ascii")
+        record_path.chmod(0o400)
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+
+    def test_startup_fails_closed_on_symlink_pending_publication_marker(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        marker = self.store.workspace_records_root / f"{workspace.workspace_id}.pending-transaction"
+        marker.symlink_to(self.store.workspace_records_root / f"{workspace.workspace_id}.json")
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+
     def test_startup_fails_closed_on_untrusted_workspace_entry(self):
         target = self.store.workspaces_root / "workspace_untrusted_entry"
         target.symlink_to(self.project, target_is_directory=True)

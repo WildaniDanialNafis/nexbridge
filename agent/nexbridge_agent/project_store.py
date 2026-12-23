@@ -211,6 +211,23 @@ class ProjectStore:
                     workspace_id = entry.name[:-len(".pending-transaction")]
                     if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
                         raise ProjectStoreError("Workspace pending-transaction marker name is invalid.")
+                    marker_info = entry.stat(follow_symlinks=False)
+                    if (
+                        not stat.S_ISREG(marker_info.st_mode)
+                        or marker_info.st_uid != os.geteuid()
+                        or marker_info.st_nlink != 1
+                        or stat.S_IMODE(marker_info.st_mode) != 0o600
+                        or marker_info.st_size > 64
+                    ):
+                        raise ProjectStoreError("Workspace pending-transaction marker is not trusted.")
+                    try:
+                        transaction_id = (self.workspace_records_root / entry.name).read_text(encoding="ascii")
+                        self._validate_snapshot_id(transaction_id)
+                        journal = self._read_publication_journal(transaction_id)
+                    except (OSError, UnicodeDecodeError, ValueError) as exc:
+                        raise ProjectStoreError("Workspace pending-transaction marker is invalid.") from exc
+                    if journal is None or journal.get("workspace_id") != workspace_id:
+                        raise ProjectStoreError("Pending publication marker has no matching durable journal.")
                     if not (self.workspace_records_root / f"{workspace_id}.json").is_file():
                         raise ProjectStoreError("Pending publication marker has no ownership record.")
                     continue
@@ -228,8 +245,34 @@ class ProjectStore:
                         or record_info.st_uid != os.geteuid()
                         or record_info.st_nlink != 1
                         or stat.S_IMODE(record_info.st_mode) != 0o400
+                        or record_info.st_size > 4096
                     ):
                         raise ProjectStoreError("Stale workspace record is not trusted.")
+                    try:
+                        stale_record = json.loads(record_path.read_text(encoding="utf-8"))
+                    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise ProjectStoreError("Stale workspace record is corrupt.") from exc
+                    expected_fields = {
+                        "version", "workspace_id", "project_id", "snapshot_id",
+                        "digest", "source_generation", "executor_uid", "state",
+                    }
+                    if (
+                        not isinstance(stale_record, dict)
+                        or set(stale_record) != expected_fields
+                        or type(stale_record.get("version")) is not int
+                        or stale_record.get("version") != 1
+                        or stale_record.get("workspace_id") != workspace_id
+                        or stale_record.get("state") not in {"created", "opened"}
+                        or type(stale_record.get("executor_uid")) is not int
+                        or stale_record["executor_uid"] <= 0
+                        or not isinstance(stale_record.get("digest"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", stale_record["digest"])
+                        or not isinstance(stale_record.get("source_generation"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", stale_record["source_generation"])
+                    ):
+                        raise ProjectStoreError("Stale workspace record fields are invalid.")
+                    self._validate_project_id(stale_record["project_id"])
+                    self._validate_snapshot_id(stale_record["snapshot_id"])
                     pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
                     if pending_path.exists() or pending_path.is_symlink():
                         raise ProjectStoreError("Missing workspace still has a pending publication marker.")

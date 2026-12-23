@@ -139,6 +139,11 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         )
         self._workspace_scope_stop_patch.start()
         self.addCleanup(self._workspace_scope_stop_patch.stop)
+        self._workspace_git_scope_stop_patch = patch(
+            "nexbridge_agent.workspace_package_controller.stop_workspace_scope",
+        )
+        self._workspace_git_scope_stop_patch.start()
+        self.addCleanup(self._workspace_git_scope_stop_patch.stop)
         # The isolated Executor's Landlock policy deliberately permits system
         # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
         # the explicitly installed system runtime for this security-boundary

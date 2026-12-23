@@ -333,19 +333,40 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
 
 def main() -> None:
     config = _read_root_policy()
-    if len(sys.argv) < 11 or sys.argv[1] not in {"--verify", "--workspace"}:
+    if len(sys.argv) < 10 or sys.argv[1] not in {"--verify", "--workspace"}:
         fail("invalid workspace launcher arguments")
     mode = sys.argv[1]
-    if sys.argv[2] != "--workspace-pid" or sys.argv[4] != "--workspace-fd" or sys.argv[6] != "--python" or sys.argv[8] != "--pythonpath":
+    if (
+        sys.argv[2] != "--workspace-pid"
+        or sys.argv[4] != "--workspace-fd"
+        or sys.argv[6] != "--python"
+        or sys.argv[8] != "--pythonpath"
+    ):
         fail("invalid workspace launcher argument order")
-    process_id = sys.argv[11] if len(sys.argv) > 11 else "legacy-process-0001"
-    if not _PROCESS_ID.fullmatch(process_id): fail("workspace process identity is invalid")
-    executor_uid, workspace_gid, _workspace_id, pinned_fd = _pin_workspace(config, sys.argv[3], sys.argv[5])
+
+    separator = 10
+    if len(sys.argv) > separator and sys.argv[separator] == "--process-id":
+        if len(sys.argv) <= separator + 1:
+            fail("workspace process identity is missing")
+        process_id = sys.argv[separator + 1]
+        separator += 2
+    else:
+        process_id = secrets.token_urlsafe(18)
+    if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
+        fail("workspace process identity is invalid")
+
+    if mode == "--verify" and len(sys.argv) != separator:
+        fail("preflight mode does not accept a command")
+    if mode == "--workspace" and (
+        len(sys.argv) <= separator or sys.argv[separator] != "--"
+    ):
+        fail("workspace command separator is missing")
+
+    executor_uid, workspace_gid, _workspace_id, pinned_fd = _pin_workspace(
+        config, sys.argv[3], sys.argv[5]
+    )
     python = _trusted_executable(sys.argv[7], "Python interpreter")
-    pythonpath = Path(sys.argv[9]) if len(sys.argv) > 9 else None
-    if pythonpath is None:
-        os.close(pinned_fd)
-        fail("Executor package root is required")
+    pythonpath = Path(sys.argv[9])
     hidden = []
     for raw in config["inaccessible_paths"]:
         path = Path(raw)
@@ -362,9 +383,6 @@ def main() -> None:
             fail("protected path must be a canonical systemd-safe directory")
         hidden.append(str(path))
     if mode == "--verify":
-        if len(sys.argv) not in {10, 12}:
-            os.close(pinned_fd)
-            fail("preflight mode does not accept a command")
         marker = Path("/tmp") / f".nexbridge-private-tmp-{os.getpid()}-{secrets.token_hex(8)}"
         try:
             marker_fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
@@ -384,10 +402,7 @@ def main() -> None:
             marker.unlink(missing_ok=True)
             os.close(pinned_fd)
         raise SystemExit(0)
-    separator = 12 if len(sys.argv) > 12 and sys.argv[12] == "--" else 10
-    if len(sys.argv) <= separator or sys.argv[separator] != "--":
-        os.close(pinned_fd)
-        fail("workspace command separator is missing")
+
     argv = sys.argv[separator + 1:]
     command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id=process_id)
     os.write(1, _READY)

@@ -64,6 +64,17 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_startup_reconciliation_uses_only_the_fixed_root_helper(self) -> None:
+        with patch(
+            "nexbridge_agent.workspace_process_launcher.subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0, b"", b""),
+        ) as run:
+            workspace_process_launcher.reconcile_workspace_scopes()
+        self.assertEqual(run.call_args.args[0], [
+            "/usr/bin/sudo", "-n",
+            "/usr/local/libexec/nexbridge-executor-sandbox", "--reconcile",
+        ])
+        self.assertEqual(run.call_args.kwargs["timeout"], 180.0)
     def test_stop_uses_the_same_authenticated_workspace_fd_and_process_id(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)

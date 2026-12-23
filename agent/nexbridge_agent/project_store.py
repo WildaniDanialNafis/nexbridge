@@ -1852,6 +1852,29 @@ class ProjectStore:
                         record["state"] = "swapped"
                         self._write_publication_journal(transaction_id, record)
                     if record.get("state") == "swapped":
+                        expected_published_inode = record.get("source_inode")
+                        try:
+                            published_info = os.stat(
+                                project_id,
+                                dir_fd=source_root_fd,
+                                follow_symlinks=False,
+                            )
+                        except FileNotFoundError as exc:
+                            raise ProjectStoreError(
+                                "Swapped publication has no active project generation."
+                            ) from exc
+                        if (
+                            not stat.S_ISDIR(published_info.st_mode)
+                            or published_info.st_uid != os.geteuid()
+                            or published_info.st_gid != self.project_write_gid
+                            or stat.S_IMODE(published_info.st_mode) != 0o770
+                            or expected_published_inode
+                            != [published_info.st_dev, published_info.st_ino]
+                        ):
+                            raise ProjectStoreError(
+                                "Swapped publication active project generation identity is not trusted."
+                            )
+
                         retained_fd = self._ensure_retained_root(source_root_fd)
                         try:
                             try:
@@ -1937,6 +1960,28 @@ class ProjectStore:
                         finally:
                             os.close(retained_fd)
                         os.fsync(source_root_fd)
+                        try:
+                            confirmed_published_info = os.stat(
+                                project_id,
+                                dir_fd=source_root_fd,
+                                follow_symlinks=False,
+                            )
+                        except FileNotFoundError as exc:
+                            raise ProjectStoreError(
+                                "Published project generation disappeared before recovery commit."
+                            ) from exc
+                        if (
+                            not stat.S_ISDIR(confirmed_published_info.st_mode)
+                            or confirmed_published_info.st_uid != os.geteuid()
+                            or confirmed_published_info.st_gid != self.project_write_gid
+                            or stat.S_IMODE(confirmed_published_info.st_mode) != 0o770
+                            or expected_published_inode
+                            != [confirmed_published_info.st_dev, confirmed_published_info.st_ino]
+                        ):
+                            raise ProjectStoreError(
+                                "Published project generation changed before recovery commit."
+                            )
+
                         record["state"] = "committed"
                         record["recovery"] = "completed-after-restart"
                         self._write_publication_journal(transaction_id, record)

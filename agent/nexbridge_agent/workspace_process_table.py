@@ -517,7 +517,7 @@ class WorkspaceProcessTable:
             }
 
     def stop(self, *, process_id: str, identity: WorkspaceProcessIdentity, grace_seconds: float = 3.0) -> dict[str, object]:
-        if not isinstance(grace_seconds, (int, float)) or not 0 <= grace_seconds <= 10:
+        if isinstance(grace_seconds, bool) or not isinstance(grace_seconds, (int, float)) or not 0 <= grace_seconds <= 10:
             raise ValueError("Stop grace period is invalid.")
         record = self._get(process_id, identity)
         process = record.process

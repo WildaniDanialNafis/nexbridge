@@ -191,7 +191,7 @@ def _read_workspace_record(path: Path, *, workspace_id: str, config: dict, execu
         fail("workspace ownership record does not authorize this Executor workspace")
     return record
 
-def _pin_workspace(config: dict, pid_text: str, fd_text: str):
+def _pin_workspace(config: dict, pid_text: str, fd_text: str, *, require_open_record: bool = True):
     try:
         executor = pwd.getpwnam(config["executor_user"])
         executor_group = grp.getgrnam(config["executor_group"])
@@ -239,12 +239,13 @@ def _pin_workspace(config: dict, pid_text: str, fd_text: str):
         or Path(source_name) != workspace_root / workspace_id
     ):
         fail("workspace descriptor is not a direct child of the configured Project Store workspace root")
-    _read_workspace_record(
-        records_root / f"{workspace_id}.json",
-        workspace_id=workspace_id,
-        config=config,
-        executor_uid=executor_uid,
-    )
+    if require_open_record:
+        _read_workspace_record(
+            records_root / f"{workspace_id}.json",
+            workspace_id=workspace_id,
+            config=config,
+            executor_uid=executor_uid,
+        )
     try:
         pinned_fd = os.open(source_link, os.O_RDONLY | os.O_DIRECTORY)
         pinned = os.fstat(pinned_fd)
@@ -663,7 +664,7 @@ def main() -> None:
         fail("workspace command separator is missing")
 
     executor_uid, workspace_gid, _workspace_id, pinned_fd = _pin_workspace(
-        config, sys.argv[3], sys.argv[5]
+        config, sys.argv[3], sys.argv[5], require_open_record=(mode != "--stop")
     )
     if mode == "--stop":
         _stop_scope(process_id, _workspace_id, executor_uid, pinned_fd, config)

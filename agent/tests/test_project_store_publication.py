@@ -302,6 +302,103 @@ class ProjectStorePublicationTests(unittest.TestCase):
         recovered = self._new_store()
         return recovered
 
+    def test_rec_013_crash_after_pending_marker_before_journal_fails_closed(self):
+        self._close_workspace_fd()
+
+        def crash_before_journal(_transaction_id, _record):
+            raise self.SimulatedCrash("crash after marker, before journal")
+
+        with patch.object(self.store, "_write_publication_journal", side_effect=crash_before_journal):
+            with self.assertRaises(self.SimulatedCrash):
+                self.store.publish_workspace(
+                    workspace_id=self.workspace.workspace_id,
+                    project_id=self.workspace.project_id,
+                    snapshot_id=self.workspace.snapshot_id,
+                    digest=self.workspace.digest,
+                    source_generation=self.workspace.source_generation,
+                    process_id=self.process_id,
+                    executor_uid=os.getuid(),
+                    execution_status="completed",
+                    transaction_id=self.transaction_id,
+                )
+
+        marker = self.store.workspace_records_root / f"{self.workspace.workspace_id}.pending-transaction"
+        with self.assertRaisesRegex(ProjectStoreError, "no matching durable journal"):
+            self._new_store()
+        self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
+        self.assertTrue(marker.is_file())
+
+    def test_rec_014_crash_during_stage_copy_removes_only_partial_stage(self):
+        self._close_workspace_fd()
+
+        def crash_during_copy(_source_fd, destination_fd, _device, *, destination_gid=None):
+            partial_fd = os.open(
+                "partial-copy.txt",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=destination_fd,
+            )
+            try:
+                os.write(partial_fd, b"partial")
+                os.fsync(partial_fd)
+            finally:
+                os.close(partial_fd)
+            raise self.SimulatedCrash("crash during stage copy")
+
+        with patch.object(self.store, "_copy_tree", side_effect=crash_during_copy):
+            with self.assertRaises(self.SimulatedCrash):
+                self.store.publish_workspace(
+                    workspace_id=self.workspace.workspace_id,
+                    project_id=self.workspace.project_id,
+                    snapshot_id=self.workspace.snapshot_id,
+                    digest=self.workspace.digest,
+                    source_generation=self.workspace.source_generation,
+                    process_id=self.process_id,
+                    executor_uid=os.getuid(),
+                    execution_status="completed",
+                    transaction_id=self.transaction_id,
+                )
+
+        stage = self.source_root / f".nexbridge-stage-{self.transaction_id}"
+        recovered = self._new_store()
+        journal = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(journal["state"], "failed")
+        self.assertFalse(stage.exists())
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+        self.assertTrue((recovered.workspace_records_root / f"{self.workspace.workspace_id}.pending-transaction").is_file())
+
+    def test_rec_015_crash_after_retaining_old_generation_completes_commit(self):
+        self._close_workspace_fd()
+        original_rename = os.rename
+        stage_name = f".nexbridge-stage-{self.transaction_id}"
+        retained_name = f"old-{self.transaction_id}"
+
+        def rename_then_crash(source, destination, *args, **kwargs):
+            original_rename(source, destination, *args, **kwargs)
+            if source == stage_name and destination == retained_name:
+                raise self.SimulatedCrash("crash after old generation was retained")
+
+        with patch("nexbridge_agent.project_store.os.rename", side_effect=rename_then_crash):
+            with self.assertRaises(self.SimulatedCrash):
+                self.store.publish_workspace(
+                    workspace_id=self.workspace.workspace_id,
+                    project_id=self.workspace.project_id,
+                    snapshot_id=self.workspace.snapshot_id,
+                    digest=self.workspace.digest,
+                    source_generation=self.workspace.source_generation,
+                    process_id=self.process_id,
+                    executor_uid=os.getuid(),
+                    execution_status="completed",
+                    transaction_id=self.transaction_id,
+                )
+
+        recovered = self._new_store()
+        journal = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(journal["state"], "committed")
+        self.assertTrue((self.source_root / ".nexbridge-retained" / retained_name).is_dir())
+        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\\n")
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+
     def test_rec_009_crash_after_copying_journal_retains_opened_workspace(self):
         recovered = self._crash_after_journal_state("copying")
         record = recovered._read_publication_journal(self.transaction_id)

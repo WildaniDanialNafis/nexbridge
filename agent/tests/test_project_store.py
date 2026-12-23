@@ -380,7 +380,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
-    def test_opened_workspace_is_retained_without_root_scope_empty_attestation(self):
+    def test_opened_workspace_is_retained_while_executor_process_survives_store_restart(self):
         snapshot = self.store.create_snapshot("demo")
         workspace = self.store.create_bound_workspace(
             project_id="demo",
@@ -397,21 +397,34 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             source_generation=workspace.source_generation,
             executor_uid=os.geteuid(),
         )
+        process = subprocess.Popen(
+            [
+                os.sys.executable,
+                "-c",
+                "import os,sys,time; fd=int(sys.argv[1]); f=os.open('package.json',os.O_RDONLY,dir_fd=fd); print(os.read(f,4096).decode(),flush=True); time.sleep(30)",
+                str(descriptor),
+            ],
+            pass_fds=(descriptor,),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
         try:
+            self.assertIn("scripts", process.stdout.readline())
             restarted = ProjectStore(source_root=self.source, store_root=self.store_root)
             released = restarted.release_bound_workspace(
                 workspace_id=workspace.workspace_id,
                 executor_uid=os.geteuid(),
             )
             self.assertFalse(released)
+            self.assertIsNone(process.poll())
             self.assertTrue((restarted.workspaces_root / workspace.workspace_id).is_dir())
             self.assertEqual(os.fstat(descriptor).st_ino, (restarted.workspaces_root / workspace.workspace_id).stat().st_ino)
-            file_descriptor = os.open("package.json", os.O_RDONLY, dir_fd=descriptor)
-            try:
-                self.assertGreater(os.fstat(file_descriptor).st_size, 0)
-            finally:
-                os.close(file_descriptor)
         finally:
+            process.terminate()
+            process.wait(timeout=5)
+            if process.stdout is not None:
+                process.stdout.close()
             os.close(descriptor)
 
     def test_cleanup_refuses_active_process_and_pending_transaction(self):

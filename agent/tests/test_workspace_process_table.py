@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import os
 import signal
 import subprocess
@@ -9,7 +10,6 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from contextlib import closing
 
 from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
 from nexbridge_agent.workspace_process_table import WorkspaceProcessTable

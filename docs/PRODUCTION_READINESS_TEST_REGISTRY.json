@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "registry_version": "1.0.1",
-  "matrix_blob_sha": "1bcaf4279cbbd265ea505a47de5533f3a55cd8e2c3820f31463db7168d4c361d",
+  "registry_version": "1.0.2",
+  "matrix_blob_sha": "2f2f406820a4e0d22fb5c29ad9d22fd89e925fd6a2cdaccb3453984421087a62",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -2702,6 +2702,32 @@
       "required_for_test_go": true
     },
     {
+      "test_id": "QUAL-011",
+      "priority": "High",
+      "requirement": "Trusted-host Agent acceptance uses the system Python runtime and preserves the host/Agent runtime boundary",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node quality-contract assertion verifies the separate system-runtime Agent test environment, the unprivileged ISO-007 regression test, and system-interpreter Executor fixtures; exact candidate-SHA JUnit and selector-collection evidence determines the result.",
+      "mappings": [
+        {
+          "mapping_id": "qual-011-trusted-host-agent-system-runtime",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-011 Trusted-host Agent acceptance uses the system Python runtime",
+          "assertion_id": "qual-011.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "test QUAL-011 Trusted-host Agent acceptance uses the system Python runtime",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
       "test_id": "HOST-001",
       "priority": "Critical",
       "requirement": "Dedicated service identities exist with correct UID/GID and no interactive login",
@@ -3875,6 +3901,7 @@
         "QUAL-008",
         "QUAL-009",
         "QUAL-010",
+        "QUAL-011",
         "HOST-001",
         "HOST-002",
         "HOST-003",
@@ -4078,7 +4105,8 @@
         "QUAL-007",
         "QUAL-008",
         "QUAL-009",
-        "QUAL-010"
+        "QUAL-010",
+        "QUAL-011"
       ]
     },
     {
@@ -4255,6 +4283,7 @@
         "QUAL-008",
         "QUAL-009",
         "QUAL-010",
+        "QUAL-011",
         "HOST-001",
         "HOST-002",
         "HOST-003",

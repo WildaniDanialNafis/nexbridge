@@ -164,6 +164,25 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });
 
+<<<<<<< HEAD
+=======
+test("QUAL-011 Trusted-host Agent acceptance uses the system Python runtime", async () => {
+  const workflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
+  const projectStoreTests = await readFile(path.join(root, "agent/tests/test_project_store.py"), "utf8");
+  const executorTests = await readFile(path.join(root, "agent/tests/test_executor_processes.py"), "utf8");
+  assert.ok(workflow.includes("Prepare isolated host-test Python environment"));
+  assert.ok(workflow.includes("python -m venv /tmp/nexbridge-host-venv"));
+  assert.ok(workflow.includes("Prepare system-runtime Agent test environment"));
+  assert.ok(workflow.includes("/usr/bin/python3 -m venv /tmp/nexbridge-agent-venv"));
+  assert.ok(workflow.includes("/tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit"));
+  assert.ok(projectStoreTests.includes('TEST-ID: ISO-007'));
+  assert.ok(projectStoreTests.includes('patch.object(ProjectStore, "_mount_id_for_fd"'));
+  assert.doesNotMatch(projectStoreTests, /sudo.*(?:mount|umount)/);
+  assert.ok(executorTests.includes("SYSTEM_PYTHON = str(Path(sys.executable).resolve())"));
+  assert.ok(!executorTests.includes("argv=[sys.executable"));
+});
+
+>>>>>>> origin/main
 test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", {
   skip: process.env.GITHUB_ACTIONS !== "true",
 }, () => {

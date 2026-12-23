@@ -102,6 +102,14 @@ jobs:
           /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
           /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
 
+      - name: Prepare system-runtime Agent test environment
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nexbridge-agent-venv
+          /usr/bin/python3 -m venv /tmp/nexbridge-agent-venv
+          /tmp/nexbridge-agent-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
+          /tmp/nexbridge-agent-venv/bin/python -W error -m compileall -q agent/nexbridge_agent agent/tests
+
       - name: Validate fixture preflight without changing host configuration
         run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
 
@@ -183,7 +191,11 @@ jobs:
           PYTHONPATH: agent
         run: |
           set -euo pipefail
+<<<<<<< HEAD
           /tmp/nexbridge-host-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
+=======
+          /tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
+>>>>>>> origin/main
 
       - name: Build candidate-bound component GO evidence
         env:

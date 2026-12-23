@@ -330,32 +330,24 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
 
 
     def test_rejects_bind_mount_crossing_inside_source_project(self):
-        """TEST-ID: ISO-007"""
-        bind_source = self.root / "bind-source"
+        """TEST-ID: ISO-007
+
+        The real kernel bind-mount integration is exercised by trusted HOST-007.
+        Keep this Agent unit test unprivileged by injecting a distinct statx
+        mount ID for a child entry and verifying the snapshot traversal rejects it.
+        """
         mountpoint = self.project / "mounted"
-        bind_source.mkdir()
         mountpoint.mkdir()
-        (bind_source / "outside.txt").write_text("outside", encoding="utf-8")
-        mounted = subprocess.run(
-            ["sudo", "mount", "--bind", str(bind_source), str(mountpoint)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        self.assertEqual(mounted.returncode, 0, mounted.stderr)
-        try:
-            with self.assertRaises(ProjectStoreError):
+
+        def mount_id_for_entry(_parent_fd, name):
+            return 2 if name == "mounted" else 1
+
+        with (
+            patch.object(ProjectStore, "_mount_id_for_fd", return_value=1),
+            patch.object(ProjectStore, "_mount_id_at", side_effect=mount_id_for_entry),
+        ):
+            with self.assertRaisesRegex(ProjectStoreError, "bind mounts and mount crossings"):
                 self.store.create_snapshot("demo")
-        finally:
-            unmounted = subprocess.run(
-                ["sudo", "umount", str(mountpoint)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            self.assertEqual(unmounted.returncode, 0, unmounted.stderr)
 
     def test_workspace_cannot_be_released_while_a_process_is_active(self):
         """TEST-ID: ISO-015"""

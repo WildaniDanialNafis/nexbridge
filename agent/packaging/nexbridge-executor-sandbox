@@ -454,12 +454,26 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
         "workspace_id": workspace_id,
         "executor_uid": executor_uid,
         "workspace_dev": workspace.st_dev,
-        "launcher_pid": os.getpid(),
-        "launcher_start_time": _process_start_time(os.getpid()),
         "workspace_ino": workspace.st_ino,
         "unit_name": f"{_SCOPE_PREFIX}{process_id}.scope",
     }
-    if not isinstance(record, dict) or record != expected:
+    if (
+        not isinstance(record, dict)
+        or not set(expected).issubset(record)
+        or set(record) not in (
+            set(expected),
+            set(expected) | {"launcher_pid", "launcher_start_time"},
+        )
+        or any(record.get(key) != value for key, value in expected.items())
+        or (
+            "launcher_pid" in record
+            and (type(record["launcher_pid"]) is not int or record["launcher_pid"] <= 1)
+        )
+        or (
+            "launcher_start_time" in record
+            and (type(record["launcher_start_time"]) is not int or record["launcher_start_time"] < 0)
+        )
+    ):
         fail("workspace scope registration does not match this authenticated workspace")
     return record
 

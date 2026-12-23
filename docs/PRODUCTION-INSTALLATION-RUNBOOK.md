@@ -238,87 +238,20 @@ Monitor filesystem free space and growth trend; choose warning/critical threshol
 
 This is an installation-first deployment, not an application/database downgrade. Use the stop, scope reconciliation, service/helper removal, and ACL restore procedure in §16. Data, keys, environment files, workspace/snapshot/journal/replay state, and source generations are preserved by default. Do not use the obsolete generic rollback steps.
 
-## 17. Failure-safe host-only Ed25519 key creation
+## 12. Activation gate
 
-This procedure creates both complete raw key files in temporary files in their respective destination directories, verifies the public key derived from the private key, and publishes them without overwriting existing destinations. Ordinary errors clean up temporary files and any final link created by this invocation. A sudden power loss between the two final links can leave a complete orphan public key (never a partial key); inspect both destinations before retrying. The private key is never printed.
+Installation is blocked until all of these are explicitly verified on the target host:
 
-```bash
-sudo /opt/nexbridge/agent/.venv/bin/python - <<'PY'
-import grp, os, secrets
-from pathlib import Path
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+- Exact reviewed code SHA is installed; identity contract and linger are correct.
+- Source root/project ACLs and metadata mirror are correctly prepared for the explicit allowlist.
+- Host-only key pair and all four protected env files are valid and correctly permissioned.
+- Root helper, policy, sudoers, and non-interactive fixed-helper authorization are present and trusted.
+- Executor service has `NoNewPrivs: 0`; its child scopes demonstrably use `PrivateUsers=yes` and `NoNewPrivileges=yes`.
+- All three unit files pass `systemd-analyze verify`; Project Store sockets/readiness and service startup work.
+- Functional test and rollback backup are complete.
+- Disk monitoring is in place and an operator has accepted the Issue #100 retention limitation.
 
-private_path = Path("/etc/nexbridge/grant-ed25519-private.key")
-public_path = Path("/usr/share/nexbridge/grant-ed25519-public.key")
-approval_gid = grp.getgrnam("nexbridge-approval").gr_gid
-
-for path in (private_path, public_path):
-    if path.exists() or path.is_symlink():
-        raise SystemExit(f"BLOCKED: destination already exists: {path}")
-private_parent = private_path.parent.lstat()
-public_parent = public_path.parent.lstat()
-if (private_parent.st_uid, private_parent.st_gid, private_parent.st_mode & 0o777) != (0, approval_gid, 0o750):
-    raise SystemExit("BLOCKED: /etc/nexbridge must be root:approval mode 0750.")
-if public_parent.st_uid != 0 or (public_parent.st_mode & 0o777) != 0o755:
-    raise SystemExit("BLOCKED: /usr/share/nexbridge must be root-owned mode 0755.")
-
-key = Ed25519PrivateKey.generate()
-private_bytes = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
-public_bytes = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-if len(private_bytes) != 32 or len(public_bytes) != 32:
-    raise SystemExit("BLOCKED: unexpected Ed25519 key length.")
-if Ed25519PrivateKey.from_private_bytes(private_bytes).public_key().public_bytes(
-    serialization.Encoding.Raw, serialization.PublicFormat.Raw
-) != public_bytes:
-    raise SystemExit("BLOCKED: key-pair verification failed.")
-
-temporary = []
-published = []
-def stage(destination, payload, mode, gid):
-    temp = destination.with_name(f".{destination.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
-    temporary.append(temp)
-    try:
-        os.fchown(fd, 0, gid)
-        os.fchmod(fd, mode)
-        remaining = memoryview(payload)
-        while remaining:
-            count = os.write(fd, remaining)
-            if count <= 0:
-                raise OSError("short key write")
-            remaining = remaining[count:]
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    return temp
-
-try:
-    public_temp = stage(public_path, public_bytes, 0o644, 0)
-    private_temp = stage(private_path, private_bytes, 0o640, approval_gid)
-    for temp, destination in ((public_temp, public_path), (private_temp, private_path)):
-        os.link(temp, destination, follow_symlinks=False)
-        published.append(destination)
-    for directory in {private_path.parent, public_path.parent}:
-        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-except BaseException:
-    for destination in reversed(published):
-        destination.unlink(missing_ok=True)
-    raise
-finally:
-    for temp in temporary:
-        temp.unlink(missing_ok=True)
-
-print("PASS: Ed25519 pair created and verified; key material was not displayed.")
-PY
-```
-
-After creation, verify only metadata and lengths (never display contents): `stat -c '%n %u:%g %a' /etc/nexbridge/grant-ed25519-private.key /usr/share/nexbridge/grant-ed25519-public.key` and `wc -c` should show 32 raw bytes for each. If only one final path exists after an interruption, do not reuse it; quarantine/remove it manually after confirming it is the orphan from this attempt, then rerun.
-
+This runbook does not close Issue #100 and does not authorize deployment or production exposure.
 
 ## 13. Source ACL: code-derived contract and manual grant
 
@@ -538,17 +471,86 @@ Repeat for every project. `setfacl --restore` restores recorded owner/group/mode
 
 4. Verify units inactive/not-found, no workspace scopes active, sudoers parses, and source root/project ownership, modes, and ACLs match backups. This is an uninstall procedure, not a tested data-restore procedure.
 
-## 12. Activation gate
 
-Installation is blocked until all of these are explicitly verified on the target host:
+## 17. Failure-safe host-only Ed25519 key creation
 
-- Exact reviewed code SHA is installed; identity contract and linger are correct.
-- Source root/project ACLs and metadata mirror are correctly prepared for the explicit allowlist.
-- Host-only key pair and all four protected env files are valid and correctly permissioned.
-- Root helper, policy, sudoers, and non-interactive fixed-helper authorization are present and trusted.
-- Executor service has `NoNewPrivs: 0`; its child scopes demonstrably use `PrivateUsers=yes` and `NoNewPrivileges=yes`.
-- All three unit files pass `systemd-analyze verify`; Project Store sockets/readiness and service startup work.
-- Functional test and rollback backup are complete.
-- Disk monitoring is in place and an operator has accepted the Issue #100 retention limitation.
+This procedure creates both complete raw key files in temporary files in their respective destination directories, verifies the public key derived from the private key, and publishes them without overwriting existing destinations. Ordinary errors clean up temporary files and any final link created by this invocation. A sudden power loss between the two final links can leave a complete orphan public key (never a partial key); inspect both destinations before retrying. The private key is never printed.
 
-This runbook does not close Issue #100 and does not authorize deployment or production exposure.
+```bash
+sudo /opt/nexbridge/agent/.venv/bin/python - <<'PY'
+import grp, os, secrets
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+private_path = Path("/etc/nexbridge/grant-ed25519-private.key")
+public_path = Path("/usr/share/nexbridge/grant-ed25519-public.key")
+approval_gid = grp.getgrnam("nexbridge-approval").gr_gid
+
+for path in (private_path, public_path):
+    if path.exists() or path.is_symlink():
+        raise SystemExit(f"BLOCKED: destination already exists: {path}")
+private_parent = private_path.parent.lstat()
+public_parent = public_path.parent.lstat()
+if (private_parent.st_uid, private_parent.st_gid, private_parent.st_mode & 0o777) != (0, approval_gid, 0o750):
+    raise SystemExit("BLOCKED: /etc/nexbridge must be root:approval mode 0750.")
+if public_parent.st_uid != 0 or (public_parent.st_mode & 0o777) != 0o755:
+    raise SystemExit("BLOCKED: /usr/share/nexbridge must be root-owned mode 0755.")
+
+key = Ed25519PrivateKey.generate()
+private_bytes = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+public_bytes = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+if len(private_bytes) != 32 or len(public_bytes) != 32:
+    raise SystemExit("BLOCKED: unexpected Ed25519 key length.")
+if Ed25519PrivateKey.from_private_bytes(private_bytes).public_key().public_bytes(
+    serialization.Encoding.Raw, serialization.PublicFormat.Raw
+) != public_bytes:
+    raise SystemExit("BLOCKED: key-pair verification failed.")
+
+temporary = []
+published = []
+def stage(destination, payload, mode, gid):
+    temp = destination.with_name(f".{destination.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+    temporary.append(temp)
+    try:
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, mode)
+        remaining = memoryview(payload)
+        while remaining:
+            count = os.write(fd, remaining)
+            if count <= 0:
+                raise OSError("short key write")
+            remaining = remaining[count:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return temp
+
+try:
+    public_temp = stage(public_path, public_bytes, 0o644, 0)
+    private_temp = stage(private_path, private_bytes, 0o640, approval_gid)
+    for temp, destination in ((public_temp, public_path), (private_temp, private_path)):
+        os.link(temp, destination, follow_symlinks=False)
+        published.append(destination)
+    for directory in {private_path.parent, public_path.parent}:
+        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+except BaseException:
+    for destination in reversed(published):
+        destination.unlink(missing_ok=True)
+    raise
+finally:
+    for temp in temporary:
+        temp.unlink(missing_ok=True)
+
+print("PASS: Ed25519 pair created and verified; key material was not displayed.")
+PY
+```
+
+After creation, verify only metadata and lengths (never display contents): `stat -c '%n %u:%g %a' /etc/nexbridge/grant-ed25519-private.key /usr/share/nexbridge/grant-ed25519-public.key` and `wc -c` should show 32 raw bytes for each. If only one final path exists after an interruption, do not reuse it; quarantine/remove it manually after confirming it is the orphan from this attempt, then rerun.
+
+

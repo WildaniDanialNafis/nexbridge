@@ -191,6 +191,7 @@ class ProjectStore:
                 if (
                     not isinstance(record, dict)
                     or set(record) != expected_fields
+                    or type(record.get("version")) is not int
                     or record.get("version") != 1
                     or record.get("workspace_id") != workspace_id
                     or record.get("state") not in {"created", "opened"}
@@ -252,7 +253,7 @@ class ProjectStore:
                 raise ProjectStoreError("Workspace records directory contains an unknown entry.")
 
             for entry in os.scandir(self.staging_root):
-                if not entry.name.startswith(("snapshot-", "workspace-")):
+                if not re.fullmatch(r"(?:snapshot|workspace)-[A-Za-z0-9_-]{16,64}", entry.name):
                     raise ProjectStoreError("Project Store staging directory contains an unknown entry.")
                 info = entry.stat(follow_symlinks=False)
                 if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():

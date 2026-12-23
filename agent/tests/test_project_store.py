@@ -447,13 +447,17 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
     def test_startup_removes_workspace_without_durable_ownership_record(self):
         snapshot = self.store.create_snapshot("demo")
         orphan = self.store.create_workspace(snapshot.snapshot_id)
-        abandoned_stage = self.store.staging_root / "workspace-interrupted"
+        abandoned_stage = self.store.staging_root / "workspace-1234567890123456"
         abandoned_stage.mkdir(mode=0o700)
+        abandoned_record = self.store.workspace_records_root / ".workspace_1234567890123456.0123456789abcdef.tmp"
+        abandoned_record.write_text("partial", encoding="ascii")
+        abandoned_record.chmod(0o600)
 
         restarted = ProjectStore(source_root=self.source, store_root=self.store_root)
 
         self.assertFalse(orphan.exists())
         self.assertFalse(abandoned_stage.exists())
+        self.assertFalse(abandoned_record.exists())
         self.assertEqual(list(restarted.workspaces_root.iterdir()), [])
 
     def test_startup_removes_committed_publication_pending_marker(self):

@@ -379,6 +379,40 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_opened_workspace_is_retained_without_root_scope_empty_attestation(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        descriptor = self.store.open_bound_workspace_fd(
+            workspace_id=workspace.workspace_id,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        try:
+            restarted = ProjectStore(source_root=self.source, store_root=self.store_root)
+            released = restarted.release_bound_workspace(
+                workspace_id=workspace.workspace_id,
+                executor_uid=os.geteuid(),
+            )
+            self.assertFalse(released)
+            self.assertTrue((restarted.workspaces_root / workspace.workspace_id).is_dir())
+            self.assertEqual(os.fstat(descriptor).st_ino, (restarted.workspaces_root / workspace.workspace_id).stat().st_ino)
+            file_descriptor = os.open("package.json", os.O_RDONLY, dir_fd=descriptor)
+            try:
+                self.assertGreater(os.fstat(file_descriptor).st_size, 0)
+            finally:
+                os.close(file_descriptor)
+        finally:
+            os.close(descriptor)
+
     def test_cleanup_refuses_active_process_and_pending_transaction(self):
         """TEST-ID: REC-010"""
         snapshot = self.store.create_snapshot("demo")

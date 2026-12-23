@@ -1200,6 +1200,11 @@ class ProjectStore:
             raise ProjectStoreError("Workspace ownership record is invalid.")
         if record["executor_uid"] != executor_uid:
             raise PermissionError("Workspace is not assigned to this Executor identity.")
+        if record["state"] == "opened":
+            # Project Store has no trusted attestation from the root-owned
+            # systemd scope controller. An Executor UID or caller assertion
+            # alone cannot prove that descendants released every workspace FD.
+            return False
 
         workspace_path = self.workspaces_root / workspace_id
         pending_transaction = self.workspace_records_root / f"{workspace_id}.pending-transaction"

@@ -12,6 +12,7 @@ _SUDO = "/usr/bin/sudo"
 _HELPER = "/usr/local/libexec/nexbridge-executor-sandbox"
 _SYSTEMD_RUN = "/usr/bin/systemd-run"
 _READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
+_UNIT_PREFIX = "nexbridge-workspace-"
 
 _STARTUP_ACK_TIMEOUT_SECONDS = 10.0
 _MAX_STARTUP_ACK_BYTES = 256
@@ -136,7 +137,13 @@ def validate_workspace_sandbox_helper() -> None:
 
 
 
-def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
+def workspace_unit_name(process_id: str) -> str:
+    if not isinstance(process_id, str) or not process_id or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for ch in process_id):
+        raise ValueError("Workspace process identity is invalid.")
+    return _UNIT_PREFIX + process_id
+
+
+def _helper_prefix(workspace_fd: int, *, mode: str, process_id: str | None = None) -> list[str]:
     if type(workspace_fd) is not int or workspace_fd < 3:
         raise ValueError("Workspace descriptor must be an open non-standard FD.")
     try:
@@ -147,16 +154,19 @@ def _helper_prefix(workspace_fd: int, *, mode: str) -> list[str]:
         raise ValueError("Workspace descriptor must refer to a directory.")
     python = str(Path(sys.executable).resolve(strict=True))
     package_root = str(Path(__file__).resolve().parents[1])
-    return [
+    command = [
         _SUDO, "-n", _HELPER, mode,
         "--workspace-pid", str(os.getpid()),
         "--workspace-fd", str(workspace_fd),
         "--python", python,
         "--pythonpath", package_root,
     ]
+    if process_id is not None:
+        command.extend(("--process-id", process_id))
+    return command
 
 
-def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]:
+def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str], *, process_id: str | None = None) -> list[str]:
     """Build a shell-free system-manager launch bound to one Project Store FD."""
     if (
         not isinstance(argv, (list, tuple))
@@ -164,12 +174,12 @@ def workspace_launcher_argv(workspace_fd: int, argv: Sequence[str]) -> list[str]
         or any(not isinstance(part, str) or not part or "\x00" in part for part in argv)
     ):
         raise ValueError("Workspace command arguments are invalid.")
-    return [*_helper_prefix(workspace_fd, mode="--workspace"), "--", *argv]
+    return [*_helper_prefix(workspace_fd, mode="--workspace", process_id=process_id), "--", *argv]
 
 
-def verify_workspace_sandbox(workspace_fd: int, *, timeout_seconds: int = 50) -> None:
+def verify_workspace_sandbox(workspace_fd: int, *, process_id: str | None = None, timeout_seconds: int = 50) -> None:
     """Run the fixed root-helper preflight before the first approved command can execute."""
-    command = _helper_prefix(workspace_fd, mode="--verify")
+    command = _helper_prefix(workspace_fd, mode="--verify", process_id=process_id)
     try:
         result = subprocess.run(
             command,
@@ -224,6 +234,7 @@ def start_workspace_process(
     workspace_fd: int,
     argv: Sequence[str],
     environment: Mapping[str, str],
+    process_id: str | None = None,
 ) -> subprocess.Popen[bytes]:
     """Start a process through the privileged helper, retaining FD identity until pinned.
 
@@ -240,7 +251,7 @@ def start_workspace_process(
         for key, value in environment.items()
     ):
         raise ValueError("Workspace process environment is invalid.")
-    command = workspace_launcher_argv(workspace_fd, argv)
+    command = workspace_launcher_argv(workspace_fd, argv, process_id=process_id)
     child_environment = dict(environment)
     package_root = str(Path(__file__).resolve().parents[1])
     inherited_pythonpath = child_environment.get("PYTHONPATH", "")

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from .workspace_process_identity import WorkspaceProcessIdentity
-from .workspace_process_launcher import start_workspace_process
+from .workspace_process_launcher import start_workspace_process, workspace_unit_name
 
 _MAX_ACTIVE = 8
 _MAX_LINES = 100
@@ -35,6 +35,7 @@ class _WorkspaceRecord:
     package_manager: str
     process: subprocess.Popen[bytes] | None
     pid: int
+    unit_name: str
     started_at: float
     deadline: float
     output: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
@@ -112,10 +113,14 @@ class WorkspaceProcessTable:
                         status TEXT NOT NULL,
                         exit_code INTEGER,
                         output_json TEXT NOT NULL,
-                        next_sequence INTEGER NOT NULL
+                        next_sequence INTEGER NOT NULL,
+                        unit_name TEXT NOT NULL DEFAULT ''
                     )
                     """
                 )
+                columns = {row[1] for row in database.execute("PRAGMA table_info(workspace_processes)")}
+                if "unit_name" not in columns:
+                    database.execute("ALTER TABLE workspace_processes ADD COLUMN unit_name TEXT NOT NULL DEFAULT ''")
                 check = database.execute("PRAGMA quick_check").fetchone()
                 if check is None or check[0] != "ok":
                     raise RuntimeError("Workspace process history database integrity check failed.")
@@ -138,7 +143,7 @@ class WorkspaceProcessTable:
                     SELECT process_id, workspace_id, project_id, snapshot_id,
                            snapshot_digest, source_generation, script,
                            package_manager, pid, started_at_utc, status,
-                           exit_code, output_json, next_sequence
+                           exit_code, output_json, next_sequence, unit_name
                     FROM workspace_processes
                     """
                 ).fetchall()
@@ -148,7 +153,7 @@ class WorkspaceProcessTable:
             (
                 process_id, workspace_id, project_id, snapshot_id,
                 snapshot_digest, source_generation, script, package_manager,
-                pid, started_at_utc, status, exit_code, output_json, next_sequence,
+                pid, started_at_utc, status, exit_code, output_json, next_sequence, unit_name,
             ) = row
             if (
                 not isinstance(process_id, str)
@@ -200,6 +205,7 @@ class WorkspaceProcessTable:
                 status=recovered_status,
                 exit_code=None if recovered_status == "interrupted" else exit_code,
                 started_at_utc=started_at_utc,
+                unit_name=unit_name or workspace_unit_name(process_id),
             )
             self._records[process_id] = record
             if recovered_status != status:
@@ -234,6 +240,7 @@ class WorkspaceProcessTable:
                         record.exit_code,
                         json.dumps(output, ensure_ascii=False, separators=(",", ":")),
                         record.next_sequence,
+                        record.unit_name,
                     )
 
                 with closing(sqlite3.connect(
@@ -249,8 +256,8 @@ class WorkspaceProcessTable:
                             process_id, workspace_id, project_id, snapshot_id,
                             snapshot_digest, source_generation, script,
                             package_manager, pid, started_at_utc, status,
-                            exit_code, output_json, next_sequence
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            exit_code, output_json, next_sequence, unit_name
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(process_id) DO UPDATE SET
                             workspace_id=excluded.workspace_id,
                             project_id=excluded.project_id,
@@ -264,7 +271,8 @@ class WorkspaceProcessTable:
                             status=excluded.status,
                             exit_code=excluded.exit_code,
                             output_json=excluded.output_json,
-                            next_sequence=excluded.next_sequence
+                            next_sequence=excluded.next_sequence,
+                            unit_name=excluded.unit_name
                         """,
                         values,
                     )
@@ -291,19 +299,23 @@ class WorkspaceProcessTable:
         with self._lock:
             if sum(r.status in {"running", "stopping"} for r in self._records.values()) >= self.max_active:
                 raise RuntimeError("Workspace process active limit reached.")
+            process_id = secrets.token_urlsafe(18)
+            unit_name = workspace_unit_name(process_id)
             process = start_workspace_process(
                 workspace_fd=workspace_fd,
                 argv=argv,
                 environment=environment,
+                process_id=process_id,
             )
             now = time.monotonic()
             record = _WorkspaceRecord(
-                process_id=secrets.token_urlsafe(18),
+                process_id=process_id,
                 identity=identity,
                 script=script,
                 package_manager=package_manager,
                 process=process,
                 pid=process.pid,
+                unit_name=unit_name,
                 started_at=now,
                 deadline=now + self.max_runtime_seconds,
             )
@@ -531,6 +543,7 @@ class WorkspaceProcessTable:
             "script": record.script,
             "package_manager": record.package_manager,
             "pid": record.pid,
+            "unit_name": getattr(record, "unit_name", workspace_unit_name(record.process_id)),
             "started_at": record.started_at_utc,
             "status": record.status,
             "exit_code": record.exit_code,

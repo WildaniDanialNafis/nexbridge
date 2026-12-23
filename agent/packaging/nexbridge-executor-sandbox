@@ -641,6 +641,14 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
 
 
 def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int, config: dict, *, grace_seconds: float = 3.0) -> None:
+    path = _registry_path(process_id)
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        expected_cgroup = Path("/sys/fs/cgroup/system.slice") / f"{_SCOPE_PREFIX}{process_id}.scope"
+        if expected_cgroup.exists():
+            fail("workspace scope exists without its root-owned registration")
+        return
     registration = _read_scope_registration(process_id, workspace_id, executor_uid, pinned_fd)
     _stop_registered_scope(registration, config, grace_seconds=grace_seconds)
 

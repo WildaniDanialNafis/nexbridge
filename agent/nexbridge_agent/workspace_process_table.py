@@ -620,10 +620,15 @@ class WorkspaceProcessTable:
                 self._stop_scope(record)
             except Exception as exc:
                 failures.append(f"{record.process_id}: scope stop: {exc}")
+                continue
 
         for record in active:
             process = record.process
             if process is None:
+                continue
+            if not record.scope_verified_empty:
+                # Never publish an interrupted terminal state when root could
+                # not verify that every process in the systemd cgroup is gone.
                 continue
 
             try:

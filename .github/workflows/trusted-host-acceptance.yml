@@ -191,11 +191,8 @@ jobs:
           PYTHONPATH: agent
         run: |
           set -euo pipefail
-<<<<<<< HEAD
-          /tmp/nexbridge-host-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
-=======
           /tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
->>>>>>> origin/main
+
 
       - name: Build candidate-bound component GO evidence
         env:

@@ -1,6 +1,6 @@
 # Project Store service boundary
 
-Status: implementation contract for PR #46; not a production-readiness claim.
+Status: current implementation contract; not a production-readiness claim.
 
 ## Security objective
 
@@ -35,9 +35,9 @@ supply filesystem paths to privileged services.
 
 Use a dedicated Unix-domain socket and authenticate every connection with
 Linux peer credentials (SO_PEERCRED). Authorization is operation-specific:
-the Broker may request snapshots/workspaces/publication for owner-granted
-projects; the Executor may claim/use only its assigned workspace and report
-its lifecycle/publication outcome. Unknown peer UIDs, operations, fields,
+the Broker may request snapshots and create or abort unopened workspaces for
+owner-granted projects; the Executor may open and use only its assigned
+workspace, release it, and request publication. Unknown peer UIDs, operations, fields,
 versions, and malformed or oversized messages fail closed.
 
 Requests use a versioned envelope with a bounded request ID and an operation
@@ -53,27 +53,36 @@ Initial operation set:
 | snapshot.create | Broker | project_id |
 | snapshot.inspect_script | Broker | project_id, snapshot_id, digest, source_generation, script_name |
 | workspace.create | Broker | project_id, snapshot_id, digest, source_generation, Executor UID |
+| workspace.abort | Broker | workspace_id (created but not yet opened) |
 | workspace.open | Executor | workspace_id, project_id, snapshot_id, digest, source_generation, Executor UID |
 | workspace.release | Executor | workspace_id |
 | publication.publish | Executor | workspace_id, approved snapshot identity |
 | publication.status | Broker / Executor (scoped) | transaction_id |
 
-The service slice implements `snapshot.create`, `snapshot.inspect_script`,
-`workspace.create`, `workspace.open`, and `workspace.release` over a bounded
-length-prefixed Unix socket. It authenticates each accepted connection with kernel SO_PEERCRED,
-checks the operation-to-UID matrix, enforces an explicit project allowlist,
-requires a service-owned 0710 ACL-free socket parent and a 0660 socket owned by
-the configured Broker group, and returns request-correlated typed success or
-bounded error-code responses. Workspace creation is Broker-only and requires
-the exact project/snapshot/digest/source-generation tuple plus the configured
-Executor UID; the Broker cannot select another UID. Workspace descriptor
-opening is Executor-only: the Project Store verifies the complete identity
-tuple against its private ownership record and passes exactly one directory FD
-with SCM_RIGHTS. The Broker cannot open or receive an Executor workspace FD.
-The Project Store persists a private, read-only ownership record and returns
-only the opaque workspace ID to the Broker. Release is Executor-only and verifies that the authenticated Executor UID owns
-the record before removing the workspace. Missing records are treated as an
-already-released result.
+The service implements the complete operation matrix over two bounded,
+length-prefixed Unix sockets: the Broker endpoint handles snapshot creation
+and script inspection, workspace creation, and abort of unopened workspaces;
+the Executor endpoint handles workspace FD opening/release, publication, and
+publication status. Each connection is authenticated with kernel SO_PEERCRED
+and checked against the operation-to-UID matrix and explicit project allowlist.
+The Broker and Executor sockets have separate service-owned, ACL-free 0710
+parents with their respective approval and workspace groups, and 0660 sockets
+with the matching group ownership. Responses are request-correlated typed
+success or bounded error-code messages.
+
+Workspace creation is Broker-only and requires the exact
+project/snapshot/digest/source-generation tuple plus the configured Executor
+UID; the Broker cannot select another UID. Workspace descriptor opening is
+Executor-only: the Project Store verifies the complete identity tuple against
+its private ownership record and passes exactly one directory FD with
+SCM_RIGHTS. The Broker cannot open or receive an Executor workspace FD. The
+Project Store persists a private, read-only ownership record and returns only
+the opaque workspace ID to the Broker. Release is Executor-only and verifies
+that the authenticated Executor UID owns the record before removing the
+workspace. Broker abort is limited to an allowlisted workspace that has not
+yet been opened by the Executor. Missing release/abort records are treated as
+already-released results.
+
 
 The Owner Broker now uses a dedicated Project Store client. The client verifies
 the connected peer UID, request/response correlation, exact response schemas,
@@ -85,14 +94,16 @@ package.json SHA-256, and approval fingerprint. The signed grant's existing
 command fingerprint is calculated using the snapshot's package.json SHA-256,
 not by reading the mutable source manifest for its contents.
 
-The version-2 signed approval grant now binds the owner-granted project ID,
-snapshot ID, snapshot content digest, source-generation fingerprint, exact
-request ID, operation, and command fingerprint as HMAC-authenticated claims. The Broker
-carries that same identity tuple in the managed-process RPC. Executor requires
-the complete tuple, derives the project ID from its configured project path,
-rejects a project-ID mismatch, and verifies every claim through the one-time
-HMAC grant before process start. A grant for another snapshot or source
-generation cannot authorize this request.
+The workspace approval grant binds the owner-granted project ID, workspace
+ID, snapshot ID, snapshot content digest, source-generation fingerprint,
+package-manifest digest, exact request ID, operation, command fingerprint,
+Executor instance, and expiry. The Owner Broker signs the grant with Ed25519;
+the Executor verifies it with the configured public key and consumes it
+through its durable replay guard. The managed-process RPC carries the same
+workspace and snapshot identity tuple. The Executor reconstructs the exact
+approval request from the path-free RPC and the opened workspace manifest
+before consuming the one-time grant. A grant for another workspace, snapshot,
+source generation, or package manifest cannot authorize this request.
 
 This closes the snapshot-identity substitution gap at the approval/RPC boundary.
 The Broker creates a fresh workspace from the approved immutable snapshot,
@@ -206,7 +217,7 @@ Until these gates pass, the Executor systemd readiness condition remains
 fail-closed and production status remains **NO-GO**.
 
 
-## Dedicated runtime entrypoint (inactive)
+## Dedicated runtime entrypoint and host deployment state
 
 The repository now provides `python -m nexbridge_agent.service project-store`.
 Its configuration requires a dedicated non-root Project Store UID distinct from
@@ -216,11 +227,14 @@ absolute socket path outside those roots. Startup verifies the process UID,
 the named socket group, and that the Project Store account belongs to that
 socket group but not the legacy broad project read/write groups.
 
-The entrypoint constructs the existing Project Store and authenticated Unix
-socket server, then handles SIGTERM/SIGINT through the server stop mechanism.
-The storage root remains required to be private, service-owned, and mode 0700;
-the socket parent remains required to be service-owned, ACL-free, mode 0710,
-and traversable by the Broker group. No readiness marker is created.
+The entrypoint constructs the Project Store and both authenticated Unix
+socket servers, then handles SIGTERM/SIGINT through the server stop mechanism.
+The storage root remains private, service-owned, and mode 0700. The Broker
+socket parent is traversable only by the approval group; the Executor socket
+parent is traversable only by the workspace group. Both parents are
+service-owned, ACL-free, and mode 0710. A service-owned readiness marker is
+created only after both sockets are accepting connections and is removed by
+inode identity during shutdown.
 
 A future-only systemd template and placeholder environment example are
 documented under `deploy/systemd/`. They are explicitly not installable or

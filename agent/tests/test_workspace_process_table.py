@@ -438,7 +438,6 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 17)
 
     def test_stop_requests_root_scope_cleanup_even_when_process_status_failed(self) -> None:
-        import signal
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -798,7 +797,8 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 table.stop(process_id=process_id, identity=identity())
 
 
-    def test_running_process_is_recovered_as_stopping_until_scope_reconciliation(self) -> None:
+    def test_running_process_is_recovered_only_after_scope_reconciliation(self) -> None:
+        import sqlite3
         with tempfile.TemporaryDirectory() as root:
             workspace = Path(root) / "workspace"
             state = Path(root) / "state"
@@ -817,15 +817,27 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             finally:
                 os.close(fd)
             first.shutdown()
+            process_id = str(started["process_id"])
+            with sqlite3.connect(history) as database:
+                database.execute(
+                    "UPDATE workspace_processes SET status='running', exit_code=NULL WHERE process_id=?",
+                    (process_id,),
+                )
             recovered = WorkspaceProcessTable(history_path=history)
-            try:
-                result = recovered.read(process_id=str(started["process_id"]), identity=identity())
-                self.assertEqual(result["status"], "stopping")
-                self.assertIsNone(result["exit_code"])
-                self.assertEqual(len(recovered.list(identity=identity())), 1)
-            finally:
-                recovered.shutdown()
-
+            self.assertEqual(
+                recovered.read(process_id=process_id, identity=identity())["status"],
+                "stopping",
+            )
+            with sqlite3.connect(history) as database:
+                database.execute(
+                    "UPDATE workspace_processes SET status='running', exit_code=NULL WHERE process_id=?",
+                    (process_id,),
+                )
+            reconciled = WorkspaceProcessTable(history_path=history, scopes_reconciled=True)
+            self.assertEqual(
+                reconciled.read(process_id=process_id, identity=identity())["status"],
+                "interrupted",
+            )
     def test_completed_process_output_and_status_survive_executor_restart(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             workspace = Path(root) / "workspace"

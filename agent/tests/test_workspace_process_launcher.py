@@ -343,6 +343,32 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 126)
         remove.assert_not_called()
 
+    def test_scope_stop_fails_closed_for_legacy_registration_without_launcher_identity(self) -> None:
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        process_id = "workspace_process_123456"
+        registration = {
+            "version": 1,
+            "process_id": process_id,
+            "workspace_id": "workspace_123456789",
+            "executor_uid": 993,
+            "workspace_dev": 1,
+            "workspace_ino": 2,
+            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+        }
+        missing = ("not-found", "", "", "", "", "", "")
+        remove = MagicMock()
+        with (
+            patch.dict(namespace, {"_scope_properties": lambda _unit: missing}),
+            patch.dict(namespace, {"_remove_scope_registration": remove}),
+            patch.object(Path, "exists", return_value=False),
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                namespace["_stop_registered_scope"](registration, {})
+        self.assertEqual(raised.exception.code, 126)
+        remove.assert_not_called()
+
     def test_registered_launcher_start_time_uses_linux_proc_stat(self) -> None:
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
         namespace = {"__name__": "nexbridge_executor_sandbox_test"}

@@ -426,11 +426,11 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
     return record
 
 
-def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str]:
+def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str]:
     try:
         result = subprocess.run(
             [str(_SYSTEMCTL), "show", "--no-pager",
-             "--property=ControlGroup,User,Group,KillMode,ActiveState,SubState",
+             "--property=LoadState,ControlGroup,User,Group,KillMode,ActiveState,SubState",
              "--value", unit_name],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -444,7 +444,7 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str]:
     if result.returncode != 0:
         fail("system-manager scope state query failed")
     values = result.stdout.decode("utf-8", errors="strict").rstrip("\n").split("\n")
-    if len(values) != 6:
+    if len(values) != 7:
         fail("system-manager returned an incomplete scope identity")
     return tuple(values)
 
@@ -483,10 +483,31 @@ def _scope_is_empty(cgroup: Path) -> bool:
     return values["populated"] == "0"
 
 
+def _remove_scope_registration(process_id: str) -> None:
+    path = _registry_path(process_id)
+    try:
+        path.unlink()
+        directory_fd = os.open(_SCOPE_REGISTRY, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError:
+        fail("stopped workspace scope registration could not be cleared")
+
+
 def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int) -> None:
     registration = _read_scope_registration(process_id, workspace_id, executor_uid, pinned_fd)
     unit_name = registration["unit_name"]
-    control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
+    load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
+    expected_cgroup = Path("/sys/fs/cgroup/system.slice") / unit_name
+    if load_state == "not-found":
+        if expected_cgroup.exists():
+            fail("unloaded workspace scope still has a cgroup directory")
+        _remove_scope_registration(process_id)
+        return
+    if load_state != "loaded":
+        fail("system-manager workspace scope load state is invalid")
     if user and user != str(executor_uid):
         fail("registered system-manager scope runs under an unexpected UID")
     try:
@@ -517,23 +538,21 @@ def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd
             fail("system-manager rejected the workspace scope stop request")
     deadline = time.monotonic() + _SCOPE_STOP_TIMEOUT
     while time.monotonic() < deadline:
-        control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
+        load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
+        if load_state == "not-found":
+            if expected_cgroup.exists():
+                fail("unloaded workspace scope still has a cgroup directory")
+            _remove_scope_registration(process_id)
+            return
+        if load_state != "loaded":
+            fail("system-manager workspace scope load state is invalid")
         if control_group:
             cgroup = _verify_scope_cgroup(control_group, process_id)
             if not _scope_is_empty(cgroup):
                 time.sleep(0.05)
                 continue
         if active_state in {"inactive", "failed"} and (cgroup is None or _scope_is_empty(cgroup)):
-            path = _registry_path(process_id)
-            try:
-                path.unlink()
-                directory_fd = os.open(_SCOPE_REGISTRY, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-            except OSError:
-                fail("stopped workspace scope registration could not be cleared")
+            _remove_scope_registration(process_id)
             return
         time.sleep(0.05)
     fail("workspace scope cgroup did not become empty before the stop deadline")

@@ -60,6 +60,11 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         )
         self._starter_patch.start()
         self.addCleanup(self._starter_patch.stop)
+        self._scope_stop_patch = patch(
+            "nexbridge_agent.workspace_process_table.stop_workspace_scope"
+        )
+        self._scope_stop_patch.start()
+        self.addCleanup(self._scope_stop_patch.stop)
 
     def test_start_read_and_list_are_bound_to_workspace_identity(self) -> None:
         with tempfile.TemporaryDirectory() as root:

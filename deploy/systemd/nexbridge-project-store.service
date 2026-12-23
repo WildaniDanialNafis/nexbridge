@@ -39,4 +39,4 @@ ReadWritePaths=/srv/nexbridge/projects /var/lib/nexbridge-project-store /run/nex
 RestrictAddressFamilies=AF_UNIX
 UMask=0077
 
-# Deliberately no [Install] section until the controlled target-host acceptance suite passes.
+# Deliberately no [Install] section: start explicitly as the Executor dependency; do not enable this unit.

@@ -21,6 +21,7 @@ _SYSTEMCTL = Path("/usr/bin/systemctl")
 _SCOPE_REGISTRY = Path("/var/lib/nexbridge/executor-sandbox-scopes")
 _SCOPE_PREFIX = "nexbridge-workspace-"
 _SCOPE_STOP_TIMEOUT = 15.0
+_SCOPE_STARTUP_TIMEOUT = 10.0
 _PROJECT_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _WORKSPACE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
@@ -357,6 +358,38 @@ def _registry_path(process_id: str) -> Path:
     return _registry_directory() / f"{process_id}.json"
 
 
+def _process_start_time(pid: int) -> int:
+    try:
+        raw = Path("/proc") / str(pid) / "stat"
+        value = raw.read_text(encoding="ascii")
+        closing = value.rfind(")")
+        if closing < 0:
+            fail("workspace launcher process identity is malformed")
+        fields = value[closing + 2:].split()
+        if len(fields) <= 19:
+            fail("workspace launcher process identity is incomplete")
+        return int(fields[19])
+    except (OSError, ValueError):
+        fail("workspace launcher process identity could not be verified")
+
+
+def _launcher_is_pending(registration: dict) -> bool:
+    pid = registration.get("launcher_pid")
+    start_time = registration.get("launcher_start_time")
+    if pid is None or start_time is None:
+        return False
+    proc = Path("/proc") / str(pid)
+    try:
+        info = proc.stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        fail("workspace launcher process state could not be verified")
+    if info.st_uid != 0:
+        return False
+    return _process_start_time(pid) == start_time
+
+
 def _register_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int) -> None:
     path = _registry_path(process_id)
     info = os.fstat(pinned_fd)
@@ -366,6 +399,8 @@ def _register_scope(process_id: str, workspace_id: str, executor_uid: int, pinne
         "workspace_id": workspace_id,
         "executor_uid": executor_uid,
         "workspace_dev": info.st_dev,
+        "launcher_pid": os.getpid(),
+        "launcher_start_time": _process_start_time(os.getpid()),
         "workspace_ino": info.st_ino,
         "unit_name": f"{_SCOPE_PREFIX}{process_id}.scope",
     }
@@ -419,6 +454,8 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
         "workspace_id": workspace_id,
         "executor_uid": executor_uid,
         "workspace_dev": workspace.st_dev,
+        "launcher_pid": os.getpid(),
+        "launcher_start_time": _process_start_time(os.getpid()),
         "workspace_ino": workspace.st_ino,
         "unit_name": f"{_SCOPE_PREFIX}{process_id}.scope",
     }
@@ -447,7 +484,10 @@ def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
         fail("workspace scope registration is missing or malformed")
     if (
         not isinstance(record, dict)
-        or set(record) != {"version", "process_id", "workspace_id", "executor_uid", "workspace_dev", "workspace_ino", "unit_name"}
+        or set(record) not in (
+            {"version", "process_id", "workspace_id", "executor_uid", "workspace_dev", "workspace_ino", "unit_name"},
+            {"version", "process_id", "workspace_id", "executor_uid", "workspace_dev", "workspace_ino", "unit_name", "launcher_pid", "launcher_start_time"},
+        )
         or record.get("version") != 1
         or record.get("process_id") != process_id
         or not isinstance(record.get("workspace_id"), str)
@@ -458,6 +498,9 @@ def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
         or record["workspace_dev"] < 0
         or record["workspace_ino"] <= 0
         or record.get("unit_name") != f"{_SCOPE_PREFIX}{process_id}.scope"
+        or ("launcher_pid" in record and (type(record["launcher_pid"]) is not int or record["launcher_pid"] <= 1))
+        or ("launcher_start_time" in record and (type(record["launcher_start_time"]) is not int or record["launcher_start_time"] < 0))
+        or ("launcher_pid" in record) != ("launcher_start_time" in record)
     ):
         fail("workspace scope registration identity is invalid")
     return record
@@ -598,10 +641,22 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
     load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
     expected_cgroup = Path("/sys/fs/cgroup/system.slice") / unit_name
     if load_state == "not-found":
-        if expected_cgroup.exists():
-            fail("unloaded workspace scope still has a cgroup directory")
-        _remove_scope_registration(process_id)
-        return
+        # The root helper writes the durable registration immediately before
+        # execing systemd-run. A concurrent stop/reconcile must not delete that
+        # registration while the launcher is still creating the scope.
+        deadline = time.monotonic() + _SCOPE_STARTUP_TIMEOUT
+        while _launcher_is_pending(registration) and time.monotonic() < deadline:
+            time.sleep(0.05)
+            load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
+            if load_state != "not-found":
+                break
+        if load_state == "not-found":
+            if _launcher_is_pending(registration):
+                fail("workspace scope startup did not settle before the stop deadline")
+            if expected_cgroup.exists():
+                fail("unloaded workspace scope still has a cgroup directory")
+            _remove_scope_registration(process_id)
+            return
     if load_state != "loaded":
         fail("system-manager workspace scope load state is invalid")
     _verify_registered_scope_properties(registration, config, (load_state, control_group, user, group, kill_mode, active_state, _sub_state))

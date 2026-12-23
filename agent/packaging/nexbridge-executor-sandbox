@@ -482,6 +482,7 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
             "launcher_start_time" in record
             and (type(record["launcher_start_time"]) is not int or record["launcher_start_time"] < 0)
         )
+        or ("launcher_pid" in record) != ("launcher_start_time" in record)
     ):
         fail("workspace scope registration does not match this authenticated workspace")
     return record

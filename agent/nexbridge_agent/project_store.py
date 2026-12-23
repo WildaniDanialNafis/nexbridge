@@ -1347,10 +1347,11 @@ class ProjectStore:
             raise ProjectStoreError("Publication journal process identity is invalid.")
         if type(record.get("executor_uid")) is not int or record["executor_uid"] <= 0:
             raise ProjectStoreError("Publication journal Executor identity is invalid.")
-        if record.get("execution_status") not in {"completed", "failed", "stopped"}:
+        execution_status = record.get("execution_status")
+        if not isinstance(execution_status, str) or execution_status not in {"completed", "failed", "stopped"}:
             raise ProjectStoreError("Publication journal execution status is invalid.")
         state = record.get("state")
-        if state not in {"conflict", "copying", "prepared", "swapped", "committed", "failed", "needs_review"}:
+        if not isinstance(state, str) or state not in {"conflict", "copying", "prepared", "swapped", "committed", "failed", "needs_review"}:
             raise ProjectStoreError("Publication journal state is invalid.")
         if "reason" in record and (not isinstance(record["reason"], str) or len(record["reason"]) > 256):
             raise ProjectStoreError("Publication journal reason is invalid.")
@@ -1362,11 +1363,17 @@ class ProjectStore:
         has_stage = "stage_name" in record
         if state in {"copying", "prepared", "swapped", "committed"} and not has_stage:
             raise ProjectStoreError("Publication journal staging identity is missing.")
+        if state in {"copying", "prepared", "swapped", "committed"} and (
+            "original_inode" not in record or "created_at_ns" not in record
+        ):
+            raise ProjectStoreError("Publication journal original generation identity is incomplete.")
         if has_stage:
             expected_stage = f".nexbridge-stage-{transaction_id}"
             if record["stage_name"] != expected_stage:
                 raise ProjectStoreError("Publication journal staging path is invalid.")
         if state in {"prepared", "swapped", "committed"}:
+            if "stage_inode" not in record or "source_inode" not in record:
+                raise ProjectStoreError("Publication journal exchanged generation identity is incomplete.")
             if record.get("retained_name") != f"old-{transaction_id}":
                 raise ProjectStoreError("Publication journal retained path is invalid.")
             for key in ("original_inode", "stage_inode", "source_inode"):

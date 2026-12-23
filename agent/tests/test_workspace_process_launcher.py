@@ -29,8 +29,10 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         self.assertEqual(command[6:8], ["--workspace-fd", str(descriptor)])
         self.assertEqual(command[8], "--python")
         self.assertEqual(command[10], "--pythonpath")
-        self.assertEqual(command[12], "--")
-        self.assertEqual(command[13:], ["/usr/bin/env", "FOO=bar"])
+        self.assertEqual(command[12], "--process-id")
+        self.assertRegex(command[13], r"^[A-Za-z0-9_-]{16,64}$")
+        self.assertEqual(command[14], "--")
+        self.assertEqual(command[15:], ["/usr/bin/env", "FOO=bar"])
         self.assertNotIn("--user", command)
 
     def test_rejects_closed_or_non_directory_descriptor(self) -> None:
@@ -77,6 +79,8 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                 ])
                 self.assertEqual(command[4:6], ["--workspace-pid", str(os.getpid())])
                 self.assertEqual(command[6:8], ["--workspace-fd", str(descriptor)])
+                self.assertEqual(command[12], "--process-id")
+                self.assertRegex(command[13], r"^[A-Za-z0-9_-]{16,64}$")
                 self.assertNotIn("--", command)
                 with patch(
                     "nexbridge_agent.workspace_process_launcher.subprocess.run",
@@ -240,6 +244,10 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
         source = helper.read_text(encoding="utf-8")
         compile(source, str(helper), "exec")
+        workspace_exec = Path(__file__).parents[1] / "nexbridge_agent" / "workspace_exec.py"
+        exec_source = workspace_exec.read_text(encoding="utf-8")
+        self.assertIn('os.write(1, b"NEXBRIDGE_WORKSPACE_FD_PINNED\\n")', exec_source)
+        self.assertNotIn('os.write(1, _READY)', source)
         for required in (
             '"--system"',
             '"NoNewPrivileges=yes"',

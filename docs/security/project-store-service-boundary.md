@@ -221,11 +221,15 @@ fail-closed and production status remains **NO-GO**.
 
 The repository now provides `python -m nexbridge_agent.service project-store`.
 Its configuration requires a dedicated non-root Project Store UID distinct from
-Agent, Broker, and Executor, the configured `nexbridge-approval` socket GID, an
-explicit project allowlist, separate existing source and storage roots, and an
-absolute socket path outside those roots. Startup verifies the process UID,
-the named socket group, and that the Project Store account belongs to that
-socket group but not the legacy broad project read/write groups.
+Agent, Broker, and Executor; distinct approval, workspace, and project-write
+GIDs; an explicit project allowlist; separate existing source and storage
+roots; two absolute socket paths outside those roots; and a readiness-marker
+path. Startup verifies the process UID and named groups. The Project Store
+account must belong to `nexbridge-approval`, `nexbridge-project-read`,
+`nexbridge-project-write`, and `nexbridge-workspace`, and must not belong to
+`nexbridge-executor-rpc`. The Broker requires approval and Executor-RPC
+membership. The Executor requires workspace and Executor-RPC membership and
+is forbidden from approval, project-read, and project-write groups.
 
 The entrypoint constructs the Project Store and both authenticated Unix
 socket servers, then handles SIGTERM/SIGINT through the server stop mechanism.

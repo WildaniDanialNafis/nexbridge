@@ -45,7 +45,7 @@ if [[ "$POLICY_UID" != "0" || "$POLICY_MODE" != "600" ]]; then
   exit 1
 fi
 
-for directory in /usr/local/libexec /etc/sudoers.d /var/lib/nexbridge /var/lib/nexbridge/executor-sandbox-scopes; do
+for directory in /usr/local/libexec /etc/sudoers.d /var/lib/nexbridge; do
   if [[ ! -e "$directory" ]]; then
     install -d -o root -g root -m 0755 "$directory"
   elif [[ ! -d "$directory" || -L "$directory" ]]; then
@@ -61,6 +61,21 @@ for directory in /usr/local/libexec /etc/sudoers.d /var/lib/nexbridge /var/lib/n
     exit 1
   fi
 done
+
+SCOPE_REGISTRY="/var/lib/nexbridge/executor-sandbox-scopes"
+if [[ ! -e "$SCOPE_REGISTRY" && ! -L "$SCOPE_REGISTRY" ]]; then
+  install -d -o root -g root -m 0700 "$SCOPE_REGISTRY"
+fi
+if [[ ! -d "$SCOPE_REGISTRY" || -L "$SCOPE_REGISTRY" ]]; then
+  echo "Workspace scope registry must be a real directory: $SCOPE_REGISTRY" >&2
+  exit 1
+fi
+REGISTRY_UID="$(stat -c '%u' "$SCOPE_REGISTRY")"
+REGISTRY_MODE="$(stat -c '%a' "$SCOPE_REGISTRY")"
+if [[ "$REGISTRY_UID" != "0" || "$REGISTRY_MODE" != "700" ]]; then
+  echo "Workspace scope registry must be root-owned with mode 0700." >&2
+  exit 1
+fi
 
 # This installer is for first-time installation only.
 for target in "$HELPER_TARGET" "$SUDOERS_TARGET"; do

@@ -303,7 +303,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             '"--stop"',
             '"cgroup.events"',
             'values["populated"] == "0"',
-            '[str(_SYSTEMCTL), "stop", unit_name]',
+            '["stop", unit_name]',
             '["kill", "--signal=TERM", "--kill-whom=all", unit_name]',
             '["kill", "--signal=KILL", "--kill-whom=all", unit_name]',
             '"--grace-ms"',

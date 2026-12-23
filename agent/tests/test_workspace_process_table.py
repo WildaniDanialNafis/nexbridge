@@ -337,7 +337,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(
             table,
-            "_signal_group",
+            "_stop_scope",
             side_effect=RuntimeError("injected root scope stop failure"),
         ), patch.object(table, "_persist_record") as persist:
             table._drain(record)
@@ -384,7 +384,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record", autospec=True) as persist, \
-             patch.object(table, "_signal_group") as stop_scope:
+             patch.object(table, "_stop_scope") as stop_scope:
             persist.side_effect = persist_with_intermediate_failure
             result = table.stop(
                 process_id=record.process_id,
@@ -432,7 +432,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record"), \
-             patch.object(table, "_signal_group"):
+             patch.object(table, "_stop_scope"):
             result = table.stop(process_id="process_1234567890", identity=identity())
 
         self.assertEqual(result["status"], "failed")
@@ -472,14 +472,14 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record"), \
-             patch.object(table, "_signal_group") as signal_group:
+             patch.object(table, "_stop_scope") as stop_scope:
             result = table.stop(
                 process_id=record.process_id,
                 identity=identity(),
                 grace_seconds=0,
             )
 
-        signal_group.assert_called_once_with(record, signal.SIGTERM)
+        stop_scope.assert_called_once_with(record, signal.SIGTERM)
         self.assertTrue(record.stop_requested)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["exit_code"], 17)
@@ -518,7 +518,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record"), \
-             patch.object(table, "_signal_group"):
+             patch.object(table, "_stop_scope"):
             with self.assertRaisesRegex(RuntimeError, "worker did not stop"):
                 table.stop(process_id="process_1234567890", identity=identity())
 
@@ -554,7 +554,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(table, "_get", return_value=record), \
              patch.object(table, "_persist_record"), \
-             patch.object(table, "_signal_group") as signal_group:
+             patch.object(table, "_stop_scope") as stop_scope:
             with self.assertRaisesRegex(RuntimeError, "systemd-run client did not exit"):
                 table.stop(
                     process_id="process_1234567890",
@@ -589,13 +589,14 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             lock=threading.Lock(),
             reader=None,
             watcher=None,
+            scope_verified_empty=False,
         )
         table = WorkspaceProcessTable()
         table._records[record.process_id] = record
 
         with patch.object(
             table,
-            "_signal_group",
+            "_stop_scope",
             side_effect=RuntimeError("injected root scope stop failure"),
         ), patch.object(table, "_persist_record") as persist:
             with self.assertRaisesRegex(RuntimeError, "scope stop"):
@@ -604,7 +605,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         self.assertIsNone(process.returncode)
         self.assertEqual(record.status, "stopping")
         self.assertIsNone(record.exit_code)
-        self.assertEqual(persist.call_count, 2)
+        self.assertEqual(persist.call_count, 1)
 
     def test_shutdown_reports_unverified_scope_stop(self) -> None:
         from types import SimpleNamespace
@@ -635,16 +636,16 @@ class WorkspaceProcessTableTests(unittest.TestCase):
 
         with patch.object(
             table,
-            "_signal_group",
-            side_effect=PermissionError("injected signal failure"),
-        ) as signal_group, patch.object(table, "_persist_record"):
+            "_stop_scope",
+            side_effect=RuntimeError("injected root scope stop failure"),
+        ) as stop_scope, patch.object(table, "_persist_record"):
             with self.assertRaisesRegex(
                 RuntimeError,
                 "scope stop",
             ):
                 table.shutdown()
 
-        self.assertEqual(signal_group.call_count, 2)
+        self.assertEqual(stop_scope.call_count, 1)
         self.assertEqual(record.status, "stopping")
         self.assertIsNone(record.exit_code)
 

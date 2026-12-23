@@ -798,7 +798,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 table.stop(process_id=process_id, identity=identity())
 
 
-    def test_running_process_is_recovered_as_interrupted_after_executor_restart(self) -> None:
+    def test_running_process_is_recovered_as_stopping_until_scope_reconciliation(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             workspace = Path(root) / "workspace"
             state = Path(root) / "state"

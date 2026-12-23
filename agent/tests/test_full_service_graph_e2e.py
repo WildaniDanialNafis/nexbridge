@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import socket
@@ -61,11 +62,32 @@ _TEST_WORKSPACE_EXEC = (
 )
 
 
-def _test_workspace_launcher_argv(workspace_fd, argv):
+def _test_workspace_launcher_argv(workspace_fd, argv, *, process_id=None):
     return [
         sys.executable, "-c", _TEST_WORKSPACE_EXEC,
         str(os.getpid()), str(workspace_fd), "--", *argv,
     ]
+
+
+_TEST_WORKSPACE_PROCESSES: dict[str, subprocess.Popen[bytes]] = {}
+
+
+def _test_stop_workspace_scope(workspace_fd, *, process_id: str, grace_seconds: float = 3.0) -> None:
+    process = _TEST_WORKSPACE_PROCESSES.get(process_id)
+    if process is None or process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=max(0.0, grace_seconds))
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=5)
 
 
 def _test_workspace_process_starter(*, workspace_fd, argv, environment, process_id: str):
@@ -87,6 +109,7 @@ def _test_workspace_process_starter(*, workspace_fd, argv, environment, process_
         process.kill()
         process.wait()
         raise RuntimeError("Test workspace launcher did not pin its Project Store FD.")
+    _TEST_WORKSPACE_PROCESSES[process_id] = process
     return process
 
 
@@ -110,6 +133,12 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         )
         self._workspace_process_starter_patch.start()
         self.addCleanup(self._workspace_process_starter_patch.stop)
+        self._workspace_scope_stop_patch = patch(
+            "nexbridge_agent.workspace_process_table.stop_workspace_scope",
+            side_effect=_test_stop_workspace_scope,
+        )
+        self._workspace_scope_stop_patch.start()
+        self.addCleanup(self._workspace_scope_stop_patch.stop)
         # The isolated Executor's Landlock policy deliberately permits system
         # runtimes under /usr, not GitHub's mutable /opt/hostedtoolcache. Use
         # the explicitly installed system runtime for this security-boundary

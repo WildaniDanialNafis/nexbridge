@@ -165,12 +165,14 @@ class ProjectStore:
                 pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
                 try:
                     record_info = record_path.lstat()
-                except FileNotFoundError:
-                    if pending_path.exists() or pending_path.is_symlink():
-                        raise ProjectStoreError("Orphan workspace has a pending publication marker.")
-                    self._remove_staging(self.workspaces_root / workspace_id)
-                    workspaces_changed = True
-                    continue
+                except FileNotFoundError as exc:
+                    # A missing ownership record is not proof that the workspace
+                    # was never handed to the Executor. Preserve the directory
+                    # and stop startup; only an independently verified abort may
+                    # dispose of an unopened workspace.
+                    raise ProjectStoreError(
+                        "Workspace ownership record is missing; recovery retained the workspace."
+                    ) from exc
 
                 if (
                     not stat.S_ISREG(record_info.st_mode)
@@ -276,9 +278,12 @@ class ProjectStore:
                     pending_path = self.workspace_records_root / f"{workspace_id}.pending-transaction"
                     if pending_path.exists() or pending_path.is_symlink():
                         raise ProjectStoreError("Missing workspace still has a pending publication marker.")
-                    record_path.unlink()
-                    records_changed = True
-                    continue
+                    # The directory may have been unlinked or moved while
+                    # an Executor still holds an open descriptor. A stale record
+                    # is ambiguous and must not be silently discarded.
+                    raise ProjectStoreError(
+                        "Workspace directory is missing while its ownership record remains; recovery stopped."
+                    )
                 if entry.name.startswith(".") and entry.name.endswith(".tmp"):
                     if not re.fullmatch(r"\.[A-Za-z0-9_-]{16,64}\.[0-9a-f]{16}\.tmp", entry.name):
                         raise ProjectStoreError("Workspace record temporary file name is invalid.")
@@ -577,31 +582,89 @@ class ProjectStore:
         }
         return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
-    @staticmethod
-    def _remove_staging(path: Path) -> None:
-        if not path.exists():
-            return
-        for current, directories, files in os.walk(path, topdown=False, followlinks=False):
-            current_path = Path(current)
-            for name in files:
-                target = current_path / name
-                if not target.is_symlink():
-                    try:
-                        target.chmod(0o600)
-                    except OSError:
-                        pass
-            for name in directories:
-                target = current_path / name
-                if not target.is_symlink():
-                    try:
-                        target.chmod(0o700)
-                    except OSError:
-                        pass
+    def _remove_staging(self, path: Path) -> None:
+        """Remove one Project Store-owned tree without crossing trust boundaries.
+
+        The target must be a direct child of a configured staging/workspace
+        root or the source root. Traversal is descriptor-relative and rejects
+        symlinks, hard links, special files, mount crossings and ownership
+        changes. Any uncertainty aborts without deleting the remaining tree.
+        """
+        candidate = Path(path)
+        allowed_parents = {
+            self.staging_root,
+            self.workspaces_root,
+            self.source_root,
+        }
+        parent = candidate.parent
+        if parent not in allowed_parents or candidate.name in {"", ".", ".."}:
+            raise ProjectStoreError("Refusing to remove a path outside a configured Project Store root.")
+
+        parent_fd = os.open(
+            parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
             try:
-                current_path.chmod(0o700)
-            except OSError:
-                pass
-        shutil.rmtree(path)
+                root_info = os.stat(candidate.name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            if not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.geteuid():
+                raise ProjectStoreError("Refusing to remove an untrusted staging root.")
+            parent_mount_id = self._mount_id_for_fd(parent_fd)
+            if self._mount_id_at(parent_fd, candidate.name) != parent_mount_id:
+                raise ProjectStoreError("Refusing to remove a staging root on another mount.")
+            root_fd = os.open(
+                candidate.name,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                dir_fd=parent_fd,
+            )
+            try:
+                opened_root = os.fstat(root_fd)
+                if (opened_root.st_dev, opened_root.st_ino) != (root_info.st_dev, root_info.st_ino):
+                    raise ProjectStoreError("Staging root changed during safe removal.")
+                self._remove_tree_contents(root_fd, opened_root.st_dev, parent_mount_id)
+                os.fchmod(root_fd, 0o700)
+            finally:
+                os.close(root_fd)
+            current = os.stat(candidate.name, dir_fd=parent_fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != (root_info.st_dev, root_info.st_ino):
+                raise ProjectStoreError("Staging root identity changed before removal.")
+            os.rmdir(candidate.name, dir_fd=parent_fd)
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+
+    def _remove_tree_contents(self, directory_fd: int, device: int, mount_id: int) -> None:
+        for name in os.listdir(directory_fd):
+            metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if metadata.st_dev != device or self._mount_id_at(directory_fd, name) != mount_id:
+                raise ProjectStoreError("Refusing to remove an entry across a filesystem or mount boundary.")
+            if stat.S_ISDIR(metadata.st_mode):
+                child_fd = os.open(
+                    name,
+                    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    opened = os.fstat(child_fd)
+                    if (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
+                        raise ProjectStoreError("Staging directory changed during safe removal.")
+                    self._remove_tree_contents(child_fd, device, mount_id)
+                    os.fchmod(child_fd, 0o700)
+                finally:
+                    os.close(child_fd)
+                current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != (metadata.st_dev, metadata.st_ino):
+                    raise ProjectStoreError("Staging directory identity changed before removal.")
+                os.rmdir(name, dir_fd=directory_fd)
+            elif stat.S_ISREG(metadata.st_mode):
+                if metadata.st_nlink != 1:
+                    raise ProjectStoreError("Refusing to remove a hard-linked staging file.")
+                os.unlink(name, dir_fd=directory_fd)
+            else:
+                raise ProjectStoreError("Refusing to remove a symlink or special staging entry.")
+        os.fsync(directory_fd)
 
     def _copy_tree(self, source_fd: int, destination_fd: int, device: int, *, destination_gid: int | None = None) -> None:
         for name in sorted(os.listdir(source_fd), key=lambda item: item.encode("utf-8")):
@@ -1365,19 +1428,15 @@ class ProjectStore:
                     retained_name = str(record.get("retained_name", ""))
                     retained_path = self.source_root / ".nexbridge-retained" / retained_name if retained_name else None
                     if state == "copying":
-                        if stage_path.exists() and not stage_path.is_symlink():
+                        if stage_path.exists() or stage_path.is_symlink():
                             self._remove_staging(stage_path)
+                        # Publication recovery cannot prove that the Executor's
+                        # systemd scope is empty. Retain its workspace and the
+                        # pending marker; never call release_bound_workspace here.
                         record["state"] = "failed"
                         record["recovery"] = "discarded-incomplete-stage"
+                        record["workspace_cleanup_pending"] = True
                         self._write_publication_journal(transaction_id, record)
-                        self._remove_pending_publication(str(record["workspace_id"]))
-                        executor_uid = record.get("executor_uid")
-                        if type(executor_uid) is int:
-                            record["workspace_cleanup_pending"] = not self.release_bound_workspace(
-                                workspace_id=str(record["workspace_id"]),
-                                executor_uid=executor_uid,
-                            )
-                            self._write_publication_journal(transaction_id, record)
                         recovered.append(record)
                         continue
                     if state not in {"prepared", "swapped"}:

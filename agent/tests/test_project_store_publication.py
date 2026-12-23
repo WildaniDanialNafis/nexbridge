@@ -274,6 +274,62 @@ class ProjectStorePublicationTests(unittest.TestCase):
         )
         self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\n")
 
+    class SimulatedCrash(BaseException):
+        pass
+
+    def _crash_after_journal_state(self, target_state):
+        self._close_workspace_fd()
+        original_write = self.store._write_publication_journal
+
+        def write_then_crash(transaction_id, record):
+            original_write(transaction_id, record)
+            if record.get("state") == target_state:
+                raise self.SimulatedCrash(f"crash after {target_state} journal")
+
+        with patch.object(self.store, "_write_publication_journal", side_effect=write_then_crash):
+            with self.assertRaises(self.SimulatedCrash):
+                self.store.publish_workspace(
+                    workspace_id=self.workspace.workspace_id,
+                    project_id=self.workspace.project_id,
+                    snapshot_id=self.workspace.snapshot_id,
+                    digest=self.workspace.digest,
+                    source_generation=self.workspace.source_generation,
+                    process_id=self.process_id,
+                    executor_uid=os.getuid(),
+                    execution_status="completed",
+                    transaction_id=self.transaction_id,
+                )
+        recovered = self._new_store()
+        return recovered
+
+    def test_rec_009_crash_after_copying_journal_retains_opened_workspace(self):
+        recovered = self._crash_after_journal_state("copying")
+        record = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(record["state"], "failed")
+        self.assertTrue(record["workspace_cleanup_pending"])
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+        self.assertTrue((recovered.workspace_records_root / f"{self.workspace.workspace_id}.pending-transaction").is_file())
+
+    def test_rec_010_crash_after_prepared_journal_retains_workspace(self):
+        recovered = self._crash_after_journal_state("prepared")
+        record = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(record["state"], "failed")
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+
+    def test_rec_011_crash_after_swapped_journal_completes_commit(self):
+        recovered = self._crash_after_journal_state("swapped")
+        record = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(record["state"], "committed")
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+        self.assertFalse((recovered.workspace_records_root / f"{self.workspace.workspace_id}.pending-transaction").exists())
+
+    def test_rec_012_crash_after_committed_journal_clears_marker_only(self):
+        recovered = self._crash_after_journal_state("committed")
+        record = recovered._read_publication_journal(self.transaction_id)
+        self.assertEqual(record["state"], "committed")
+        self.assertTrue((recovered.workspaces_root / self.workspace.workspace_id).is_dir())
+        self.assertFalse((recovered.workspace_records_root / f"{self.workspace.workspace_id}.pending-transaction").exists())
+
     def test_rec_008_lost_publication_ack_does_not_publish_twice(self):
         """TEST-ID: REC-008"""
         original_status = self.store.publication_status

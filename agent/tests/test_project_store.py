@@ -444,21 +444,123 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertCountEqual(results, [True, False])
 
-    def test_startup_removes_workspace_without_durable_ownership_record(self):
+    def test_startup_fails_closed_and_retains_workspace_when_ownership_record_is_missing(self):
         snapshot = self.store.create_snapshot("demo")
         orphan = self.store.create_workspace(snapshot.snapshot_id)
-        abandoned_stage = self.store.staging_root / "workspace-1234567890123456"
-        abandoned_stage.mkdir(mode=0o700)
-        abandoned_record = self.store.workspace_records_root / ".workspace_1234567890123456.0123456789abcdef.tmp"
-        abandoned_record.write_text("partial", encoding="ascii")
-        abandoned_record.chmod(0o600)
+        workspace_fd = os.open(orphan, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self.assertRaisesRegex(ProjectStoreError, "ownership record is missing"):
+                ProjectStore(source_root=self.source, store_root=self.store_root)
+            self.assertTrue(orphan.is_dir())
+            self.assertTrue(os.fstat(workspace_fd).st_ino == orphan.stat().st_ino)
+        finally:
+            os.close(workspace_fd)
 
-        restarted = ProjectStore(source_root=self.source, store_root=self.store_root)
+    def test_startup_fails_closed_and_retains_record_when_workspace_path_is_missing(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        self.store._remove_staging(self.store.workspaces_root / workspace.workspace_id)
 
-        self.assertFalse(orphan.exists())
-        self.assertFalse(abandoned_stage.exists())
-        self.assertFalse(abandoned_record.exists())
-        self.assertEqual(list(restarted.workspaces_root.iterdir()), [])
+        with self.assertRaisesRegex(ProjectStoreError, "directory is missing"):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue(record_path.is_file())
+
+    def test_startup_fails_closed_on_legacy_workspace_record_version(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        record_path.chmod(0o600)
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["version"] = 0
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        record_path.chmod(0o400)
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
+
+    def test_startup_fails_closed_when_workspace_record_read_fails(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        original_read_text = Path.read_text
+
+        def fail_record_read(path, *args, **kwargs):
+            if path == record_path:
+                raise OSError("simulated record I/O failure")
+            return original_read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", fail_record_read):
+            with self.assertRaises(ProjectStoreError):
+                ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
+
+    def test_safe_removal_rejects_symlink_and_preserves_external_target(self):
+        target = self.root / "outside"
+        target.mkdir()
+        (target / "keep.txt").write_text("keep", encoding="utf-8")
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        (staging / "link").symlink_to(target, target_is_directory=True)
+
+        with self.assertRaises(ProjectStoreError):
+            self.store._remove_staging(staging)
+        self.assertTrue((target / "keep.txt").is_file())
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_hardlink_and_preserves_external_link(self):
+        outside = self.root / "outside.txt"
+        outside.write_text("keep", encoding="utf-8")
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        os.link(outside, staging / "linked.txt")
+
+        with self.assertRaisesRegex(ProjectStoreError, "hard-linked"):
+            self.store._remove_staging(staging)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_mount_crossing(self):
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        (staging / "nested").mkdir()
+        original = ProjectStore._mount_id_at
+
+        def fake_mount_id(parent_fd, name):
+            if name == "nested":
+                return 999999
+            return original(parent_fd, name)
+
+        with patch.object(ProjectStore, "_mount_id_at", side_effect=fake_mount_id):
+            with self.assertRaisesRegex(ProjectStoreError, "mount boundary"):
+                self.store._remove_staging(staging)
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_paths_outside_configured_roots(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        with self.assertRaisesRegex(ProjectStoreError, "outside a configured"):
+            self.store._remove_staging(outside)
+        self.assertTrue(outside.is_dir())
 
     def test_startup_removes_committed_publication_pending_marker(self):
         snapshot = self.store.create_snapshot("demo")

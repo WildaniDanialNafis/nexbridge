@@ -74,7 +74,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             "/usr/bin/sudo", "-n",
             "/usr/local/libexec/nexbridge-executor-sandbox", "--reconcile",
         ])
-        self.assertEqual(run.call_args.kwargs["timeout"], 180.0)
+        self.assertEqual(run.call_args.kwargs["timeout"], 420.0)
     def test_stop_uses_the_same_authenticated_workspace_fd_and_process_id(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -97,7 +97,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
                     "--workspace-fd", str(descriptor),
                 ])
                 self.assertEqual(command[12:], ["--process-id", process_id, "--grace-ms", "3000"])
-                self.assertEqual(run.call_args.kwargs["timeout"], 20.0)
+                self.assertEqual(run.call_args.kwargs["timeout"], 45.0)
             finally:
                 os.close(descriptor)
 

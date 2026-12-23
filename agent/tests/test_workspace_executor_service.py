@@ -260,7 +260,11 @@ class WorkspaceExecutorRequestHandlerTests(unittest.TestCase):
             "rpc": rpc,
             "grant": "signed-token",
         })
-        self.assertEqual(response, {"ok": False, "error": "ValueError"})
+        self.assertEqual(response, {
+            "ok": False,
+            "error": "ValueError",
+            "diagnostic": "Path-free workspace process RPC schema is invalid.",
+        })
         self.assertIsNone(self.controller.received)
 
 

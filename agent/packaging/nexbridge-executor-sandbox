@@ -665,6 +665,11 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
     load_state, control_group, user, group, kill_mode, active_state, _sub_state = _scope_properties(unit_name)
     expected_cgroup = Path("/sys/fs/cgroup/system.slice") / unit_name
     if load_state == "not-found":
+        # Legacy v1 registrations have no launcher identity. If the unit is
+        # absent, there is no safe way to distinguish a stale record from an
+        # in-flight legacy systemd-run; preserve it and fail closed.
+        if "launcher_pid" not in registration or "launcher_start_time" not in registration:
+            fail("legacy workspace scope registration cannot be reconciled while its systemd unit is missing")
         # The root helper writes the durable registration immediately before
         # execing systemd-run. A concurrent stop/reconcile must not delete that
         # registration while the launcher is still creating the scope.

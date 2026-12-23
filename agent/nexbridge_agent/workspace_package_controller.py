@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import shutil
+import secrets
 import subprocess
 import threading
 from pathlib import Path
@@ -15,7 +16,7 @@ from .approval_protocol import Ed25519GrantVerifier, SignedApprovalGrant, Worksp
 from .project_store_client import BoundWorkspace, ProjectStoreClient
 from .workspace_process_identity import WorkspaceProcessIdentity
 from .workspace_process_table import WorkspaceProcessTable
-from .workspace_process_launcher import workspace_launcher_argv, verify_workspace_sandbox, _READY
+from .workspace_process_launcher import workspace_launcher_argv, stop_workspace_scope, verify_workspace_sandbox, _READY
 
 _MAX_PACKAGE_JSON_BYTES = 1_048_576
 _PACKAGE_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
@@ -309,7 +310,10 @@ class WorkspacePackageScriptController:
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.project_store_client.expected_uid:
                 raise PermissionError("Project Store returned an untrusted Git workspace descriptor.")
             self._ensure_workspace_sandbox(workspace_fd)
-            command = workspace_launcher_argv(workspace_fd, [git_path, *argv])
+            scope_process_id = secrets.token_urlsafe(18)
+            command = workspace_launcher_argv(
+                workspace_fd, [git_path, *argv], process_id=scope_process_id
+            )
             environment = {
                 "PATH": os.defpath,
                 "HOME": ".",
@@ -332,7 +336,22 @@ class WorkspacePackageScriptController:
                     check=False,
                 )
             except subprocess.TimeoutExpired as exc:
+                try:
+                    stop_workspace_scope(
+                        workspace_fd,
+                        process_id=scope_process_id,
+                        grace_seconds=0,
+                    )
+                except RuntimeError as cleanup_error:
+                    raise RuntimeError(
+                        "Workspace Git timed out and its systemd scope cleanup was not verified."
+                    ) from cleanup_error
                 raise TimeoutError("Workspace Git operation exceeded its execution deadline.") from exc
+            stop_workspace_scope(
+                workspace_fd,
+                process_id=scope_process_id,
+                grace_seconds=0,
+            )
             raw_output = completed.stdout
             if raw_output.startswith(_READY):
                 raw_output = raw_output[len(_READY):]

@@ -164,8 +164,6 @@ test("QUAL-009 workflow dispatch write permission is isolated to the trusted mai
   assert.doesNotMatch(all, /(?:npm run cf:web:deploy|npm run cf:deploy|wrangler deploy)/);
 });
 
-<<<<<<< HEAD
-=======
 test("QUAL-011 Trusted-host Agent acceptance uses the system Python runtime", async () => {
   const workflow = await readFile(path.join(root, ".github/workflows/trusted-host-acceptance.yml"), "utf8");
   const projectStoreTests = await readFile(path.join(root, "agent/tests/test_project_store.py"), "utf8");
@@ -182,7 +180,6 @@ test("QUAL-011 Trusted-host Agent acceptance uses the system Python runtime", as
   assert.ok(!executorTests.includes("argv=[sys.executable"));
 });
 
->>>>>>> origin/main
 test("QUAL-010 Evidence provenance is bound to the exact checked-out candidate and workflow run", {
   skip: process.env.GITHUB_ACTIONS !== "true",
 }, () => {

@@ -343,6 +343,14 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 126)
         remove.assert_not_called()
 
+    def test_registered_launcher_start_time_uses_linux_proc_stat(self) -> None:
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        start_time = namespace["_process_start_time"](os.getpid())
+        self.assertIs(type(start_time), int)
+        self.assertGreaterEqual(start_time, 0)
+
     def test_privileged_helper_compiles_and_uses_system_manager_policy(self) -> None:
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
         source = helper.read_text(encoding="utf-8")

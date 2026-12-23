@@ -24,7 +24,6 @@ _MAX_RECORD = 4_096
 _MAX_ARGV = 256
 _MAX_ARG_BYTES = 48 * 1024
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_READY = b"NEXBRIDGE_WORKSPACE_FD_PINNED\n"
 _PROPERTIES = (
     "NoNewPrivileges=yes",
     "PrivateUsers=yes",

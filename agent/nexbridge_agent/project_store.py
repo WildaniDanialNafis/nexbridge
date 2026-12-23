@@ -148,7 +148,7 @@ class ProjectStore:
         staging_changed = False
 
         with self._workspace_lock:
-            for entry in os.scandir(self.workspaces_root):
+            for entry in list(os.scandir(self.workspaces_root)):
                 workspace_id = entry.name
                 if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
                     raise ProjectStoreError("Workspace store contains an invalid entry name.")
@@ -206,7 +206,7 @@ class ProjectStore:
                 self._validate_project_id(record["project_id"])
                 self._validate_snapshot_id(record["snapshot_id"])
 
-            for entry in os.scandir(self.workspace_records_root):
+            for entry in list(os.scandir(self.workspace_records_root)):
                 if entry.name.endswith(".pending-transaction"):
                     workspace_id = entry.name[:-len(".pending-transaction")]
                     if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", workspace_id):
@@ -252,7 +252,7 @@ class ProjectStore:
                     continue
                 raise ProjectStoreError("Workspace records directory contains an unknown entry.")
 
-            for entry in os.scandir(self.staging_root):
+            for entry in list(os.scandir(self.staging_root)):
                 if not re.fullmatch(r"(?:snapshot|workspace)-[A-Za-z0-9_-]{16,64}", entry.name):
                     raise ProjectStoreError("Project Store staging directory contains an unknown entry.")
                 info = entry.stat(follow_symlinks=False)

@@ -347,7 +347,6 @@ class WorkspaceProcessTableTests(unittest.TestCase):
         persist.assert_called_once_with(record)
 
     def test_stop_continues_when_intermediate_history_write_fails(self) -> None:
-        import signal
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -479,7 +478,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
                 grace_seconds=0,
             )
 
-        stop_scope.assert_called_once_with(record, signal.SIGTERM)
+        stop_scope.assert_called_once_with(record)
         self.assertTrue(record.stop_requested)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["exit_code"], 17)
@@ -630,6 +629,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             lock=threading.Lock(),
             reader=None,
             watcher=None,
+            scope_verified_empty=False,
         )
         table = WorkspaceProcessTable()
         table._records[record.process_id] = record
@@ -820,7 +820,7 @@ class WorkspaceProcessTableTests(unittest.TestCase):
             recovered = WorkspaceProcessTable(history_path=history)
             try:
                 result = recovered.read(process_id=str(started["process_id"]), identity=identity())
-                self.assertEqual(result["status"], "interrupted")
+                self.assertEqual(result["status"], "stopping")
                 self.assertIsNone(result["exit_code"])
                 self.assertEqual(len(recovered.list(identity=identity())), 1)
             finally:

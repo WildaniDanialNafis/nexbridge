@@ -405,7 +405,6 @@ def main() -> None:
 
     argv = sys.argv[separator + 1:]
     command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id=process_id)
-    os.write(1, _READY)
     os.execv(_SYSTEMD_RUN, command)
 
 if __name__ == "__main__":

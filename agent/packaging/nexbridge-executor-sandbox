@@ -387,7 +387,16 @@ def _launcher_is_pending(registration: dict) -> bool:
         fail("workspace launcher process state could not be verified")
     if info.st_uid != 0:
         return False
-    return _process_start_time(pid) == start_time
+    try:
+        current_start_time = _process_start_time(pid)
+    except SystemExit:
+        # The process may exit between stat() and reading /proc/<pid>/stat.
+        # Treat only a vanished PID as finished; malformed or unreadable live
+        # process metadata remains a fail-closed error.
+        if not proc.exists():
+            return False
+        raise
+    return current_start_time == start_time
 
 
 def _register_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd: int) -> None:

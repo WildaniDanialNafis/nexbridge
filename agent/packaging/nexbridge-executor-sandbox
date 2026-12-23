@@ -592,7 +592,7 @@ def _stop_registered_scope(registration: dict, config: dict, *, grace_seconds: f
     if kill_mode and kill_mode != "control-group":
         fail("registered system-manager scope does not use control-group termination")
 
-    if active_state not in {"inactive", "failed"}:
+    if active_state not in {"inactive", "failed"} and _scope_populated(unit_name, process_id):
         _systemctl_action(
             ["kill", "--signal=TERM", "--kill-whom=all", unit_name],
             timeout=5,
@@ -699,8 +699,19 @@ def main() -> None:
     if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
         fail("workspace process identity is invalid")
 
-    if mode in {"--verify", "--stop"} and len(sys.argv) != separator:
+    stop_grace_seconds = 3.0
+    if mode == "--verify" and len(sys.argv) != separator:
         fail("preflight mode does not accept a command")
+    if mode == "--stop":
+        if len(sys.argv) != separator + 2 or sys.argv[separator] != "--grace-ms":
+            fail("workspace stop grace period is missing")
+        try:
+            grace_ms = int(sys.argv[separator + 1])
+        except ValueError:
+            fail("workspace stop grace period is invalid")
+        if not 0 <= grace_ms <= 10_000:
+            fail("workspace stop grace period is outside the allowed range")
+        stop_grace_seconds = grace_ms / 1000.0
     if mode == "--workspace" and (
         len(sys.argv) <= separator or sys.argv[separator] != "--"
     ):
@@ -710,7 +721,7 @@ def main() -> None:
         config, sys.argv[3], sys.argv[5], require_open_record=(mode != "--stop")
     )
     if mode == "--stop":
-        _stop_scope(process_id, _workspace_id, executor_uid, pinned_fd, config)
+        _stop_scope(process_id, _workspace_id, executor_uid, pinned_fd, config, grace_seconds=stop_grace_seconds)
         os.close(pinned_fd)
         raise SystemExit(0)
 

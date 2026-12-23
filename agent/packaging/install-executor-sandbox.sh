@@ -45,7 +45,7 @@ if [[ "$POLICY_UID" != "0" || "$POLICY_MODE" != "600" ]]; then
   exit 1
 fi
 
-for directory in /usr/local/libexec /etc/sudoers.d; do
+for directory in /usr/local/libexec /etc/sudoers.d /var/lib/nexbridge /var/lib/nexbridge/executor-sandbox-scopes; do
   if [[ ! -e "$directory" ]]; then
     install -d -o root -g root -m 0755 "$directory"
   elif [[ ! -d "$directory" || -L "$directory" ]]; then

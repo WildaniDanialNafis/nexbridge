@@ -2471,7 +2471,7 @@
     {
       "test_id": "REC-017",
       "priority": "Critical",
-      "requirement": "Workspace open and release are serialized across the descriptor handoff",
+      "requirement": "Workspace open and release are serialized across descriptor handoff",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "The existing concurrency test pauses descriptor handoff while release runs and verifies release cannot complete before the open-state transition is committed.",
@@ -2498,7 +2498,7 @@
     {
       "test_id": "REC-018",
       "priority": "Critical",
-      "requirement": "Recursive cleanup refuses to delete a child directory moved outside its expected parent",
+      "requirement": "Recursive cleanup does not delete a child moved outside its expected parent",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "The existing race test moves an already-open child directory and verifies cleanup detects the parent identity change without deleting the moved content.",

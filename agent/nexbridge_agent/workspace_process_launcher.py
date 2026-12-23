@@ -142,7 +142,7 @@ def validate_workspace_sandbox_helper() -> None:
 def workspace_unit_name(process_id: str) -> str:
     if not isinstance(process_id, str) or not process_id or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for ch in process_id):
         raise ValueError("Workspace process identity is invalid.")
-    return _UNIT_PREFIX + process_id
+    return _UNIT_PREFIX + process_id + ".scope"
 
 
 def _helper_prefix(workspace_fd: int, *, mode: str, process_id: str | None = None) -> list[str]:

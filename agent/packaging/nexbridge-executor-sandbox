@@ -465,26 +465,36 @@ def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
 
 def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str]:
     try:
-        result = subprocess.run(
-            [str(_SYSTEMCTL), "show", "--no-pager",
-             "--property=LoadState,ControlGroup,User,Group,KillMode,ActiveState,SubState",
-             "--value", unit_name],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=5,
-            check=False,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C"},
+        load = subprocess.run(
+            [str(_SYSTEMCTL), "show", "--no-pager", "--property=LoadState", "--value", unit_name],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C"},
         )
     except (OSError, subprocess.TimeoutExpired):
-        fail("system-manager scope state could not be queried")
+        fail("system-manager scope load state could not be queried")
+    if load.returncode != 0:
+        fail("system-manager scope load state query failed")
+    load_state = load.stdout.decode("utf-8", errors="strict").strip()
+    if load_state == "not-found":
+        return ("not-found", "", "", "", "", "", "")
+    if load_state != "loaded":
+        fail("system-manager workspace scope load state is invalid")
+    try:
+        result = subprocess.run(
+            [str(_SYSTEMCTL), "show", "--no-pager",
+             "--property=ControlGroup,User,Group,KillMode,ActiveState,SubState",
+             "--value", unit_name],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        fail("system-manager scope properties could not be queried")
     if result.returncode != 0:
-        fail("system-manager scope state query failed")
+        fail("system-manager scope properties query failed")
     values = result.stdout.decode("utf-8", errors="strict").rstrip("\n").split("\n")
-    if len(values) != 7:
+    if len(values) != 6:
         fail("system-manager returned an incomplete scope identity")
-    return tuple(values)
-
+    return (load_state, *values)
 
 def _verify_scope_cgroup(control_group: str, process_id: str) -> Path:
     expected = f"/system.slice/{_SCOPE_PREFIX}{process_id}.scope"

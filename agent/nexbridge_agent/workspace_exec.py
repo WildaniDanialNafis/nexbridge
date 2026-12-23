@@ -105,7 +105,7 @@ def main() -> int:
     # The parent launcher treats this exact line as proof that scope setup,
     # namespace/mount checks, and Landlock application all completed.
     if private_tmp:
-        os.write(1, b"NEXBRIDGE_WORKSPACE_FD_PINNED\\n")
+        os.write(1, b"NEXBRIDGE_WORKSPACE_FD_PINNED\n")
 
     # No shell is involved. Landlock remains active across exec.
     os.execvpe(argv[0], argv, os.environ)

@@ -24,6 +24,10 @@ from nexbridge_agent.workspace_package_controller import WorkspacePackageScriptC
 class _RecordingProcessTable:
     def __init__(self) -> None:
         self.started: dict[str, object] | None = None
+        self.unverified_scope = False
+
+    def has_unverified_scope(self, *, identity) -> bool:
+        return self.unverified_scope
 
     def start(self, **kwargs: object) -> dict[str, object]:
         descriptor = kwargs["workspace_fd"]
@@ -121,6 +125,30 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         self.assertNotIn("cwd", self.table.started)
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
+
+    def test_start_failure_retains_workspace_when_scope_cleanup_is_unverified(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        self.table.unverified_scope = True
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_bytes(self.raw_manifest)
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", return_value=os.dup(original_fd)),
+                    patch.object(self.table, "start", side_effect=RuntimeError("scope stop failed")),
+                    patch.object(self.client, "release_workspace") as release_workspace,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "workspace retained"):
+                        self.controller.start(
+                            workspace=self.workspace,
+                            request=request,
+                            grant=grant,
+                            argv=self.argv,
+                        )
+                release_workspace.assert_not_called()
+            finally:
+                os.close(original_fd)
 
     def test_sandbox_preflight_failure_does_not_consume_approval_grant(self) -> None:
         request = self._approved_request()

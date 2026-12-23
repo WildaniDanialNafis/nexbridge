@@ -503,6 +503,18 @@ class WorkspaceProcessTable:
             raise PermissionError("Process does not belong to this workspace identity.")
         return record
 
+    def has_unverified_scope(self, *, identity: WorkspaceProcessIdentity) -> bool:
+        """Report whether this workspace still has a scope not proven empty."""
+        if not isinstance(identity, WorkspaceProcessIdentity):
+            raise ValueError("Workspace process identity is required.")
+        with self._lock:
+            records = [record for record in self._records.values() if record.identity == identity]
+        for record in records:
+            with record.scope_stop_lock:
+                if not record.scope_verified_empty:
+                    return True
+        return False
+
     def read(self, *, process_id: str, identity: WorkspaceProcessIdentity, after_sequence: int = 0) -> dict[str, object]:
         if type(after_sequence) is not int or after_sequence < 0:
             raise ValueError("Output cursor is invalid.")

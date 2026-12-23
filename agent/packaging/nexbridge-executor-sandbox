@@ -311,7 +311,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
         fail("workspace process identity is invalid")
     command = [
         str(_trusted_executable(str(_SYSTEMD_RUN), "systemd-run")), "--system", "--scope", "--quiet", "--collect",
-        f"--unit=nexbridge-workspace-{process_id}",
+        f"--unit={_SCOPE_PREFIX}{process_id}.scope",
         f"--uid={executor_uid}", f"--gid={workspace_gid}",
     ]
     command.extend(f"--property={item}" for item in properties)

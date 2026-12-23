@@ -1,4 +1,4 @@
-# FUTURE TEMPLATE ONLY — DO NOT INSTALL OR ACTIVATE before host acceptance.
+# Runtime unit template. Start explicitly after the production installation runbook prerequisites and target-host checks pass.
 # The unit creates transient socket parents; the service assigns their narrow groups.
 [Unit]
 Description=NexBridge Project Store (immutable snapshots and atomic publication)

@@ -341,6 +341,8 @@ class WorkspaceProcessTable:
             except Exception as history_error:
                 try:
                     self._stop_scope(record)
+                    if process.stdout is not None:
+                        process.stdout.close()
                     process.wait(timeout=5)
                 except Exception as cleanup_error:
                     with record.lock:
@@ -468,7 +470,7 @@ class WorkspaceProcessTable:
             self._stop_scope(record)
         except Exception:
             with record.lock:
-                record.status = "failed"
+                record.status = "stopping"
                 record.exit_code = code
             try:
                 self._persist_record(record)

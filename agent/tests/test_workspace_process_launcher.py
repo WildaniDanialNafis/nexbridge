@@ -64,6 +64,11 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             finally:
                 os.close(descriptor)
 
+    def test_workspace_unit_name_matches_systemd_scope_suffix(self) -> None:
+        self.assertEqual(
+            workspace_process_launcher.workspace_unit_name("workspace_process_123456"),
+            "nexbridge-workspace-workspace_process_123456.scope",
+        )
     def test_startup_reconciliation_uses_only_the_fixed_root_helper(self) -> None:
         with patch(
             "nexbridge_agent.workspace_process_launcher.subprocess.run",

@@ -114,14 +114,14 @@ The launcher passes the protected `/etc/nexbridge/broker.env` to a transient sys
 
 ## What remains unproven
 
-The templates and entrypoints are repository code, not host evidence. No real Linux accounts, groups, ACLs, mounts, units, keys, or service processes have been created by this change. Immutable snapshot, workspace, publication, and crash-recovery code is present but has not yet passed real multi-UID target-host acceptance. The Executor command scope is not a container/VM and retains network access. Adversarial multi-UID Ubuntu tests, failure injection, credential rotation, tamper-evident audit, independent security review, and rollback evidence remain mandatory.
+The owner reports the PR #99 baseline passed the 151/151 readiness ledger and HOST-001–HOST-010 host acceptance, including PrivateUsers scope validation. Those fixture results do not prove the production host has been provisioned with source ACLs, metadata mirror, policy, helper, keys, env files, and systemd units, or that end-to-end production workflows have passed. The Executor command scope is not a container/VM and retains network access. Production installation, functional checks, failure-path verification, monitoring, and an uninstall rehearsal remain mandatory.
 
 **Production remains NO-GO until the target host has been installed and the functional installation gate in docs/PRODUCTION-INSTALLATION-RUNBOOK.md has passed. Passing CI or HOST acceptance alone is not production GO.**
 
 
 ## Superseded Executor source access model
 
-The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the old provisioning helper with `--apply`, install these unit files, or create project ACLs from these instructions.
+The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the legacy provisioning helper with `--apply` or use the superseded Executor source-group permissions. The current Project Store source ACL procedure is documented in the production installation runbook.
 
 The separately isolated Project Store / Snapshot Publisher implementation is present: only Project Store reads the allowlisted source projects and publishes generations; Executor receives a distinct workspace derived from an approved immutable snapshot and no source-project path or source ACL. Production remains NO-GO until the host installation and end-to-end functional verification are complete.
 

@@ -198,14 +198,20 @@ Randomness is an identifier property, not an authorization boundary.
 
 - Unit tests for every schema, unknown-field rejection, peer-UID matrix,
   request/response correlation, size limits, replay, and malformed messages.
-- The first socket-server slice must additionally prove socket-parent/socket
-  ownership, collision-safe cleanup, allowlist enforcement, bounded errors,
-  and that authorized-but-unimplemented operations remain disabled.
+- The authenticated Broker and Executor socket servers must prove
+  socket-parent/socket ownership, collision-safe cleanup, allowlist
+  enforcement, bounded errors, and that unimplemented operations remain
+  disabled.
 - Snapshot adversarial tests for symlink/hardlink/special files, bind mounts
   (including same-device mounts), path races, concurrent writes, and ABA
   source mutation.
 - Multi-UID Ubuntu integration proving the Executor cannot read or write the
   source tree and cannot access another workspace.
+- HOST-010 is currently a negative-control test: it injects a simulated
+  `PrivateUsers unavailable` result and verifies fail-closed behavior. It does
+  not prove that the target system manager positively supports and enforces
+  `PrivateUsers`. A separate positive preflight with the installed helper and
+  real system manager is required before production enablement.
 - Publication fault injection at every journal/rename/fsync boundary, full
   disk/quota behavior, source-generation conflicts, and restart recovery.
 - Process lifecycle tests proving publication happens only after the complete

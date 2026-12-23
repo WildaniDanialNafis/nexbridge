@@ -1,6 +1,6 @@
 # NexBridge Production Installation and Operations Runbook
 
-Status: **operator procedure; not an installer and not a production GO declaration**.
+Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–16 below supersede conflicting earlier instructions.**
 
 Target baseline: PR #99 merge commit `27bd2422fea29981628876088cf8efbce1f908c44456e3d52db6a834a4327bf8`.
 The owner reports the 151/151 evidence ledger, HOST-001..HOST-010, and a successful host `PrivateUsers=yes` scope test for this baseline. Re-run neither acceptance nor deployment as part of reviewing this document.
@@ -317,6 +317,220 @@ Rollback is a controlled maintenance action, not an automated script:
 5. Verify source-generation integrity, Project Store journal state, replay DB presence, readiness marker, service logs, and dashboard connectivity before reopening execution.
 
 No automated backup/restore, schema downgrade, workspace cleanup, or one-command rollback is included. If rollback requires guessing a journal state or deleting a workspace, stop and preserve the evidence.
+
+
+## 13. Exact source ACL contract and manual grant procedure (supersedes §5.2)
+
+Code contract reviewed:
+- \`ProjectStore.__init__\` requires the source root and private store root to be separate real directories. The Project Store must belong to \`nexbridge-project-write\`.
+- Publication opens the source root and requires its GID to equal the configured project-write GID, plus group-write and group-search. It creates staging entries and atomically exchanges project directories in that root.
+- Snapshot traversal opens only allowlisted immediate project directories and reads regular files/directories; symlinks and mount crossings are rejected. The Project Store does not need write access inside the existing project tree. It needs read/search on project directories/files and write/search on the source root for atomic publication.
+- Agent and Executor must receive no source ACL. Agent gets only the separate metadata mirror; Executor gets only a workspace.
+
+This is feasible manually for a project tree whose existing ACL/mode state meets the preconditions below. No ACL script is added.
+
+**Back up first.** Run as root, with a root-only backup directory outside the source root:
+
+\`\`\`bash
+sudo -i
+umask 077
+ACL_BACKUP="/root/nexbridge-acl-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+install -d -o root -g root -m 0700 "$ACL_BACKUP"
+SOURCE_ROOT=/srv/nexbridge/projects
+getfacl -p -- "$SOURCE_ROOT" > "$ACL_BACKUP/source-root.acl"
+getfacl -R -p -- "$SOURCE_ROOT/PROJECT_ID" > "$ACL_BACKUP/PROJECT_ID.acl"
+chmod 0600 "$ACL_BACKUP"/*.acl
+test -s "$ACL_BACKUP/source-root.acl" && test -s "$ACL_BACKUP/PROJECT_ID.acl"
+printf 'Record this backup directory: %s\n' "$ACL_BACKUP"
+\`\`\`
+
+Repeat the project backup for each exact allowlisted project. Keep the backup until the installation is accepted. Inspect the output of \`namei -l\`, \`findmnt -T\`, \`getfacl -R -p\`, and \`stat\` for the source root and every project. Confirm:
+- The source root is a real directory, not a symlink, outside home directories, and on the expected filesystem.
+- \`nexbridge-project-write\` is a dedicated group with only reviewed members; Project Store is a member.
+- Every existing project directory already has group read/search and every regular file group read. This is required so adding the named-user ACL does not expand the ACL mask and broaden other group access.
+- The project tree has no existing named-user/named-group ACL entries or default ACLs. If it does, or if any group mask/mode lacks the permissions above, **STOP**. Preserve the backup and ask for a separately reviewed ACL plan. Do not guess at ACL mask changes.
+- No symlink, mount crossing, or special file will be traversed by the snapshot path.
+
+Apply the dedicated group to the source root and set its required group write/search + setgid mode. This changes only the root directory, not its children:
+
+\`\`\`bash
+chgrp nexbridge-project-write /srv/nexbridge/projects
+chmod 2770 /srv/nexbridge/projects
+stat -c '%n uid=%u gid=%g mode=%a' /srv/nexbridge/projects
+\`\`\`
+
+Expected mode is \`2770\`; group is \`nexbridge-project-write\`. If mode 2770 would break the owner's established access, stop. Do not choose a broader group.
+
+For each explicitly approved project, grant Project Store UID read/search on directories and read on regular files. Use \`-n\` to prevent ACL mask recalculation; the preconditions above are mandatory:
+
+\`\`\`bash
+PROJECT_STORE_UID="$(id -u nexbridge-project-store)"
+PROJECT=/srv/nexbridge/projects/PROJECT_ID
+find -P "$PROJECT" -type d -exec setfacl -n -m "u:$PROJECT_STORE_UID:r-x" -- {} +
+find -P "$PROJECT" -type f -exec setfacl -n -m "u:$PROJECT_STORE_UID:r--" -- {} +
+getfacl -R -e -p -- "$PROJECT"
+\`\`\`
+
+No default ACL is installed. When the owner later adds files to an existing source project, back up the current ACL again and repeat the grant on that project before the next snapshot. Project Store-created published generations are created by the Project Store under the dedicated project-write group; inspect their effective permissions after the first publication.
+
+Verify as the real service UID:
+
+\`\`\`bash
+sudo -u nexbridge-project-store python3 - /srv/nexbridge/projects/PROJECT_ID <<'PY'
+import os, stat, sys
+def fail(error): raise error
+root = sys.argv[1]
+for current, dirs, files in os.walk(root, topdown=True, followlinks=False, onerror=fail):
+    if not os.access(current, os.R_OK | os.X_OK):
+        raise SystemExit("BLOCKED directory: " + current)
+    for name in dirs:
+        path = os.path.join(current, name)
+        if os.path.islink(path) or not os.access(path, os.R_OK | os.X_OK):
+            raise SystemExit("BLOCKED directory: " + path)
+    for name in files:
+        path = os.path.join(current, name)
+        if not stat.S_ISREG(os.lstat(path).st_mode) or not os.access(path, os.R_OK):
+            raise SystemExit("BLOCKED file: " + path)
+print("PASS: Project Store can traverse directories and read regular files.")
+PY
+sudo -u nexbridge-project-store test -w /srv/nexbridge/projects
+sudo -u nexbridge-project-store test -x /srv/nexbridge/projects
+\`\`\`
+
+Any failed check blocks activation. Do not add Agent or Executor to source groups. To undo, use the matching \`setfacl --restore\` commands in §15 only if the source tree has not changed since backup.
+
+## 14. Exact metadata mirror contract and manual construction (supersedes §5.3)
+
+Code contract reviewed in \`service_runtime.py\` and \`agent.py\`:
+- Mirror root: root-owned, group \`nexbridge-agent\`, mode 0550, no extended ACL.
+- Each allowlisted project directory: root-owned, Agent group, mode 0510, no extended ACL. Agent can traverse a known name but cannot list it.
+- \`package.json\`: regular non-symlink file, root-owned, Agent group, mode 0440, no extended ACL.
+- Project names must exactly match the configured 1–32 project allowlist.
+- Agent checks \`node_modules\` presence. Package manager detection checks \`bun.lockb\`, \`bun.lock\`, \`pnpm-lock.yaml\`, and \`yarn.lock\`; these are presence-only empty markers. No source, lockfile contents, .env, .git, or dependency contents belong in the mirror.
+
+No generator or sync command exists. Create the mirror manually while Agent is stopped. Repeat the following for every allowlisted project; verify source entries are real files/directories and not symlinks:
+
+\`\`\`bash
+SOURCE=/srv/nexbridge/projects
+MIRROR=/var/lib/nexbridge-project-metadata
+AGENT_GID="$(getent group nexbridge-agent | cut -d: -f3)"
+PROJECT=PROJECT_ID
+test -d "$SOURCE/$PROJECT" && test ! -L "$SOURCE/$PROJECT"
+test -f "$SOURCE/$PROJECT/package.json" && test ! -L "$SOURCE/$PROJECT/package.json"
+install -d -o root -g "$AGENT_GID" -m 0700 "$MIRROR"
+install -d -o root -g "$AGENT_GID" -m 0700 "$MIRROR/$PROJECT"
+install -o root -g "$AGENT_GID" -m 0440 "$SOURCE/$PROJECT/package.json" "$MIRROR/$PROJECT/package.json"
+for marker in bun.lockb bun.lock pnpm-lock.yaml yarn.lock; do
+  if test -e "$SOURCE/$PROJECT/$marker"; then
+    test -f "$SOURCE/$PROJECT/$marker" && test ! -L "$SOURCE/$PROJECT/$marker"
+    install -o root -g "$AGENT_GID" -m 000 /dev/null "$MIRROR/$PROJECT/$marker"
+  fi
+done
+if test -d "$SOURCE/$PROJECT/node_modules" && test ! -L "$SOURCE/$PROJECT/node_modules"; then
+  install -d -o root -g "$AGENT_GID" -m 000 "$MIRROR/$PROJECT/node_modules"
+fi
+chmod 0510 "$MIRROR/$PROJECT"
+chmod 0550 "$MIRROR"
+\`\`\`
+
+Create all project entries before finalizing the mirror root mode. Do not copy any project source beyond \`package.json\`. If \`package.json\` changes, rebuild that mirror entry with Agent stopped; there is no automatic synchronization.
+
+Verify each root/project/manifest owner, group, mode, and absence of extended ACL entries:
+
+\`\`\`bash
+stat -c '%n uid=%u gid=%g mode=%a' "$MIRROR" "$MIRROR/PROJECT_ID" "$MIRROR/PROJECT_ID/package.json"
+getfacl -cp "$MIRROR" "$MIRROR/PROJECT_ID" "$MIRROR/PROJECT_ID/package.json"
+sudo -u nexbridge-agent test -r "$MIRROR/PROJECT_ID/package.json"
+sudo -u nexbridge-agent test -x "$MIRROR/PROJECT_ID"
+sudo -u nexbridge-agent test ! -r "$MIRROR/PROJECT_ID"
+find "$MIRROR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort
+\`\`\`
+
+Compare the final directory-name list with the exact configured allowlist. The final \`test ! -r\` confirms the Agent cannot list the project directory. If any validation fails, do not start Agent. Keep the mirror for inspection on uninstall unless the operator explicitly authorizes its removal.
+
+## 15. Root policy and helper installation (supersedes §7 helper preflight)
+
+The policy example is \`agent/packaging/nexbridge-executor-sandbox.json.example\`. The helper accepts exactly these JSON keys: \`executor_user\`, \`executor_group\`, \`project_store_uid\`, \`workspace_group\`, \`workspace_gid\`, \`projects\`, \`workspace_root\`, \`workspace_records_root\`, and \`inaccessible_paths\`. It rejects extra/missing keys, invalid numeric IDs, duplicate/invalid project IDs, invalid paths, and invalid workspace ownership records.
+
+1. Confirm \`/etc/nexbridge\` is a real root-owned directory, group \`nexbridge-approval\`, mode 0750, with no extended ACL. The policy file must be root:root, mode 0600, regular, single-link, no extended ACL, and no larger than 16 KiB.
+2. Copy the example to the policy path, edit values for the actual host, and remove all example IDs/project names. Keep the exact schema:
+   - Executor user/private primary group names.
+   - Project Store numeric UID from \`id -u nexbridge-project-store\`.
+   - Workspace group name and numeric GID from \`getent group nexbridge-workspace\`.
+   - Exact unique project allowlist (1–32 IDs, regex \`[A-Za-z0-9._-]{1,64}\`).
+   - Workspace root \`/var/lib/nexbridge-project-store/workspaces\` and records root \`/var/lib/nexbridge-project-store/workspace-records\`, confirmed against the host configuration.
+   - Retain the protected-path list from the example only if each path exists as a canonical real directory; the helper refuses missing/noncanonical hidden paths.
+3. Install, edit, and validate:
+
+\`\`\`bash
+sudo install -o root -g root -m 0600 agent/packaging/nexbridge-executor-sandbox.json.example /etc/nexbridge/executor-sandbox.json
+sudoedit /etc/nexbridge/executor-sandbox.json
+sudo chown root:root /etc/nexbridge/executor-sandbox.json
+sudo chmod 0600 /etc/nexbridge/executor-sandbox.json
+sudo python3 -m json.tool /etc/nexbridge/executor-sandbox.json >/dev/null
+sudo stat -c '%n uid=%u gid=%g mode=%a' /etc/nexbridge /etc/nexbridge/executor-sandbox.json
+sudo getfacl -cp /etc/nexbridge /etc/nexbridge/executor-sandbox.json
+\`\`\`
+
+Review the JSON values against host \`getent\`, \`id\`, environment files, and real Project Store paths. Expected policy UID 0/mode 600; parent UID 0/mode 750; no extended ACL entries. Do not proceed on any mismatch.
+
+Install the existing first-install-only helper from its actual packaging directory. It requires the policy above and refuses to replace an existing helper or sudoers file:
+
+\`\`\`bash
+sudo bash agent/packaging/install-executor-sandbox.sh
+sudo visudo -cf /etc/sudoers.d/nexbridge-executor-sandbox
+sudo stat -c '%n uid=%u gid=%g mode=%a' /usr/local/libexec/nexbridge-executor-sandbox /etc/sudoers.d/nexbridge-executor-sandbox /var/lib/nexbridge/executor-sandbox-scopes
+sudo -u nexbridge-executor sudo -n -l /usr/local/libexec/nexbridge-executor-sandbox
+\`\`\`
+
+Expected helper root:root 0755, sudoers root:root 0440, scope registry root:root 0700. The sudoers rule and NNP boundary are intentionally unchanged. The sudoers rule does not constrain individual helper arguments; the root helper validates the command grammar, caller UID, workspace PID/FD, Project Store ownership record, allowlist, trusted executable, and scope registration. A compromised Executor can request allowed scope creation/stop/reconciliation and can cause denial of service; it does not thereby receive a general root shell. Child command scopes continue to require \`NoNewPrivileges=yes\`, \`PrivateUsers=yes\`, and \`ProtectSystem=strict\`.
+
+## 16. First-install uninstall and ACL restoration (supersedes §11 rollback)
+
+This is an installation-first deployment. The rollback is to uninstall the service integration, not to downgrade databases or source generations. Run only in a reviewed maintenance window.
+
+1. Stop the Owner Broker with Ctrl-C in its foreground terminal. Stop and disable Agent and Executor; then stop Project Store:
+
+\`\`\`bash
+sudo systemctl disable --now nexbridge-agent.service nexbridge-executor.service
+sudo systemctl stop nexbridge-project-store.service
+sudo systemctl is-active nexbridge-agent.service nexbridge-executor.service nexbridge-project-store.service
+\`\`\`
+
+All three should be inactive. Before removing helper authorization, reconcile registered scopes:
+
+\`\`\`bash
+sudo -u nexbridge-executor sudo -n /usr/local/libexec/nexbridge-executor-sandbox --reconcile
+systemctl list-units --all 'nexbridge-workspace-*.scope' --no-legend
+\`\`\`
+
+Do not continue if any NexBridge workspace scope remains active or its state is ambiguous. Preserve \`/var/lib/nexbridge/executor-sandbox-scopes\`; do not delete it automatically.
+
+2. Remove only the installed unit files and fixed helper/sudoers integration:
+
+\`\`\`bash
+sudo rm -f /etc/systemd/system/nexbridge-agent.service
+sudo rm -f /etc/systemd/system/nexbridge-executor.service
+sudo rm -f /etc/systemd/system/nexbridge-project-store.service
+sudo rm -f /etc/sudoers.d/nexbridge-executor-sandbox
+sudo rm -f /usr/local/libexec/nexbridge-executor-sandbox
+sudo systemctl daemon-reload
+sudo visudo -c
+\`\`\`
+
+Keep the root policy, all environment files, both Ed25519 keys, \`/opt/nexbridge\`, scope registry, Project Store/Executor state, snapshots, workspaces, journals, replay databases, source generations, and ACL backups. Do not remove service accounts/groups or disable linger automatically; they may be shared. Preserve the metadata mirror for inspection. Removing any of these requires a separate explicit operator decision.
+
+3. Restore source ACLs from the exact §13 backups only if the source tree has not changed since the backup. If a publication or owner edit occurred after the backup, stop and reconcile the current generation before restoring. Example:
+
+\`\`\`bash
+sudo setfacl --restore=/root/nexbridge-acl-backup-TIMESTAMP/source-root.acl
+sudo setfacl --restore=/root/nexbridge-acl-backup-TIMESTAMP/PROJECT_ID.acl
+\`\`\`
+
+Repeat for every changed project. \`setfacl --restore\` restores recorded owner/group/mode and access/default ACL entries. Compare \`stat\` and \`getfacl -R -p\` with the backup. Do not blindly restore an old ACL over a changed project tree.
+
+4. Verify all three units are inactive/not-found, no NexBridge workspace scopes remain, sudoers parses, and source root/project ownership, modes, and ACLs match the backups. Data and keys remain untouched. This is an uninstall procedure, not a tested data-restore procedure.
+
 
 ## 12. Activation gate
 

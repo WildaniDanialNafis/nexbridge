@@ -27,14 +27,14 @@ async function waitForServer() {
   throw new Error(`Wrangler did not become ready:\n${output}`);
 }
 
-function requestUpgrade(path) {
+function requestUpgrade(path, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const req = request({
       hostname: "127.0.0.1",
       port,
       path,
       method: "GET",
-      headers: { Connection: "Upgrade", Upgrade: "websocket" },
+      headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13", ...extraHeaders },
     }, response => {
       response.resume();
       resolve(response.statusCode);
@@ -183,6 +183,22 @@ after(async () => {
 
 test("RELAY-001 Worker rejects invalid credentials before WebSocket upgrade", async () => {
   const status = await requestUpgrade("/ws/runtime-test-device?role=dashboard&token=wrong");
+  assert.equal(status, 401);
+});
+
+test("RELAY-011 Worker accepts Agent bearer token authentication", async () => {
+  const status = await requestUpgrade(
+    "/ws/bearer-auth-device?role=agent",
+    { Authorization: `Bearer ${agentToken}` },
+  );
+  assert.equal(status, 101);
+});
+
+test("RELAY-012 Worker rejects an invalid Agent bearer token", async () => {
+  const status = await requestUpgrade(
+    "/ws/bearer-auth-invalid-device?role=agent",
+    { Authorization: "Bearer wrong-token" },
+  );
   assert.equal(status, 401);
 });
 

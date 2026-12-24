@@ -11,7 +11,7 @@ EXECUTOR_UNIT = ROOT / "deploy" / "systemd" / "nexbridge-executor.service"
 EXECUTOR_ENV = ROOT / "deploy" / "systemd" / "executor.env.example"
 EXECUTOR_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-executor.service"
 AGENT_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-agent.service"
-SERVICE_SOURCE = ROOT / "nexbridge_agent" / "service.py"
+SERVICE_SOURCE = ROOT / "agent" / "nexbridge_agent" / "service.py"
 BROKER_ENV = ROOT / "deploy" / "systemd" / "broker.env.example"
 RUNBOOK = ROOT / "docs" / "PRODUCTION-INSTALLATION-RUNBOOK.md"
 

@@ -198,8 +198,14 @@ class ProjectStorePublicationTests(unittest.TestCase):
         self.assertEqual(result["publication_status"], "conflict")
         self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
 
-    def test_pub_008_failed_and_stopped_execution_cannot_publish(self):
+    def test_pub_008_execution_and_publication_statuses_are_independently_reported(self):
         """TEST-ID: PUB-008"""
+        result = self._publish(status="completed")
+        self.assertEqual(result["execution_status"], "completed")
+        self.assertEqual(result["publication_status"], "published")
+        self.assertRegex(result["workspace_digest"], r"^[0-9a-f]{64}$")
+
+    def test_failed_and_stopped_execution_cannot_publish(self):
         for status in ("failed", "stopped"):
             with self.subTest(status=status):
                 with self.assertRaisesRegex(PermissionError, "successfully completed"):

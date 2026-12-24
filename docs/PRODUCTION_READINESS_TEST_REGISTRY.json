@@ -2016,7 +2016,7 @@
           "mapping_id": "pub-008-project-store-publication",
           "kind": "automated",
           "test_path": "agent/tests/test_project_store_publication.py",
-          "test_selector": "ProjectStorePublicationTests::test_pub_008_failed_and_stopped_execution_cannot_publish",
+          "test_selector": "ProjectStorePublicationTests::test_pub_008_execution_and_publication_statuses_are_independently_reported",
           "assertion_id": "pub-008.separate-status-observability",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",

@@ -229,7 +229,7 @@ class ProjectStorePublicationTests(unittest.TestCase):
             results = list(pool.map(publish, range(4)))
         self.assertTrue(all(item["publication_status"] in {"published", "committed"} for item in results))
         self.assertEqual(len(list(self.store.transactions_root.glob("*.json"))), 1)
-        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\\n")
+        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\n")
         self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
 
     def test_pub_009_publication_rejects_unsafe_workspace_entries(self):

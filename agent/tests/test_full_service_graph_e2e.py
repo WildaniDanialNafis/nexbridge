@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import os
 import re
@@ -399,8 +400,10 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             operator_email="e2e@example.test",
         ))
         self.assertTrue(stopped.get("ok"), stopped)
-        self.assertEqual(stopped.get("publication_status"), "published")
-        self.assertTrue((project / "README.md").is_file())
+        self.assertEqual(stopped.get("publication_status"), "not_published")
+        self.assertTrue(workspace_path.is_dir())
+        self.assertTrue((workspace_path / "README.md").is_file())
+        self.assertFalse((project / "README.md").exists())
 
     def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
         """TEST-ID: E2E-009"""

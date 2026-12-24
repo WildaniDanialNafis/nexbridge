@@ -107,7 +107,7 @@ jobs:
           [[ "$project_stat" == "directory|root|nexbridge-project-write|2770" ]]
 
           cat >/tmp/package.json <<'EOF'
-          {"name":"nexbridge-real-daemon-acceptance","private":true,"scripts":{"hold":"python3 -c \"import time; print('NEXBRIDGE_DAEMON_E2E_EXECUTED', flush=True); time.sleep(60)\""}}
+          {"name":"nexbridge-real-daemon-acceptance","private":true,"scripts":{"hold":"python3 -c \"import time; print('NEXBRIDGE_DAEMON_E2E_EXECUTED', flush=True); time.sleep(60)\"","complete":"python3 -c \"from pathlib import Path; Path('completed-output.txt').write_text('published\\\\n'); print('NEXBRIDGE_COMPLETED_COMMAND_EXECUTED', flush=True)\"","fail":"python3 -c \"print('NEXBRIDGE_FAILED_COMMAND_EXECUTED', flush=True); raise SystemExit(7)\""}}
           EOF
           sudo install -o root -g nexbridge-project-write -m 0640 /tmp/package.json /srv/nexbridge/projects/acceptance/package.json
           sudo install -d -o nexbridge-project-store -g nexbridge-project-store -m 0700 /var/lib/nexbridge-project-store
@@ -305,63 +305,138 @@ jobs:
           echo "SOCKET_OWNER_GROUP_MODE=PASS"
 
           cat >"$RUNNER_TEMP/real_daemon_lifecycle.py" <<'PY'
-          import os, socket, time
+          import hashlib, os, socket, time
           from pathlib import Path
           from nexbridge_agent.approval_protocol import Ed25519GrantSigner, WorkspaceApprovalRequest
           from nexbridge_agent.project_store_client import ProjectStoreClient
           from nexbridge_agent.service_runtime import load_grant_key
           from nexbridge_agent.unix_ipc import receive_json, send_json
+
           store_uid=int(os.environ["NEXBRIDGE_PROJECT_STORE_UID"])
           executor_uid=int(os.environ["NEXBRIDGE_EXECUTOR_UID"])
           approval_gid=int(os.environ["NEXBRIDGE_APPROVAL_GID"])
           signer=Ed25519GrantSigner(load_grant_key(Path(os.environ["NEXBRIDGE_GRANT_PRIVATE_KEY_FILE"]),expected_gid=approval_gid),os.environ["NEXBRIDGE_EXECUTOR_INSTANCE_ID"])
           store=ProjectStoreClient(socket_path=Path(os.environ["NEXBRIDGE_PROJECT_STORE_SOCKET"]),expected_uid=store_uid)
-          snapshot=store.inspect_script(project_id="acceptance",script_name="hold")
-          workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
-          argv=["/usr/bin/npm","run","hold"]
-          identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
-          def call(payload):
+
+          def executor_call(rpc, grant=None):
+              envelope={"rpc":rpc}
+              if grant is not None:
+                  envelope["grant"]=grant.token
               with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
-                  connection.settimeout(12); connection.connect(os.environ["NEXBRIDGE_EXECUTOR_SOCKET"])
-                  send_json(connection,payload); return receive_json(connection)
-          request_id="daemon-start-acceptance-1"
-          approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
-          grant=signer.issue(approval)
-          started=call({"rpc":{"action":"start","request_id":request_id,**identity,"operation":"package_script","argv":argv,"package_manifest_sha256":snapshot.package_json_sha256},"grant":grant.token})
+                  connection.settimeout(15)
+                  connection.connect(os.environ["NEXBRIDGE_EXECUTOR_SOCKET"])
+                  send_json(connection,envelope)
+                  return receive_json(connection)
+
+          def workspace_for(script_name, suffix):
+              snapshot=store.inspect_script(project_id="acceptance",script_name=script_name)
+              workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
+              identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
+              argv=["/usr/bin/npm","run",script_name]
+              request_id="daemon-"+suffix+"-start"
+              approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
+              grant=signer.issue(approval)
+              started=executor_call({"action":"start","request_id":request_id,**identity,"operation":"package_script","argv":argv,"package_manifest_sha256":snapshot.package_json_sha256},grant)
+              if started.get("ok") is not True or not isinstance(started.get("process_id"),str) or type(started.get("pid")) is not int:
+                  raise RuntimeError("REAL_DAEMON_START_REJECTED "+repr(started))
+              return workspace,identity,started
+
+          def read_until_terminal(identity, process_id, marker, *, require_running=False):
+              cursor=0
+              output=[]
+              latest={}
+              for _ in range(100):
+                  latest=executor_call({"action":"read","request_id":"daemon-read-"+str(cursor),"workspace_id":identity["workspace_id"],"project_id":identity["project_id"],"snapshot_id":identity["snapshot_id"],"snapshot_digest":identity["snapshot_digest"],"source_generation":identity["source_generation"],"executor_uid":identity["executor_uid"],"process_id":process_id,"after_sequence":cursor})
+                  if latest.get("ok") is not True:
+                      raise RuntimeError("REAL_DAEMON_READ_REJECTED "+repr(latest))
+                  for item in latest.get("lines",[]):
+                      if isinstance(item,dict) and isinstance(item.get("line"),str):
+                          output.append(item["line"])
+                  cursor=latest.get("next_sequence",cursor)
+                  if marker in "\n".join(output):
+                      if require_running:
+                          if latest.get("status") not in {"running","stopping"}:
+                              raise RuntimeError("HOLD_COMMAND_DID_NOT_REMAIN_RUNNING "+repr(latest))
+                          return latest,"\n".join(output)
+                  if latest.get("status") in {"completed","failed","stopped"}:
+                      return latest,"\n".join(output)
+                  time.sleep(0.2)
+              raise TimeoutError("REAL_DAEMON_PROCESS_DID_NOT_REACH_EXPECTED_OUTPUT_OR_TERMINAL_STATE output="+repr(output)+" latest="+repr(latest))
+
+          def transaction_id(workspace_id, process_id):
+              return hashlib.sha256((workspace_id+":"+process_id).encode("utf-8")).hexdigest()[:32]
+
           if os.environ.get("EXPECT_NO_CAP_SETUID")=="1":
-              if started.get("ok") is True:
-                  process_id=started.get("process_id")
+              snapshot=store.inspect_script(project_id="acceptance",script_name="hold")
+              workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
+              identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
+              argv=["/usr/bin/npm","run","hold"]
+              request_id="daemon-no-cap-start"
+              approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
+              denied=executor_call({"action":"start","request_id":request_id,**identity,"operation":"package_script","argv":argv,"package_manifest_sha256":snapshot.package_json_sha256},signer.issue(approval))
+              if denied.get("ok") is True:
+                  process_id=denied.get("process_id")
                   if isinstance(process_id,str):
                       stop_request=WorkspaceApprovalRequest.create_process_stop(request_id="daemon-no-cap-cleanup",project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,process_id=process_id)
-                      stop_grant=signer.issue(stop_request)
-                      call({"rpc":{"action":"stop","request_id":stop_request.request_id,**identity,"operation":"stop_process","process_id":process_id},"grant":stop_grant.token})
-                  raise SystemExit("FAIL: no-CAP_SETUID Executor unexpectedly executed a real workspace process")
-              print("NO_CAP_SETUID_EXECUTION=DENIED (expected fail-closed):",started)
+                      executor_call({"action":"stop","request_id":stop_request.request_id,**identity,"operation":"stop_process","process_id":process_id},signer.issue(stop_request))
+                  raise SystemExit("BUG PR: Executor executed a real workspace process without CAP_SETUID")
+              diagnostic=str(denied.get("diagnostic",""))
+              if denied.get("error") not in {"PermissionError","RuntimeError","OSError"} or not any(term in diagnostic.lower() for term in ("operation not permitted","permission denied","cap_setuid","not permitted")):
+                  raise SystemExit("RUNNER_LIMIT_OR_UNCLASSIFIED_NO_CAP_DENIAL "+repr(denied))
+              print("NO_CAP_SETUID_EXECUTION=DENIED expected_capability_boundary:",denied)
               raise SystemExit(0)
-          if started.get("ok") is not True or not isinstance(started.get("process_id"),str):
-              raise SystemExit("FAIL: actual daemon process start was rejected: "+repr(started))
-          process_id=started["process_id"]
-          try:
-              output=""; status=""
-              for _ in range(40):
-                  read=call({"rpc":{"action":"read","request_id":"daemon-read-acceptance",**identity,"process_id":process_id,"after_sequence":0}})
-                  output=str(read.get("output","")); status=str(read.get("status",""))
-                  if "NEXBRIDGE_DAEMON_E2E_EXECUTED" in output: break
-                  if status in {"failed","completed","stopped"}: break
-                  time.sleep(.25)
-              if "NEXBRIDGE_DAEMON_E2E_EXECUTED" not in output:
-                  raise SystemExit("FAIL: actual package script did not execute; status="+status+" output="+output)
-          finally:
-              stop_request=WorkspaceApprovalRequest.create_process_stop(request_id="daemon-stop-acceptance-1",project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,process_id=process_id)
-              stop_grant=signer.issue(stop_request)
-              stopped=call({"rpc":{"action":"stop","request_id":stop_request.request_id,**identity,"operation":"stop_process","process_id":process_id},"grant":stop_grant.token})
-              if stopped.get("ok") is not True or stopped.get("status")!="stopped":
-                  raise SystemExit("FAIL: actual daemon process stop did not complete: "+repr(stopped))
-          print("REAL_DAEMON_START_EXEC_STOP=PASS process_id="+process_id)
-          PY
 
-          instance_id="$(sudo sed -n 's/^NEXBRIDGE_EXECUTOR_INSTANCE_ID=//p' /etc/nexbridge/executor.env)"
-          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
+          # A long-running command must emit its real output, then stop and be reaped.
+          hold_workspace,hold_identity,hold_start=workspace_for("hold","hold")
+          hold_read,hold_output=read_until_terminal(hold_identity,hold_start["process_id"],"NEXBRIDGE_DAEMON_E2E_EXECUTED",require_running=True)
+          if "NEXBRIDGE_DAEMON_E2E_EXECUTED" not in hold_output:
+              raise RuntimeError("HOLD_COMMAND_OUTPUT_MISSING "+repr(hold_output))
+          stop_request=WorkspaceApprovalRequest.create_process_stop(request_id="daemon-hold-stop",project_id=hold_workspace.project_id,snapshot_id=hold_workspace.snapshot_id,snapshot_digest=hold_workspace.digest,source_generation=hold_workspace.source_generation,workspace_id=hold_workspace.workspace_id,process_id=hold_start["process_id"])
+          stopped=executor_call({"action":"stop","request_id":stop_request.request_id,"workspace_id":hold_workspace.workspace_id,"project_id":hold_workspace.project_id,"snapshot_id":hold_workspace.snapshot_id,"snapshot_digest":hold_workspace.digest,"source_generation":hold_workspace.source_generation,"executor_uid":executor_uid,"operation":"stop_process","process_id":hold_start["process_id"]},signer.issue(stop_request))
+          if stopped.get("ok") is not True or stopped.get("status")!="stopped" or stopped.get("execution_status")!="stopped" or stopped.get("publication_status")!="not_published":
+              raise RuntimeError("STOP_OR_NONPUBLICATION_ASSERTION_FAILED "+repr(stopped))
+          pid=hold_start["pid"]
+          for _ in range(50):
+              if not Path("/proc",str(pid)).exists():
+                  break
+              time.sleep(0.1)
+          if Path("/proc",str(pid)).exists():
+              raise RuntimeError("STOPPED_PROCESS_PID_STILL_EXISTS pid="+str(pid))
+          hold_tx=store.publication_status(transaction_id=transaction_id(hold_workspace.workspace_id,hold_start["process_id"]))
+          if hold_tx.get("publication_status")!="not_found":
+              raise RuntimeError("STOPPED_PROCESS_WAS_PUBLISHED "+repr(hold_tx))
+          print("REAL_DAEMON_START_OUTPUT_STOP_REAPED=PASS output=NEXBRIDGE_DAEMON_E2E_EXECUTED pid_reaped=PASS publication=not_found")
+
+          # Successful exit is the only path that may publish the workspace.
+          done_workspace,done_identity,done_start=workspace_for("complete","complete")
+          done_read,done_output=read_until_terminal(done_identity,done_start["process_id"],"NEXBRIDGE_COMPLETED_COMMAND_EXECUTED")
+          if "NEXBRIDGE_COMPLETED_COMMAND_EXECUTED" not in done_output or done_read.get("status")!="completed" or done_read.get("execution_status")!="completed" or done_read.get("publication_status")!="published":
+              raise RuntimeError("COMPLETED_EXECUTION_PUBLICATION_ASSERTION_FAILED read="+repr(done_read)+" output="+repr(done_output))
+          done_tx=store.publication_status(transaction_id=done_read.get("publication_transaction_id",""))
+          if done_tx.get("publication_status")!="committed" or done_tx.get("execution_status")!="completed":
+              raise RuntimeError("COMPLETED_PUBLICATION_JOURNAL_ASSERTION_FAILED "+repr(done_tx))
+          print("REAL_DAEMON_COMPLETED_OUTPUT_PUBLISHED=PASS output=NEXBRIDGE_COMPLETED_COMMAND_EXECUTED journal=committed execution_status=completed")
+
+          # Non-zero exit must remain unpublished.
+          fail_workspace,fail_identity,fail_start=workspace_for("fail","fail")
+          fail_read,fail_output=read_until_terminal(fail_identity,fail_start["process_id"],"NEXBRIDGE_FAILED_COMMAND_EXECUTED")
+          if "NEXBRIDGE_FAILED_COMMAND_EXECUTED" not in fail_output or fail_read.get("status")!="failed" or fail_read.get("execution_status")!="failed" or fail_read.get("publication_status")!="not_published":
+              raise RuntimeError("FAILED_EXECUTION_PUBLICATION_ASSERTION_FAILED read="+repr(fail_read)+" output="+repr(fail_output))
+          fail_tx=store.publication_status(transaction_id=transaction_id(fail_workspace.workspace_id,fail_start["process_id"]))
+          if fail_tx.get("publication_status")!="not_found":
+              raise RuntimeError("FAILED_PROCESS_WAS_PUBLISHED "+repr(fail_tx))
+          print("REAL_DAEMON_FAILED_OUTPUT_NOT_PUBLISHED=PASS output=NEXBRIDGE_FAILED_COMMAND_EXECUTED publication=not_found")
+          PY
+          sudo install -d -o root -g root -m 0755 /usr/local/libexec/nexbridge-real-daemon-acceptance
+          sudo install -o root -g root -m 0644 "$RUNNER_TEMP/real_daemon_lifecycle.py" /usr/local/libexec/nexbridge-real-daemon-acceptance/lifecycle.py
+          lifecycle_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/local/libexec/nexbridge-real-daemon-acceptance)"
+          lifecycle_file_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/local/libexec/nexbridge-real-daemon-acceptance/lifecycle.py)"
+          printf 'LIFECYCLE_DIR=%s\nLIFECYCLE_FILE=%s\n' "$lifecycle_stat" "$lifecycle_file_stat"
+          [[ "$lifecycle_stat" == "directory|root|root|755" ]]
+          [[ "$lifecycle_file_stat" == "regular file|root|root|644" ]]
+
+                    instance_id="$(sudo sed -n 's/^NEXBRIDGE_EXECUTOR_INSTANCE_ID=//p' /etc/nexbridge/executor.env)"
+          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor/executor.sock /opt/nexbridge/agent/.venv/bin/python /usr/local/libexec/nexbridge-real-daemon-acceptance/lifecycle.py
           echo "REAL_DAEMON_START_EXEC_STOP=PASS"
 
           sudo systemctl restart nexbridge-project-store.service
@@ -386,12 +461,12 @@ jobs:
           sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service
           wait_for_socket nexbridge-executor-no-setuid.service /run/nexbridge-executor-no-setuid/executor.sock
           verify_socket /run/nexbridge-executor-no-setuid/executor.sock nexbridge-executor nexbridge-executor-rpc 660
-          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent EXPECT_NO_CAP_SETUID=1 NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor-no-setuid/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
+          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent EXPECT_NO_CAP_SETUID=1 NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor-no-setuid/executor.sock /opt/nexbridge/agent/.venv/bin/python /usr/local/libexec/nexbridge-real-daemon-acceptance/lifecycle.py
           echo "NO_CAP_SETUID_COPY_FAIL_CLOSED=PASS"
 
           sudo systemctl stop nexbridge-executor-no-setuid.service
           sudo systemctl stop nexbridge-project-store.service
-          sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service && false || true
-          sudo systemctl is-active --quiet nexbridge-executor.service && false || true
-          sudo systemctl is-active --quiet nexbridge-project-store.service && false || true
+          ! sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service
+          ! sudo systemctl is-active --quiet nexbridge-executor.service
+          ! sudo systemctl is-active --quiet nexbridge-project-store.service
           echo "REAL_DAEMON_CLEAN_STOP=PASS"

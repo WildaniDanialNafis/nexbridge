@@ -27,7 +27,11 @@ PY
 
 [[ -d "$HOME/Downloads" ]] || fail "Direktori proyek $HOME/Downloads tidak ditemukan."
 
-if [[ ! -f .env ]]; then
+if [[ -L .env ]]; then
+  fail "agent/.env tidak boleh berupa symbolic link."
+fi
+
+if [[ ! -e .env ]]; then
   install -m 600 .env.example .env
   cat <<'EOF'
 File agent/.env sudah dibuat dengan konfigurasi Staging.
@@ -37,6 +41,7 @@ EOF
   exit 0
 fi
 
+[[ -f .env ]] || fail "agent/.env harus berupa regular file."
 chmod 600 .env
 
 set -a
@@ -97,9 +102,16 @@ if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nexbridge
   fail "nexbridge-agent-staging.service masih aktif. Hentikan service itu sebelum menjalankan Agent lokal agar device ID tidak saling menggantikan."
 fi
 
-LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+CACHE_HOME="$HOME/.cache"
+NEXBRIDGE_CACHE="$CACHE_HOME/nexbridge"
+LOCK_DIR="$NEXBRIDGE_CACHE/agent-locks"
+for path in "$CACHE_HOME" "$NEXBRIDGE_CACHE" "$LOCK_DIR"; do
+  [[ ! -L "$path" ]] || fail "Direktori lock tidak boleh berupa symbolic link: $path"
+done
+install -d -m 700 "$LOCK_DIR"
+chmod 700 "$LOCK_DIR"
 LOCK_DEVICE="$(printf '%s' "$NEXBRIDGE_DEVICE_ID" | tr -c 'A-Za-z0-9._-' '_')"
-exec 9>"$LOCK_DIR/nexbridge-agent-${UID}-${LOCK_DEVICE}.lock"
+exec 9>"$LOCK_DIR/agent-${UID}-${LOCK_DEVICE}.lock"
 flock -n 9 || fail "Agent lokal lain dengan device ID yang sama sudah berjalan."
 
 if [[ ! -x .venv/bin/python ]]; then

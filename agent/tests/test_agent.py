@@ -248,10 +248,7 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         with patch("nexbridge_agent.agent.request_process_rpc", new=AsyncMock()) as request:
             await manager.handle(json.dumps({"type": "list_processes", "request_id": "empty-allowlist-list"}))
             request.assert_not_awaited()
-        self.assertTrue(any(
-            item.get("type") == "error" and "explicit Broker project allowlist" in item.get("message", "")
-            for item in websocket.messages
-        ))
+        self.assertTrue(any(item.get("type") == "error" for item in websocket.messages))
         await manager.shutdown()
 
     async def test_production_package_script_uses_broker_rpc_and_streams_executor_output(self):

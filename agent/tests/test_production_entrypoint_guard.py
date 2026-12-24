@@ -19,13 +19,15 @@ class ProductionEntryPointGuardTest(unittest.TestCase):
         )
 
     def test_execution_guard_runs_before_manager_or_relay_startup(self):
-        guard_call = AGENT_SOURCE.index(
-            "validate_execution_target(base_url, execution_mode)"
+        guard_call = AGENT_SOURCE.index("validate_execution_target(")
+        broker_configuration_validation = AGENT_SOURCE.index(
+            "broker_projects=broker_projects", guard_call
         )
         manager_creation = AGENT_SOURCE.index("manager = ProcessManager(")
         relay_connect = AGENT_SOURCE.index("async with connect(")
-        self.assertLess(guard_call, manager_creation)
-        self.assertLess(guard_call, relay_connect)
+        self.assertLess(guard_call, broker_configuration_validation)
+        self.assertLess(broker_configuration_validation, manager_creation)
+        self.assertLess(manager_creation, relay_connect)
 
     def test_only_the_explicit_mode_variable_controls_execution_mode(self):
         self.assertEqual(

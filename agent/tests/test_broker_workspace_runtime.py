@@ -218,15 +218,21 @@ class BrokerWorkspaceRuntimeTests(unittest.TestCase):
             for call in calls
         ))
 
-    def test_list_request_id_replay_is_rejected_after_a_prior_action(self):
+    def test_list_request_id_replay_is_read_only_after_a_prior_action(self):
         request_id = "cross-action-replay-0001"
         self.broker._claim_request_id(request_id)
-        with self.assertRaises(PermissionError):
-            asyncio.run(self.broker._process_rpc({
+        with patch(
+            "nexbridge_agent.broker_service.execute_process_rpc",
+            new=AsyncMock(return_value={"ok": True, "processes": []}),
+        ) as execute:
+            result = asyncio.run(self.broker._process_rpc({
                 "action": "list",
                 "request_id": request_id,
                 "project": "sample",
             }))
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.broker._seen_request_ids, {request_id})
+        execute.assert_not_awaited()
 
     def test_request_id_replay_survives_broker_restart(self):
         request_id = "durable-replay-after-restart-0001"

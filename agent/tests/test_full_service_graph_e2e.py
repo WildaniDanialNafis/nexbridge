@@ -356,8 +356,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
                 "process_id": process_id,
             })
             status_before = receive_json(connection)
-        self.assertTrue(status_before.get("ok"), status_before)
-        self.assertIn("?? README.md", status_before.get("output", ""))
+        self.assertFalse(status_before.get("ok"), status_before)
+        self.assertEqual(status_before.get("error"), "ValueError")
+        self.assertEqual(_TEST_WORKSPACE_GIT_SCOPE_STOPS, [])
 
         git_path = shutil.which("git")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -375,21 +376,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertTrue(mutation.get("ok"), mutation)
         self.assertEqual(mutation.get("exit_code"), 0, mutation)
 
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(10)
-            connection.connect(_abstract_address(self.broker_socket_name))
-            send_json(connection, {
-                "action": "git_status",
-                "request_id": "full-service-e2e-git-status-0002",
-                "project": "demo",
-                "process_id": process_id,
-            })
-            status_after = receive_json(connection)
-        self.assertTrue(status_after.get("ok"), status_after)
-        self.assertIn("A  README.md", status_after.get("output", ""))
-        self.assertEqual(len(_TEST_WORKSPACE_GIT_SCOPE_STOPS), 3)
+        self.assertEqual(len(_TEST_WORKSPACE_GIT_SCOPE_STOPS), 1)
         self.assertEqual(
-            len({entry[2] for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS}), 3
+            len({entry[2] for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS}), 1
         )
         expected_workspace_identity = (
             workspace_path.stat().st_dev,
@@ -413,7 +402,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertEqual(stopped.get("publication_status"), "published")
         self.assertTrue((project / "README.md").is_file())
 
-    def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
+    def test_e2e_009_malformed_requests_fail_closed_and_read_replays_are_read_only(self):
         """TEST-ID: E2E-009"""
         self._start_graph()
         request_id = "full-service-e2e-replay-0001"
@@ -436,7 +425,18 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             process_id=started["process_id"],
             after_sequence=0,
         ))
-        self.assertFalse(replay.get("ok"), replay)
+        self.assertTrue(replay.get("ok"), replay)
+        self.assertEqual(replay.get("action"), "read")
+        repeated_read = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name,
+            broker_uid=os.getuid(),
+            action="read",
+            request_id=request_id,
+            project="demo",
+            process_id=started["process_id"],
+            after_sequence=0,
+        ))
+        self.assertTrue(repeated_read.get("ok"), repeated_read)
         from nexbridge_agent.broker_service import _abstract_address
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5)

@@ -48,9 +48,11 @@ class SandboxCommandTest(unittest.TestCase):
                 build_sandbox_command(["true"], self.project, self.cache)
 
     def test_refuses_overlapping_project_and_cache_paths(self):
+        nested_cache = self.project / "cache"
+        nested_cache.mkdir()
         with patch("nexbridge_agent.sandbox.os.geteuid", return_value=1000):
             with self.assertRaisesRegex(RuntimeError, "tidak boleh saling mencakup"):
-                build_sandbox_command(["true"], self.project, self.project / "cache")
+                build_sandbox_command(["true"], self.project, nested_cache)
 
     def test_cache_directory_and_runtime_caches_are_private(self):
         with patch("nexbridge_agent.sandbox.Path.home", return_value=self.root):

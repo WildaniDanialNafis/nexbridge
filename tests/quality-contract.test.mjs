@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -107,8 +107,8 @@ test("Staging launcher bootstraps a private env file and rejects symlinks", asyn
     const launcher = path.join(agent, "run.sh");
     const example = path.join(agent, ".env.example");
     await Promise.all([
-      (await import("node:fs/promises")).copyFile(path.join(root, "agent", "run.sh"), launcher),
-      (await import("node:fs/promises")).copyFile(path.join(root, "agent", ".env.example"), example),
+      copyFile(path.join(root, "agent", "run.sh"), launcher),
+      copyFile(path.join(root, "agent", ".env.example"), example),
     ]);
     await chmod(launcher, 0o755);
     const firstRun = spawnSync("bash", [launcher], {

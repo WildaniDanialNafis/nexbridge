@@ -284,7 +284,7 @@ jobs:
           common=(
             --uid=nexbridge-executor --gid=nexbridge-executor
             --property=Type=exec --property=NoNewPrivileges=no
-            --property=SupplementaryGroups=nexbridge-workspace nexbridge-executor-rpc
+            --property="SupplementaryGroups=nexbridge-workspace nexbridge-executor-rpc"
             --property=ProtectSystem=strict --property=ProtectHome=yes
             --property=PrivateTmp=yes --property=PrivateDevices=yes
             --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes

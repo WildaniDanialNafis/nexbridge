@@ -1,26 +1,15 @@
 from __future__ import annotations
 
-import re
 from urllib.parse import urlsplit
 
 
-_SOCKET_NAME = re.compile(r"^@nexbridge-[A-Za-z0-9_.-]{1,90}$")
-_PROJECT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+def validate_execution_target(websocket_url: str, execution_mode: str) -> None:
+    """Fail closed until remote commands use the isolated broker/executor path.
 
-
-def validate_execution_target(
-    websocket_url: str,
-    execution_mode: str,
-    *,
-    broker_socket_name: str | None = None,
-    broker_uid: int | None = None,
-    broker_projects: set[str] | frozenset[str] | None = None,
-) -> None:
-    """Validate relay transport and the execution boundary for the selected mode.
-
-    Production is accepted only when the relay uses authenticated TLS transport
-    and the Agent has an explicit Owner Broker socket, UID, and project allowlist.
-    Direct subprocess execution remains independently disabled by ProcessManager.
+    The current ProcessManager still launches subprocesses under the Agent UID.
+    This guard intentionally makes that implementation usable only against a
+    loopback development relay. There is no environment-variable bypass for
+    remote production execution.
     """
     if not isinstance(websocket_url, str) or not isinstance(execution_mode, str):
         raise ValueError("WebSocket URL and execution mode must be strings.")
@@ -33,26 +22,12 @@ def validate_execution_target(
         raise ValueError("NEXBRIDGE_WS_URL must be a valid ws:// or wss:// URL.")
 
     if execution_mode == "production":
-        if parsed.scheme != "wss" or parsed.username is not None or parsed.password is not None:
-            raise RuntimeError("Production Agent requires wss:// without URL userinfo.")
-        if not isinstance(broker_socket_name, str) or not _SOCKET_NAME.fullmatch(broker_socket_name):
-            raise RuntimeError("Production Agent requires a valid NEXBRIDGE_BROKER_SOCKET.")
-        if type(broker_uid) is not int or broker_uid < 0:
-            raise RuntimeError("Production Agent requires a valid NEXBRIDGE_BROKER_UID.")
-        if (
-            not isinstance(broker_projects, (set, frozenset))
-            or not broker_projects
-            or any(
-                not isinstance(name, str)
-                or not _PROJECT_NAME.fullmatch(name)
-                or name in {".", ".."}
-                for name in broker_projects
-            )
-        ):
-            raise RuntimeError(
-                "Production Agent requires a non-empty, valid NEXBRIDGE_BROKER_PROJECTS allowlist."
-            )
-        return
+        raise RuntimeError(
+            "Production execution is blocked: Agent ProcessManager is not yet "
+            "integrated with the isolated Broker/Executor and dedicated OS identities. "
+            "Use the loopback-only development mode until host isolation acceptance "
+            "tests pass. Do not expose this Agent to a remote relay."
+        )
 
     if (
         parsed.scheme != "ws"

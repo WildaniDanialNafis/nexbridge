@@ -409,7 +409,7 @@ class OwnerBrokerServer:
             cursor = payload["after_sequence"]
             if type(cursor) is not int or not 0 <= cursor <= _MAX_CURSOR:
                 raise ValueError("Cursor process read tidak valid.")
-            self._validate_request_id(payload["request_id"])
+            self._claim_request_id(payload["request_id"])
             self._validate_project_id(payload["project"])
             with self._workspace_lock:
                 workspace = self._workspace_by_process_id.get(process_id)
@@ -436,7 +436,7 @@ class OwnerBrokerServer:
         required = {"action", "request_id", "project"}
         if set(payload) != required:
             raise ValueError("Skema broker process list tidak valid.")
-        self._validate_request_id(payload["request_id"])
+        self._claim_request_id(payload["request_id"])
         self._validate_project_id(payload["project"])
         with self._workspace_lock:
             workspaces = {

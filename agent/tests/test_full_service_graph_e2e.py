@@ -402,7 +402,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertEqual(stopped.get("publication_status"), "published")
         self.assertTrue((project / "README.md").is_file())
 
-    def test_e2e_009_malformed_requests_fail_closed_and_read_replays_are_read_only(self):
+    def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
         """TEST-ID: E2E-009"""
         self._start_graph()
         request_id = "full-service-e2e-replay-0001"
@@ -425,18 +425,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             process_id=started["process_id"],
             after_sequence=0,
         ))
-        self.assertTrue(replay.get("ok"), replay)
-        self.assertEqual(replay.get("action"), "read")
-        repeated_read = asyncio.run(request_process_rpc(
-            socket_name=self.broker_socket_name,
-            broker_uid=os.getuid(),
-            action="read",
-            request_id=request_id,
-            project="demo",
-            process_id=started["process_id"],
-            after_sequence=0,
-        ))
-        self.assertTrue(repeated_read.get("ok"), repeated_read)
+        self.assertFalse(replay.get("ok"), replay)
         from nexbridge_agent.broker_service import _abstract_address
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5)

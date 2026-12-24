@@ -1465,6 +1465,7 @@ async def run() -> None:
         raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
     execution_mode = os.environ.get("NEXBRIDGE_EXECUTION_MODE", "production").strip().lower()
+    validate_execution_target(base_url, execution_mode)
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()
@@ -1494,13 +1495,8 @@ async def run() -> None:
     else:
         root = allowed_directory("development")
         await verify_sandbox(root)
-    validate_execution_target(
-        base_url,
-        execution_mode,
-        broker_socket_name=broker_socket_name,
-        broker_uid=broker_uid,
-        broker_projects=broker_projects,
-    )
+    if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
+        raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,

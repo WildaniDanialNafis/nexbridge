@@ -32,52 +32,39 @@ class SandboxCommandTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_builds_fail_closed_systemd_service_with_project_only_writable_paths(self):
+    def test_builds_landlock_launcher_for_project_and_cache(self):
         with patch("nexbridge_agent.sandbox.os.geteuid", return_value=1000):
-            command = build_sandbox_command(
-                ["/usr/bin/npm", "run", "dev"],
-                self.project,
-                self.cache,
-                systemd_run="/usr/bin/systemd-run",
-            )
-        self.assertEqual(command[0], "/usr/bin/systemd-run")
-        self.assertIn("--user", command)
-        self.assertIn("--wait", command)
-        self.assertIn("--pipe", command)
-        self.assertNotIn("--scope", command)
-        self.assertIn("--property=Type=exec", command)
-        self.assertIn("--property=NoNewPrivileges=yes", command)
-        self.assertIn("--property=PrivateUsers=yes", command)
-        self.assertIn("--property=ProtectSystem=strict", command)
-        self.assertIn("--property=PrivateTmp=yes", command)
-        self.assertIn("--property=PrivateDevices=yes", command)
-        writable = next(item for item in command if item.startswith("--property=ReadWritePaths="))
-        self.assertIn(str(self.project), writable)
-        self.assertIn(str(self.cache), writable)
+            command = build_sandbox_command(["/usr/bin/npm", "run", "dev"], self.project, self.cache)
+        self.assertEqual(command[0], os.sys.executable)
+        self.assertEqual(Path(command[1]).name, "landlock_exec.py")
+        self.assertEqual(command[2:4], ["--project", str(self.project)])
+        self.assertEqual(command[4:6], ["--cache", str(self.cache)])
         self.assertEqual(command[command.index("--") + 1:], ["/usr/bin/npm", "run", "dev"])
-
-    def test_refuses_to_run_without_systemd_run(self):
-        with patch("nexbridge_agent.sandbox.os.geteuid", return_value=1000), patch(
-            "nexbridge_agent.sandbox.shutil.which", return_value=None
-        ):
-            with self.assertRaisesRegex(RuntimeError, "sandbox OS wajib aktif"):
-                build_sandbox_command(["true"], self.project, self.cache)
+        self.assertNotIn("systemd-run", command)
 
     def test_refuses_root_agent(self):
         with patch("nexbridge_agent.sandbox.os.geteuid", return_value=0):
             with self.assertRaisesRegex(RuntimeError, "tidak boleh dijalankan sebagai root"):
-                build_sandbox_command(["true"], self.project, self.cache, systemd_run="/usr/bin/systemd-run")
+                build_sandbox_command(["true"], self.project, self.cache)
 
-    def test_cache_directory_is_created_with_private_permissions(self):
+    def test_refuses_overlapping_project_and_cache_paths(self):
+        with patch("nexbridge_agent.sandbox.os.geteuid", return_value=1000):
+            with self.assertRaisesRegex(RuntimeError, "tidak boleh saling mencakup"):
+                build_sandbox_command(["true"], self.project, self.project / "cache")
+
+    def test_cache_directory_and_runtime_caches_are_private(self):
         with patch("nexbridge_agent.sandbox.Path.home", return_value=self.root):
             path = cache_directory(self.project)
         self.assertTrue(path.is_dir())
         self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+        for name in ("tmp", "xdg", "npm", "pnpm-store", "yarn", "bun"):
+            self.assertTrue((path / name).is_dir())
+            self.assertEqual((path / name).stat().st_mode & 0o777, 0o700)
 
     def test_startup_preflight_accepts_a_verified_sandbox(self):
         async def run():
             with patch("nexbridge_agent.sandbox.cache_directory", return_value=self.cache), patch(
-                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["systemd-run", "--", "python3"]
+                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["python", "landlock_exec.py"]
             ), patch(
                 "nexbridge_agent.sandbox.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=FakeProcess()),
@@ -90,7 +77,7 @@ class SandboxCommandTest(unittest.TestCase):
     def test_startup_preflight_rejects_an_unconfined_filesystem(self):
         async def run():
             with patch("nexbridge_agent.sandbox.cache_directory", return_value=self.cache), patch(
-                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["systemd-run", "--", "python3"]
+                "nexbridge_agent.sandbox.build_sandbox_command", return_value=["python", "landlock_exec.py"]
             ), patch(
                 "nexbridge_agent.sandbox.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=FakeProcess(returncode=42, stderr=b"write outside project succeeded")),

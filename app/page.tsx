@@ -122,6 +122,7 @@ export default function Home() {
   const [selectedProject, setSelectedProject] = useState("");
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const gitStatusRequestId = useRef<string | null>(null);
+  const gitStatusTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [gitOutput, setGitOutput] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [branchName, setBranchName] = useState("");
@@ -139,9 +140,18 @@ export default function Home() {
   const requestGitStatus = (project: string) => {
     const request_id = createRequestId();
     gitStatusRequestId.current = request_id;
+    if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
     setGitStatus(null);
+    gitStatusTimeout.current = setTimeout(() => {
+      if (gitStatusRequestId.current !== request_id) return;
+      gitStatusRequestId.current = null;
+      gitStatusTimeout.current = null;
+      setGitStatus({ project, is_git: false, error: true, message: "Agent tidak merespons permintaan status Git dalam 20 detik. Periksa koneksi Agent lalu coba lagi." });
+    }, 20000);
     if (!send({ type: "git_status", request_id, project })) {
       gitStatusRequestId.current = null;
+      if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+      gitStatusTimeout.current = null;
       setGitStatus({ project, is_git: false, error: true, message: "Laptop belum terhubung. Pastikan NexBridge Agent sedang berjalan." });
     }
   };
@@ -251,6 +261,8 @@ export default function Home() {
         }
         if (data.type === "git_status" && data.request_id === gitStatusRequestId.current) {
           gitStatusRequestId.current = null;
+          if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+          gitStatusTimeout.current = null;
           setGitStatus({
             project: data.project ?? "",
             is_git: Boolean(data.is_git),
@@ -314,6 +326,8 @@ export default function Home() {
           setBusy(false);
           if (data.request_id && data.request_id === gitStatusRequestId.current) {
             gitStatusRequestId.current = null;
+            if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+            gitStatusTimeout.current = null;
             setGitStatus({
               project: selectedProject,
               is_git: false,
@@ -348,6 +362,9 @@ export default function Home() {
       if (retry) clearTimeout(retry);
       if (handshakeTimeout) clearTimeout(handshakeTimeout);
       if (statusPoll) clearInterval(statusPoll);
+      if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+      gitStatusTimeout.current = null;
+      gitStatusRequestId.current = null;
       socket.current?.close();
       socket.current = null;
     };

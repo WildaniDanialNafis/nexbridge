@@ -40,6 +40,10 @@ class LandlockPolicyTest(unittest.TestCase):
         self.assertEqual(calls[0][1][2].value, 1)
         ruleset_attr = ctypes.cast(calls[1][1][0], ctypes.POINTER(landlock_exec._RulesetAttr)).contents
         self.assertTrue(ruleset_attr.handled_access_fs & landlock_exec._ACCESS_FS_IOCTL_DEV)
+        path_attr = ctypes.cast(
+            calls[2][1][2], ctypes.POINTER(landlock_exec._PathBeneathAttr)
+        ).contents
+        self.assertFalse(path_attr.allowed_access & landlock_exec._ACCESS_FS_IOCTL_DEV)
         self.assertEqual(calls[-1][1][0], 77)
 
     def test_rejects_kernel_without_required_landlock_abi(self):

@@ -160,6 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "YARN_CACHE_FOLDER": str(cache / "yarn"),
             "BUN_INSTALL_CACHE_DIR": str(cache / "bun"),
         })
+        os.umask(0o077)
         os.execvpe(command[0], command, environment)
     except Exception as exc:
         print(f"NexBridge Landlock sandbox: {type(exc).__name__}: {exc}", file=sys.stderr)

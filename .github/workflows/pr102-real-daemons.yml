@@ -64,10 +64,28 @@ jobs:
           sudo chmod -R go-w /opt/nexbridge/agent
           npm_path="$(command -v npm)"
           node_path="$(command -v node)"
-          if [[ ! -x /usr/bin/npm ]]; then sudo ln -s "$npm_path" /usr/bin/npm; fi
-          if [[ ! -x /usr/bin/node ]]; then sudo ln -s "$node_path" /usr/bin/node; fi
-          test -x /usr/bin/npm
-          test -x /usr/bin/node
+          node_real="$(readlink -f "$node_path")"
+          npm_global_root="$(npm root -g)"
+          npm_package="$npm_global_root/npm"
+          test -f "$node_real"
+          test -f "$npm_package/bin/npm-cli.js"
+          sudo install -d -o root -g root -m 0755 /usr/local/lib/node_modules
+          sudo rm -rf /usr/local/lib/node_modules/npm
+          sudo cp -a "$npm_package" /usr/local/lib/node_modules/npm
+          sudo chown -R root:root /usr/local/lib/node_modules/npm
+          sudo chmod -R go-w /usr/local/lib/node_modules/npm
+          if [[ -L /usr/bin/node ]]; then sudo rm -f /usr/bin/node; fi
+          if [[ ! -x /usr/bin/node ]]; then sudo install -o root -g root -m 0755 "$node_real" /usr/bin/node; fi
+          cat >/tmp/nexbridge-npm <<'EOF'
+          #!/bin/sh
+          exec /usr/bin/node /usr/local/lib/node_modules/npm/bin/npm-cli.js "$@"
+          EOF
+          sudo install -o root -g root -m 0755 /tmp/nexbridge-npm /usr/local/bin/npm
+          npm_wrapper_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/local/bin/npm)"
+          npm_node_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/bin/node)"
+          printf 'TRUSTED_NPM=%s\nTRUSTED_NODE=%s\n' "$npm_wrapper_stat" "$npm_node_stat"
+          [[ "$npm_wrapper_stat" == "regular file|root|root|755" ]]
+          [[ "$npm_node_stat" == "regular file|root|root|755" ]]
 
           for g in nexbridge-agent nexbridge-broker nexbridge-executor nexbridge-project-store nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc; do
             ! getent group "$g" >/dev/null
@@ -332,7 +350,7 @@ jobs:
               snapshot=store.inspect_script(project_id="acceptance",script_name=script_name)
               workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
               identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
-              argv=["/usr/bin/npm","run",script_name]
+              argv=["/usr/local/bin/npm","run",script_name]
               request_id="daemon-"+suffix+"-start"
               approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
               grant=signer.issue(approval)
@@ -370,7 +388,7 @@ jobs:
               snapshot=store.inspect_script(project_id="acceptance",script_name="hold")
               workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
               identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
-              argv=["/usr/bin/npm","run","hold"]
+              argv=["/usr/local/bin/npm","run","hold"]
               request_id="daemon-no-cap-start"
               approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
               denied=executor_call({"action":"start","request_id":request_id,**identity,"operation":"package_script","argv":argv,"package_manifest_sha256":snapshot.package_json_sha256},signer.issue(approval))

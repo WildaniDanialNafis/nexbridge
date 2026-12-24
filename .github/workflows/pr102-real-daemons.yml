@@ -31,8 +31,8 @@ jobs:
           [[ "$sudo_rs" == 0.2.13-0ubuntu1.3 ]]
           [[ "$sudo_owner" == sudo-rs:* ]]
           [[ -u "$sudo_path" ]]
-          systemctl is-system-running || true
           test -d /run/systemd/system
+          test -S /run/dbus/system_bus_socket || test -S /run/systemd/private
           echo "HOST_PREREQUISITES=PASS"
 
       - name: Fetch exact PR #102 source

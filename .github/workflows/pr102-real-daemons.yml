@@ -207,7 +207,7 @@ jobs:
           on_error() {
             rc=$?
             trap - ERR
-            echo "SERVICE_INTEGRATION_FAILED exit=$rc"
+            echo "SERVICE_INTEGRATION_FAILED exit=$rc command=$BASH_COMMAND"
             dump_units
             exit "$rc"
           }
@@ -233,6 +233,8 @@ jobs:
 
           # The production Executor unit explicitly Requires=user@%U.service.
           # Prepare that declared systemd user-manager dependency on the disposable runner.
+          sudo systemctl start dbus.service
+          test -S /run/dbus/system_bus_socket
           sudo systemctl start systemd-logind.service
           sudo loginctl enable-linger nexbridge-executor
           sudo systemctl start "user-runtime-dir@$executor_uid.service"

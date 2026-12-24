@@ -1,0 +1,220 @@
+name: Deploy NexBridge Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact 64-character SHA-256 commit to deploy (for example the reviewed PR head)
+        required: true
+        type: string
+      confirm_staging:
+        description: I approve deploying this exact commit to the isolated staging Workers
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: nexbridge-cloudflare-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Validate and deploy isolated staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+      DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+      GH_TOKEN: ${{ github.token }}
+      DASHBOARD_HOSTNAME: nexbridge-dashboard-staging.wildani25520010.workers.dev
+      RELAY_HOSTNAME: nexbridge-relay-staging.wildani25520010.workers.dev
+    steps:
+      - name: Require main, explicit approval, and isolated staging configuration
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Staging deployment workflow must run from main."; exit 1; }
+          [ "$CONFIRM_STAGING" = "true" ] || { echo "::error::Set confirm_staging=true to authorize staging deployment."; exit 1; }
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::source_sha must be a full 64-character SHA-256 commit."; exit 1; }
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID AGENT_TOKEN DASHBOARD_TOKEN BRIDGE_WS_URL DEVICE_ID; do
+            [ -n "${!name}" ] || { echo "::error::Missing required staging Environment secret: $name."; exit 1; }
+          done
+          [ "$BRIDGE_WS_URL" = "wss://$RELAY_HOSTNAME" ] || { echo "::error::NEXT_PUBLIC_BRIDGE_WS_URL must target the isolated staging Relay."; exit 1; }
+          [ "${#AGENT_TOKEN}" -ge 32 ] || { echo "::error::Staging AGENT_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "${#DASHBOARD_TOKEN}" -ge 32 ] || { echo "::error::Staging DASHBOARD_TOKEN must contain at least 32 characters."; exit 1; }
+          [ "$AGENT_TOKEN" != "$DASHBOARD_TOKEN" ] || { echo "::error::Staging Agent and Dashboard tokens must be different."; exit 1; }
+          echo "PASS: staging approval and isolated configuration validated."
+
+      - name: Verify source commit exists in this repository
+        run: |
+          set -euo pipefail
+          response="$RUNNER_TEMP/source-commit.json"
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" \
+            --output "$response"
+          actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$response")"
+          [ "$actual" = "$SOURCE_SHA" ] || { echo "::error::GitHub resolved a different source commit."; exit 1; }
+          echo "PASS: source commit $SOURCE_SHA exists in $GITHUB_REPOSITORY."
+
+      - name: Download exact source commit
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" \
+            --output "$RUNNER_TEMP/nexbridge-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nexbridge-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --strict-allow-scripts
+
+      - name: Run complete local QA suite for the exact source commit
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run qa:local
+
+      - name: Select isolated staging Worker configurations
+        run: |
+          set -euo pipefail
+          test -f wrangler.staging.jsonc
+          test -f worker/wrangler.staging.toml
+          cp wrangler.staging.jsonc wrangler.jsonc
+
+      - name: Build staging Dashboard and inspect Worker startup
+        env:
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx opennextjs-cloudflare build
+          npx wrangler@4.176.0 check startup --config wrangler.jsonc
+
+      - name: Deploy isolated staging Relay
+        id: deploy_relay
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.176.0"
+          workingDirectory: worker
+          command: deploy --config wrangler.staging.toml
+
+      - name: Configure staging Relay credentials
+        id: configure_relay
+        run: |
+          set -euo pipefail
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          node --input-type=module - "$secret_file" <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const [path] = process.argv.slice(2);
+          writeFileSync(path, JSON.stringify({
+            AGENT_TOKEN: process.env.AGENT_TOKEN,
+            DASHBOARD_TOKEN: process.env.DASHBOARD_TOKEN,
+          }) + "\n", { mode: 0o600 });
+          NODE
+          npx --yes wrangler@4.176.0 secret bulk "$secret_file" --config worker/wrangler.staging.toml
+
+      - name: Deploy isolated staging Dashboard
+        id: deploy_dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          NEXT_PUBLIC_BRIDGE_DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
+          NEXT_PUBLIC_BRIDGE_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: npx opennextjs-cloudflare deploy
+
+      - name: Verify public staging Dashboard and Relay health
+        id: postflight
+        run: |
+          set -euo pipefail
+          check_http_200() {
+            local label="$1"
+            local url="$2"
+            local code="000"
+            for attempt in {1..10}; do
+              code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$url" || true)"
+              if [ "$code" = "200" ]; then
+                echo "PASS: $label returned HTTP 200."
+                return 0
+              fi
+              echo "Waiting for $label to become healthy (attempt $attempt/10; HTTP $code)."
+              sleep 6
+            done
+            echo "::error::$label health check failed (last HTTP status: $code)."
+            return 1
+          }
+          check_http_200 "Staging Dashboard" "https://$DASHBOARD_HOSTNAME/"
+          check_http_200 "Staging Relay" "https://$RELAY_HOSTNAME/"
+
+      - name: Write staging deployment evidence
+        if: always()
+        env:
+          RELAY_OUTCOME: ${{ steps.deploy_relay.outcome }}
+          RELAY_SECRET_OUTCOME: ${{ steps.configure_relay.outcome }}
+          DASHBOARD_OUTCOME: ${{ steps.deploy_dashboard.outcome }}
+          POSTFLIGHT_OUTCOME: ${{ steps.postflight.outcome }}
+          JOB_OUTCOME: ${{ job.status }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+
+          evidence = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "source_sha": os.environ["SOURCE_SHA"],
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "staging_environment": "staging",
+              "dashboard_url": "https://" + os.environ["DASHBOARD_HOSTNAME"],
+              "relay_url": "https://" + os.environ["RELAY_HOSTNAME"],
+              "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+              "job_outcome": os.environ.get("JOB_OUTCOME", "unknown"),
+              "relay_deployment": os.environ.get("RELAY_OUTCOME", "not-run"),
+              "relay_secret_configuration": os.environ.get("RELAY_SECRET_OUTCOME", "not-run"),
+              "dashboard_deployment": os.environ.get("DASHBOARD_OUTCOME", "not-run"),
+              "postflight": os.environ.get("POSTFLIGHT_OUTCOME", "not-run"),
+          }
+          with open("staging-deployment-evidence.json", "w", encoding="utf-8") as file:
+              json.dump(evidence, file, indent=2)
+              file.write("\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## NexBridge staging deployment evidence\n\n")
+              summary.write(f"- Source SHA: `{evidence['source_sha']}`\n")
+              summary.write(f"- Dashboard: {evidence['dashboard_url']}\n")
+              summary.write(f"- Relay: {evidence['relay_url']}\n")
+              summary.write(f"- Job: **{evidence['job_outcome']}**\n")
+              summary.write(f"- Dashboard deploy: **{evidence['dashboard_deployment']}**\n")
+              summary.write(f"- Relay deploy: **{evidence['relay_deployment']}**\n")
+              summary.write(f"- Postflight: **{evidence['postflight']}**\n")
+          PY
+
+      - name: Upload staging deployment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexbridge-staging-deployment-evidence
+          path: staging-deployment-evidence.json
+          if-no-files-found: error
+          retention-days: 90

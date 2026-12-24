@@ -206,8 +206,7 @@ class ProjectStorePublicationTests(unittest.TestCase):
                     self._publish(status=status)
                 self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
 
-    def test_pub_011_concurrent_publication_is_idempotent_for_one_workspace_process(self):
-        """TEST-ID: PUB-011"""
+    def test_concurrent_publication_is_idempotent_for_one_workspace_process(self):
         self._close_workspace_fd()
         barrier = threading.Barrier(4)
 

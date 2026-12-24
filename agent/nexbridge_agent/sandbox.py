@@ -39,52 +39,66 @@ def cache_directory(project_path: Path) -> Path:
 
 
 async def verify_sandbox(project_path: Path) -> None:
-    """Verify that Landlock enforces the project/cache filesystem write allow-list."""
+    """Verify Landlock blocks create, truncate, rename, and hard-link writes outside the allow-list."""
     project = project_path.resolve(strict=True)
     cache = cache_directory(project)
     python = sys.executable
-    blocked_probe = Path.home() / f".nexbridge-sandbox-probe-{secrets.token_hex(8)}"
+    nonce = secrets.token_hex(8)
+    blocked_probe = Path.home() / f".nexbridge-sandbox-probe-{nonce}"
+    blocked_create_probe = Path.home() / f".nexbridge-sandbox-create-probe-{nonce}"
+    blocked_move_probe = Path.home() / f".nexbridge-sandbox-move-probe-{nonce}"
+    blocked_link_probe = Path.home() / f".nexbridge-sandbox-link-probe-{nonce}"
     probe_code = (
         "from pathlib import Path\n"
-        "import sys\n"
-        "project, cache, blocked = map(Path, sys.argv[1:])\n"
+        "import os, sys\n"
+        "project, cache, blocked, create_target, move_target, link_target = map(Path, sys.argv[1:])\n"
         "a = project / '.nexbridge-sandbox-probe'\n"
         "b = cache / '.nexbridge-sandbox-probe'\n"
+        "def expect_denied(operation, label):\n"
+        "    try:\n"
+        "        operation()\n"
+        "    except OSError as exc:\n"
+        "        if exc.errno not in (1, 13, 18):\n"
+        "            raise SystemExit(f'{label} probe inconclusive: {exc}')\n"
+        "        return\n"
+        "    raise SystemExit(f'filesystem sandbox allowed {label} outside approved paths')\n"
         "a.write_text('ok')\n"
         "b.write_text('ok')\n"
-        "try:\n"
-        "    blocked.write_text('unexpected')\n"
-        "except OSError:\n"
-        "    pass\n"
-        "else:\n"
-        "    blocked.unlink(missing_ok=True)\n"
-        "    raise SystemExit('filesystem sandbox allowed a write outside approved paths')\n"
-        "finally:\n"
-        "    a.unlink(missing_ok=True)\n"
-        "    b.unlink(missing_ok=True)\n"
+        "if os.stat(project).st_dev != os.stat(blocked.parent).st_dev:\n"
+        "    raise SystemExit('filesystem sandbox rename/link probe crosses a device boundary')\n"
+        "expect_denied(lambda: blocked.write_text('unexpected'), 'write/truncate')\n"
+        "expect_denied(lambda: create_target.write_text('unexpected'), 'file creation')\n"
+        "expect_denied(lambda: a.replace(move_target), 'cross-directory rename')\n"
+        "expect_denied(lambda: os.link(b, link_target), 'cross-directory hard link')\n"
+        "a.unlink(missing_ok=True)\n"
+        "b.unlink(missing_ok=True)\n"
     )
+    blocked_probe.write_text("guard", encoding="utf-8")
     argv = build_sandbox_command(
-        [python, "-c", probe_code, str(project), str(cache), str(blocked_probe)],
+        [python, "-c", probe_code, str(project), str(cache), str(blocked_probe),
+         str(blocked_create_probe), str(blocked_move_probe), str(blocked_link_probe)],
         project, cache,
     )
-    process = await asyncio.create_subprocess_exec(
-        *argv, cwd=str(project), stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
     try:
-        _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
-    except asyncio.TimeoutError as exc:
+        process = await asyncio.create_subprocess_exec(
+            *argv, cwd=str(project), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        await process.wait()
-        raise RuntimeError("Preflight sandbox Landlock melewati batas waktu.") from exc
+            _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
+        except asyncio.TimeoutError as exc:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
+            raise RuntimeError("Preflight sandbox Landlock melewati batas waktu.") from exc
     finally:
         (project / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
         (cache / ".nexbridge-sandbox-probe").unlink(missing_ok=True)
-        blocked_probe.unlink(missing_ok=True)
+        for path in (blocked_probe, blocked_create_probe, blocked_move_probe, blocked_link_probe):
+            path.unlink(missing_ok=True)
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", errors="replace")[-1200:].strip()

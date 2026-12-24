@@ -40,6 +40,10 @@ function requestUpgrade(path, extraHeaders = {}) {
       resolve(response.statusCode);
     });
     req.setTimeout(5_000, () => req.destroy(new Error("Worker upgrade request timed out")));
+    req.once("upgrade", (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode);
+    });
     req.once("error", reject);
     req.end();
   });

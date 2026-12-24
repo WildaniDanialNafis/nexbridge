@@ -78,6 +78,7 @@ jobs:
           workspace_gid="$(getent group nexbridge-workspace | cut -d: -f3)"
           project_write_gid="$(getent group nexbridge-project-write | cut -d: -f3)"
           executor_rpc_gid="$(getent group nexbridge-executor-rpc | cut -d: -f3)"
+          sudo install -d -o root -g nexbridge-project-write -m 2770 /srv/nexbridge/projects
           sudo install -d -o root -g nexbridge-project-write -m 2770 /srv/nexbridge/projects/acceptance
           printf 'package.json\n' >/tmp/package.json
           sudo install -o root -g nexbridge-project-write -m 0640 /tmp/package.json /srv/nexbridge/projects/acceptance/package.json

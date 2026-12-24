@@ -20,14 +20,15 @@ git pull --ff-only
 cd agent
 ```
 
-## 2. Create the private environment file
+## 2. Bootstrap the private environment file
+
+Run the launcher once:
 
 ```bash
-cp .env.example .env
-chmod 600 .env
+./run.sh
 ```
 
-Edit `.env` and set `NEXBRIDGE_AGENT_TOKEN` to the Staging Agent token configured on the Staging Relay. Do not use the Dashboard token. Do not paste the token into chat, commit it, or add it to a ticket.
+If `agent/.env` does not exist, the launcher creates it from `.env.example` with owner-only permissions and exits before starting the Agent. Edit the new `.env` and set `NEXBRIDGE_AGENT_TOKEN` to the Staging Agent token configured on the Staging Relay. Do not use the Dashboard token. Do not paste the token into chat, commit it, or add it to a ticket.
 
 The example already selects:
 
@@ -44,7 +45,7 @@ If Cloudflare Access service authentication is required in the environment, set 
 ./run.sh
 ```
 
-On the first run, the script creates `.env` and exits so the token can be entered. On the next run it validates the Staging-only URL/mode, checks Python/Node/npm, prevents a duplicate local or systemd Agent session for the same device, creates the virtual environment, installs the locked Agent dependencies when needed, and starts the Agent.
+On the first run, the script creates `.env` and exits so the token can be entered. On the next run it rejects symlinked or non-regular environment files, validates the Staging-only URL/mode, checks Python/Node/npm, prevents a duplicate local or systemd Agent session for the same device, creates the virtual environment, installs the Agent dependencies when needed, and starts the Agent.
 
 The Agent performs its Landlock startup preflight before connecting. If the kernel does not provide the required Landlock ABI or the outside-write probes are not denied, startup fails closed. Do not bypass or disable that check.
 

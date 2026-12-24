@@ -56,13 +56,31 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
 
     def test_executor_has_only_the_minimum_sudo_and_proc_capabilities(self):
         unit = EXECUTOR_SERVICE.read_text(encoding="utf-8")
-        self.assertIn("CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE", unit)
+        self.assertIn(
+            "CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH",
+            unit,
+        )
         self.assertIn("AmbientCapabilities=", unit)
         self.assertIn("/var/lib/nexbridge/executor-sandbox-scopes", unit)
         self.assertIn("ProtectProc=invisible", unit)
         self.assertIn("ProcSubset=pid", unit)
         self.assertIn("ProtectSystem=strict", unit)
+        self.assertNotIn("CAP_DAC_OVERRIDE", unit)
+        self.assertNotIn("CAP_SYS_ADMIN", unit)
         self.assertNotIn("CapabilityBoundingSet=\n", unit)
+
+    def test_runbook_audits_helper_path_access_and_dac_read_search_risk(self):
+        runbook = RUNBOOK.read_text(encoding="utf-8")
+        helper = ROOT / "agent" / "packaging" / "nexbridge-executor-sandbox"
+        helper_source = helper.read_text(encoding="utf-8")
+        self.assertIn("CAP_DAC_READ_SEARCH", runbook)
+        self.assertIn("workspace-records", runbook)
+        self.assertIn("--workspace", runbook)
+        self.assertIn("--stop", runbook)
+        self.assertIn("--reconcile", runbook)
+        self.assertIn("_read_workspace_record", helper_source)
+        self.assertIn("_remove_scope_registration", helper_source)
+        self.assertIn("_reconcile_scopes", helper_source)
 
     def test_agent_remains_unprivileged_without_sudo_helper_capabilities(self):
         unit = AGENT_SERVICE.read_text(encoding="utf-8")

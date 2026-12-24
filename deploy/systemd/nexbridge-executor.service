@@ -42,10 +42,11 @@ RestrictRealtime=yes
 ProtectProc=invisible
 ProcSubset=pid
 # sudo-rs needs SETUID/SETGID to cross and restore its saved identities.
-# The fixed helper needs SYS_PTRACE only to inspect the Executor's /proc/<pid>/fd
-# and /proc/<pid>/stat; systemd itself creates and controls the child scope.
+# The helper needs SYS_PTRACE for the Executor's /proc/<pid>/fd and /proc/<pid>/stat.
+# DAC_READ_SEARCH is required to read/search Project-Store-owned 0700 workspace
+# and workspace-records directories; it does not grant writes or chmod/chown.
 # Do not add DAC_OVERRIDE, SYS_ADMIN, or ambient capabilities.
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
 AmbientCapabilities=
 InaccessiblePaths=/srv/nexbridge/projects
 # The root helper persists its validated scope registrations here.

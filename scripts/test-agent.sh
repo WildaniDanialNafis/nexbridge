@@ -4,6 +4,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_DIR="$ROOT/agent"
 cd "$AGENT_DIR"
 
+bash -n "$AGENT_DIR/run.sh"
+
 # Unit tests include Ed25519 grant verification and require the declared cryptography package.
 # Prefer the Agent venv when it already exists; otherwise use system Python.
 if [[ -x .venv/bin/python ]]; then

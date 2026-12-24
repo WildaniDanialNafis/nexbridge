@@ -1,3 +1,4 @@
+import ctypes
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,7 +38,7 @@ class LandlockPolicyTest(unittest.TestCase):
         self.assertEqual(abi, 5)
         self.assertEqual([number for number, _args in calls], [444, 444, 445, 445, 446])
         self.assertEqual(calls[0][1][2].value, 1)
-        ruleset_attr = landlock_exec._RulesetAttr.from_address(calls[1][1][0]._obj if hasattr(calls[1][1][0], "_obj") else 0)
+        ruleset_attr = ctypes.cast(calls[1][1][0], ctypes.POINTER(landlock_exec._RulesetAttr)).contents
         self.assertTrue(ruleset_attr.handled_access_fs & landlock_exec._ACCESS_FS_IOCTL_DEV)
         self.assertEqual(calls[-1][1][0], 77)
 

@@ -25,7 +25,12 @@ if sys.version_info < (3, 10):
     raise SystemExit(1)
 PY
 
-[[ -d "$HOME/Downloads" ]] || fail "Direktori proyek $HOME/Downloads tidak ditemukan."
+PROJECT_ROOT="$HOME/Downloads"
+[[ ! -L "$PROJECT_ROOT" ]] || fail "Direktori proyek $PROJECT_ROOT tidak boleh berupa symbolic link."
+if [[ ! -e "$PROJECT_ROOT" ]]; then
+  mkdir -m 700 -- "$PROJECT_ROOT" || fail "Gagal membuat direktori proyek $PROJECT_ROOT."
+fi
+[[ -d "$PROJECT_ROOT" ]] || fail "Path proyek $PROJECT_ROOT bukan direktori."
 
 if [[ -L .env ]]; then
   fail "agent/.env tidak boleh berupa symbolic link."

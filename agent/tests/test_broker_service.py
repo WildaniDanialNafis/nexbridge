@@ -151,6 +151,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 granted_projects={"sample"},
                 prompt=AutoApprovePrompt(),
                 authority=HMACGrantAuthority(b"q" * 32, "readonly-rpc-test"),
+                project_store_client=object(),
                 state_dir=Path(temp) / "broker-state",
             )
             process_id = "process_identifier_123456"
@@ -200,6 +201,7 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                 granted_projects={"sample", "other"},
                 prompt=AutoApprovePrompt(),
                 authority=HMACGrantAuthority(b"q" * 32, "readonly-project-test"),
+                project_store_client=object(),
                 state_dir=Path(temp) / "broker-state",
             )
             process_id = "process_identifier_123456"

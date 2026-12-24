@@ -303,7 +303,7 @@ Static checks and `systemd-analyze verify` do not prove sudo-rs can execute unde
 
 ```bash
 sudo find /var/lib/nexbridge/executor-sandbox-scopes \
-  -maxdepth 1 -type f -name '*.json' -printf '%f\\n'
+  -maxdepth 1 -type f -name '*.json' -printf '%f\n'
 # Substitute the process ID from the registration filename:
 PROCESS_ID='<process-id>'
 sudo systemctl show "nexbridge-workspace-$PROCESS_ID.scope" \

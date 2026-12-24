@@ -173,6 +173,7 @@ jobs:
       - name: Configure staging Relay credentials
         id: configure_relay
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
           DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |

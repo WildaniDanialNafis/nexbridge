@@ -2,7 +2,7 @@
 
 Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–17 below supersede conflicting earlier instructions.**
 
-Target baseline: PR #99 merge commit `27bd2422fea29981628876088cf8efbce1f908c44456e3d52db6a834a4327bf8`.
+Target baseline: `main` at `f00c37ba4dfe2c33d11809b3740bdd462b6dd8fd01ed9240e05a245baf514935`.
 The owner reports the 151/151 evidence ledger, HOST-001..HOST-010, and a successful host `PrivateUsers=yes` scope test for this baseline. Re-run neither acceptance nor deployment as part of reviewing this document.
 
 This runbook describes the existing Agent, Owner Broker, Project Store, Executor, identity bootstrap, and systemd templates. It deliberately identifies missing provisioning pieces. It does not create host state, generate secrets in CI, or authorize activation by itself.
@@ -252,6 +252,85 @@ Installation is blocked until all of these are explicitly verified on the target
 - Disk monitoring is in place and an operator has accepted the Issue #100 retention limitation.
 
 This runbook does not close Issue #100 and does not authorize deployment or production exposure.
+
+## 12.1 Executor service, sudo, and command-path verification
+
+The Executor service must retain only the capabilities needed by the fixed sudo/helper path:
+
+- `CAP_SETUID`: sudo-rs must enter the root identity and restore its saved caller identity.
+- `CAP_SETGID`: sudo-rs must perform its group-identity setup/restoration.
+- `CAP_SYS_PTRACE`: the root helper validates the Executor process and its open workspace descriptor through `/proc/<pid>/stat` and `/proc/<pid>/fd/<n>`. This is not permission to grant broader filesystem access.
+- No ambient capabilities are required. Do not add `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, or a full capability set without a separately reproduced need.
+
+The Executor service unit deliberately keeps `NoNewPrivileges` unset so the root-owned setuid sudo-rs executable can cross the fixed helper boundary. The command scope, not the Executor service, applies `NoNewPrivileges=yes` and `PrivateUsers=yes`.
+
+The helper inherits the Executor service's mount and proc restrictions. Its scope registry at `/var/lib/nexbridge/executor-sandbox-scopes` therefore has an explicit `ReadWritePaths=` exception. `ProtectProc=invisible` and `ProcSubset=pid` remain enabled; the helper's `CAP_SYS_PTRACE` is required to inspect the Executor's PID/FD metadata. Do not remove those protections to make a test pass.
+
+### Read-only host inspection
+
+Run on the target host after installation; these commands do not edit service configuration:
+
+```bash
+sudo systemd-analyze verify \
+  /etc/systemd/system/nexbridge-agent.service \
+  /etc/systemd/system/nexbridge-executor.service \
+  /etc/systemd/system/nexbridge-project-store.service
+
+sudo systemctl show nexbridge-executor.service \
+  -p User -p Group -p SupplementaryGroups \
+  -p CapabilityBoundingSet -p AmbientCapabilities -p NoNewPrivileges \
+  -p ProtectSystem -p ProtectProc -p ProcSubset \
+  -p InaccessiblePaths -p ReadWritePaths
+
+sudo stat -c '%n uid=%u gid=%g mode=%a' \
+  /run/nexbridge-executor \
+  /var/lib/nexbridge/executor-sandbox-scopes
+sudo getfacl -cp /run/nexbridge-executor \
+  /var/lib/nexbridge/executor-sandbox-scopes
+
+sudo journalctl -u nexbridge-executor.service -b --no-pager
+```
+
+Expected: Executor runtime directory is service-owned, group `nexbridge-executor-rpc`, mode `0750`; scope registry is root-owned mode `0700`; the unit reports exactly the three capabilities above, empty ambient capabilities, `ProtectSystem=strict`, `ProtectProc=invisible`, and `ProcSubset=pid`. `RuntimeDirectoryGroup=` is not a supported directive on the target systemd and must not appear in the unit.
+
+### Functional host acceptance (operator-triggered)
+
+Static checks and `systemd-analyze verify` do not prove sudo-rs can execute under the actual service capability bounding set, nor that the helper can write its registry and inspect a live Executor FD. After reviewing this PR and during an approved host test window:
+
+1. Start/restart the installed Executor through the normal service procedure. Confirm startup and the fixed-helper sudo policy preflight succeed in the Executor journal.
+2. Through the normal Owner Broker approval flow, run one harmless package script in an already allowlisted project and keep it running briefly.
+3. While it is running, inspect the new registration and scope:
+
+```bash
+sudo find /var/lib/nexbridge/executor-sandbox-scopes \
+  -maxdepth 1 -type f -name '*.json' -printf '%f\\n'
+# Substitute the process ID from the registration filename:
+PROCESS_ID='<process-id>'
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.scope" \
+  -p LoadState -p ActiveState -p ControlGroup -p User -p Group -p KillMode
+sudo journalctl -u nexbridge-executor.service -b --no-pager
+```
+
+4. Stop the approved process through the normal Broker flow. Confirm the scope becomes inactive/not-found and its registration file is removed:
+
+```bash
+test ! -e "/var/lib/nexbridge/executor-sandbox-scopes/$PROCESS_ID.json"
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.scope" \
+  -p LoadState -p ActiveState -p ControlGroup
+```
+
+A successful real command start demonstrates that sudo-rs crossed the unit's capability boundary, the helper accessed the live Executor `/proc` descriptor, and the scope registry write succeeded. A successful stop demonstrates registry cleanup and system-manager scope control. Do not invoke `--reconcile` as a diagnostic; it is an operational action that may stop registered scopes.
+
+Agent is intentionally different: it has `NoNewPrivileges=yes`, an empty capability bounding set, and no sudo/helper execution path. The Executor sudo-rs failure mode does not justify widening Agent capabilities.
+
+### Why CI and previous host acceptance did not catch this
+
+- Unit tests checked the Executor socket's mode/GID when binding an already-created temporary directory; they did not create the systemd `RuntimeDirectory` or validate the installed unit's directive support.
+- CI did not run the installed `nexbridge-executor.service` under sudo-rs 0.2.13 with its exact `CapabilityBoundingSet=`.
+- The trusted host fixture launches disposable workers with test-specific systemd properties. Its fail-closed case explicitly substitutes fixture `sudo`, `systemd-run`, and helper executables; it does not invoke the installed production helper.
+- HOST-010 verifies fail-closed propagation when the sandbox probe is rejected, not successful production command execution. The existing host cases cover identities, IPC, descriptors, Landlock, process lifecycle, and restart recovery, but not the complete installed service → sudo-rs → root helper → registry write → `/proc` FD pin → system-manager scope path.
+
+Consequently, a green CI/host-acceptance ledger was not evidence that this particular installed command path worked. The exact-host functional test above remains mandatory.
 
 ## 13. Source ACL: code-derived contract and manual grant
 

@@ -22,7 +22,6 @@ Restart=on-failure
 RestartSec=2
 RuntimeDirectory=nexbridge-executor
 RuntimeDirectoryMode=0750
-RuntimeDirectoryGroup=nexbridge-executor-rpc
 StateDirectory=nexbridge-executor
 StateDirectoryMode=0700
 CacheDirectory=nexbridge-executor
@@ -42,10 +41,15 @@ LockPersonality=yes
 RestrictRealtime=yes
 ProtectProc=invisible
 ProcSubset=pid
-CapabilityBoundingSet=
+# sudo-rs needs SETUID/SETGID to cross and restore its saved identities.
+# The fixed helper needs SYS_PTRACE only to inspect the Executor's /proc/<pid>/fd
+# and /proc/<pid>/stat; systemd itself creates and controls the child scope.
+# Do not add DAC_OVERRIDE, SYS_ADMIN, or ambient capabilities.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE
 AmbientCapabilities=
 InaccessiblePaths=/srv/nexbridge/projects
-ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
+# The root helper persists its validated scope registrations here.
+ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor /var/lib/nexbridge/executor-sandbox-scopes
 RestrictAddressFamilies=AF_UNIX
 UMask=0077
 

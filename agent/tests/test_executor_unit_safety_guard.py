@@ -5,6 +5,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 EXECUTOR_UNIT = ROOT / "deploy" / "systemd" / "nexbridge-executor.service"
 EXECUTOR_ENV = ROOT / "deploy" / "systemd" / "executor.env.example"
+EXECUTOR_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-executor.service"
+AGENT_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-agent.service"
+SERVICE_SOURCE = ROOT / "nexbridge_agent" / "service.py"
+BROKER_ENV = ROOT / "deploy" / "systemd" / "broker.env.example"
+RUNBOOK = ROOT / "docs" / "PRODUCTION-INSTALLATION-RUNBOOK.md"
+SANDBOX_HELPER = ROOT / "packaging" / "nexbridge-executor-sandbox"
 
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):
@@ -26,6 +32,41 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             if line.startswith("ReadWritePaths=")
         )
         self.assertNotIn("/srv/nexbridge/projects", writable)
+
+    def test_executor_runtime_directory_group_is_prepared_by_service_code(self):
+        unit = EXECUTOR_SERVICE.read_text(encoding="utf-8")
+        source = SERVICE_SOURCE.read_text(encoding="utf-8")
+        self.assertNotIn("RuntimeDirectoryGroup=", unit)
+        self.assertIn("_prepare_executor_socket_parent(socket_path.parent, expected_gid=executor_rpc_gid)", source)
+        self.assertIn("os.chmod(parent, 0o750, follow_symlinks=False)", source)
+        self.assertIn('reject_extended_acl(parent, "Executor socket runtime directory")', source)
+
+    def test_executor_has_only_the_minimum_sudo_and_proc_capabilities(self):
+        unit = EXECUTOR_SERVICE.read_text(encoding="utf-8")
+        self.assertIn("CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE", unit)
+        self.assertIn("AmbientCapabilities=", unit)
+        self.assertIn("/var/lib/nexbridge/executor-sandbox-scopes", unit)
+        self.assertIn("ProtectProc=invisible", unit)
+        self.assertIn("ProcSubset=pid", unit)
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertNotIn("CapabilityBoundingSet=\n", unit)
+
+    def test_agent_remains_unprivileged_without_sudo_helper_capabilities(self):
+        unit = AGENT_SERVICE.read_text(encoding="utf-8")
+        self.assertIn("NoNewPrivileges=yes", unit)
+        self.assertIn("CapabilityBoundingSet=\n", unit)
+        self.assertNotIn("sudo", unit.lower())
+        self.assertNotIn("nexbridge-executor-sandbox", unit)
+
+    def test_broker_env_uses_the_broker_project_store_socket(self):
+        env = BROKER_ENV.read_text(encoding="utf-8")
+        self.assertIn("NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/broker.sock", env)
+        self.assertNotIn("project-store.sock", env)
+
+    def test_runbook_is_anchored_to_requested_main_baseline(self):
+        runbook = RUNBOOK.read_text(encoding="utf-8")
+        self.assertIn("f00c37ba4dfe2c33d11809b3740bdd462b6dd8fd01ed9240e05a245baf514935", runbook)
+        self.assertNotIn("27bd2422fea29981628876088cf8efbce1f908c44456e3d52db6a834a4327bf8", runbook)
 
     def test_executor_environment_is_snapshot_bound_and_path_free(self):
         env = EXECUTOR_ENV.read_text(encoding="utf-8")

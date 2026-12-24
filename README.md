@@ -19,19 +19,14 @@ Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 
 ## Local Staging Agent (Ubuntu)
 
-Untuk menghubungkan Agent lokal ke Dashboard/Relay Staging, gunakan launcher khusus Staging:
+Untuk menghubungkan Agent lokal ke Dashboard/Relay Staging:
 
 ```bash
 cd agent
-cp .env.example .env
-chmod 600 .env
-```
-
-Isi `NEXBRIDGE_AGENT_TOKEN` di `agent/.env`, lalu jalankan:
-
-```bash
 ./run.sh
 ```
+
+Pemakaian pertama otomatis membuat `agent/.env` dengan permission privat dan berhenti agar kamu mengisi `NEXBRIDGE_AGENT_TOKEN`. Setelah token Staging diisi, jalankan kembali `./run.sh`. Tidak perlu menyalin `.env.example` secara manual.
 
 Launcher memvalidasi mode dan hostname Relay Staging, mencegah sesi Agent duplikat untuk device ID yang sama, menyiapkan virtualenv/dependencies, dan menjalankan Agent dengan Landlock preflight. Panduan lengkap: [agent/STAGING-QUICKSTART.md](agent/STAGING-QUICKSTART.md).
 

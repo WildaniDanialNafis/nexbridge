@@ -360,7 +360,7 @@ jobs:
           print("REAL_DAEMON_START_EXEC_STOP=PASS process_id="+process_id)
           PY
 
-          instance_id="$(sed -n 's/^NEXBRIDGE_EXECUTOR_INSTANCE_ID=//p' /etc/nexbridge/executor.env)"
+          instance_id="$(sudo sed -n 's/^NEXBRIDGE_EXECUTOR_INSTANCE_ID=//p' /etc/nexbridge/executor.env)"
           sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
           echo "REAL_DAEMON_START_EXEC_STOP=PASS"
 

@@ -748,7 +748,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
     def test_failed_process_read_does_not_publish_and_retains_workspace(self):
         (self.source / "demo" / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "fail": "node -e \\"require('fs').writeFileSync('failed-marker','retained'); process.exit(7)\\""
+                "fail": "node -e \"require('fs').writeFileSync('failed-marker','retained'); process.exit(7)\""
             }}), encoding="utf-8",
         )
         self._start_graph()
@@ -788,7 +788,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
     def test_source_change_after_snapshot_rejects_read_publication(self):
         (self.source / "demo" / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "write": "node -e \\"require('fs').writeFileSync('workspace-marker','workspace')\\""
+                "write": "node -e \"require('fs').writeFileSync('workspace-marker','workspace')\""
             }}), encoding="utf-8",
         )
         self._start_graph()

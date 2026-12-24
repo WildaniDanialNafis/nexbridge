@@ -220,13 +220,13 @@ class OwnerApprovalBroker:
         )
         display_script = json.dumps(snapshot_script.script_body, ensure_ascii=True)
         rendered = (
-            f"argv: {_safe_argv_display(argv)}\\n"
-            f"package.json script ({snapshot_script.script_name}) dari snapshot {workspace.snapshot_id}: {display_script}\\n"
-            f"snapshot SHA-256: {workspace.digest}\\n"
-            f"source generation: {workspace.source_generation}\\n"
-            f"package.json SHA-256: {snapshot_script.package_json_sha256}\\n"
-            f"workspace ID: {workspace.workspace_id}\\n"
-            "publication: only a completed run publishes workspace changes to the project source; failed or stopped runs are not published and their workspace is retained.\\n"
+            f"argv: {_safe_argv_display(argv)}\n"
+            f"package.json script ({snapshot_script.script_name}) dari snapshot {workspace.snapshot_id}: {display_script}\n"
+            f"snapshot SHA-256: {workspace.digest}\n"
+            f"source generation: {workspace.source_generation}\n"
+            f"package.json SHA-256: {snapshot_script.package_json_sha256}\n"
+            f"workspace ID: {workspace.workspace_id}\n"
+            "publication: only a completed run publishes workspace changes to the project source; failed or stopped runs are not published and their workspace is retained.\n"
             f"approval fingerprint: {request.command_sha256}"
         )
         if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:

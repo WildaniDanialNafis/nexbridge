@@ -182,7 +182,7 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
 
     def test_production_entrypoint_starts_isolated_services(self) -> None:
         """TEST-ID: RUN-001"""
-        self._run_case("test_production_entrypoint_guard", "ProductionEntryPointGuardTest", "test_execution_guard_runs_before_manager_or_relay_startup")
+        self._run_case("test_production_entrypoint_guard", "ProductionEntryPointGuardTest", "test_execution_guard_runs_after_complete_broker_validation_and_before_startup")
 
 
     def test_broker_start_creates_project_store_workspace(self) -> None:

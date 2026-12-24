@@ -1,4 +1,5 @@
 import ctypes
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,13 +22,16 @@ class LandlockPolicyTest(unittest.TestCase):
 
     def test_applies_rules_to_project_and_cache_and_restricts_self(self):
         calls = []
+        ruleset_fds = []
 
         def fake_syscall(number, *args):
             calls.append((number, args))
             if number == landlock_exec._LANDLOCK_CREATE_RULESET and args[2].value == landlock_exec._LANDLOCK_CREATE_RULESET_VERSION:
                 return 5
             if number == landlock_exec._LANDLOCK_CREATE_RULESET:
-                return 77
+                ruleset_fd = os.open(os.devnull, os.O_RDONLY)
+                ruleset_fds.append(ruleset_fd)
+                return ruleset_fd
             return 0
 
         with patch.object(landlock_exec, "_syscall", side_effect=fake_syscall), patch.object(
@@ -45,7 +49,9 @@ class LandlockPolicyTest(unittest.TestCase):
         ).contents
         self.assertFalse(path_attr.allowed_access & landlock_exec._ACCESS_FS_IOCTL_DEV)
         self.assertEqual(path_attr.allowed_access, landlock_exec._WRITE_ACCESS)
-        self.assertEqual(calls[-1][1][0], 77)
+        self.assertEqual(calls[-1][1][0], ruleset_fds[0])
+        with self.assertRaises(OSError):
+            os.fstat(ruleset_fds[0])
 
     def test_rejects_kernel_without_required_landlock_abi(self):
         with patch.object(landlock_exec, "_landlock_abi", return_value=4):

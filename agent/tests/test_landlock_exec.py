@@ -53,8 +53,10 @@ class LandlockPolicyTest(unittest.TestCase):
                 landlock_exec.apply_filesystem_policy(self.project, self.cache)
 
     def test_rejects_overlapping_paths(self):
+        nested_cache = self.project / "nested"
+        nested_cache.mkdir()
         with self.assertRaisesRegex(RuntimeError, "tidak boleh saling mencakup"):
-            landlock_exec.apply_filesystem_policy(self.project, self.project / "nested")
+            landlock_exec.apply_filesystem_policy(self.project, nested_cache)
 
     def test_refuses_non_linux_platform(self):
         with patch.object(landlock_exec.sys, "platform", "darwin"):

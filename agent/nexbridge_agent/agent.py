@@ -446,8 +446,8 @@ class ProcessManager:
         broker_uid: int | None = None,
         broker_projects: set[str] | None = None,
     ):
-        if execution_mode not in {"development", "production"}:
-            raise ValueError("execution_mode must be 'development' or 'production'.")
+        if execution_mode not in {"development", "staging", "production"}:
+            raise ValueError("execution_mode must be 'development', 'staging', or 'production'.")
         self.root = root
         self.websocket = None
         self.processes: dict[str, ManagedProcess] = {}
@@ -467,9 +467,9 @@ class ProcessManager:
         self.approval_gate = LocalApprovalGate()
 
     def _assert_direct_execution_allowed(self) -> None:
-        if self.execution_mode != "development":
+        if self.execution_mode not in {"development", "staging"}:
             raise RuntimeError(
-                "Direct Agent subprocess execution is disabled outside loopback development. "
+                "Direct Agent subprocess execution is disabled outside development/staging. "
                 "Production commands must be routed through the isolated Broker/Executor."
             )
 
@@ -1503,6 +1503,8 @@ async def run() -> None:
         agent_uid=agent_uid if execution_mode == "production" else None,
         executor_uid=executor_uid if execution_mode == "production" else None,
         approval_gid=approval_gid if execution_mode == "production" else None,
+        staging_relay_host=(os.environ.get("NEXBRIDGE_STAGING_RELAY_HOST", "").strip() or None)
+        if execution_mode == "staging" else None,
     )
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(

@@ -191,11 +191,36 @@ jobs:
       - name: Start real daemons, verify sockets, run start-exec-stop, restart, and no-CAP_SETUID copy
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
           executor_uid="$(id -u nexbridge-executor)"
           broker_uid="$(id -u nexbridge-broker)"
           store_uid="$(id -u nexbridge-project-store)"
           approval_gid="$(getent group nexbridge-approval | cut -d: -f3)"
+          DIAGNOSTICS_DUMPED=0
+          dump_executor_socket_diagnostics() {
+            local unit="${1:-nexbridge-executor.service}"
+            local socket_path="${2:-/run/nexbridge-executor/executor.sock}"
+            local socket_dir="${socket_path%/*}"
+            local pid
+            DIAGNOSTICS_DUMPED=1
+            echo "===== Executor socket filesystem diagnostics: $socket_path ====="
+            sudo ls -ld -- "$socket_dir" "$socket_path" || true
+            sudo stat -c '%n|%F|%U|%G|%a|%u|%g' -- "$socket_dir" "$socket_path" || true
+            echo "===== systemctl status $unit ====="
+            sudo systemctl status "$unit" --no-pager || true
+            echo "===== journalctl -u $unit ====="
+            sudo journalctl -u "$unit" -n 160 --no-pager || true
+            echo "===== Executor account identity ====="
+            id nexbridge-executor || true
+            pid="$(sudo systemctl show "$unit" --property=MainPID --value 2>/dev/null || true)"
+            if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+              echo "EXECUTOR_MAIN_PID=$pid"
+              sudo ps -o pid,ppid,uid,gid,comm,args -p "$pid" || true
+              sudo awk '/^(Name|State|Pid|PPid|Uid|Gid|Groups):/' "/proc/$pid/status" || true
+            else
+              echo "EXECUTOR_MAIN_PID=unavailable ($pid)"
+            fi
+          }
           dump_units() {
             for unit in nexbridge-project-store.service nexbridge-executor.service nexbridge-executor-no-setuid.service systemd-logind.service "user-runtime-dir@$executor_uid.service" "user@$executor_uid.service"; do
               echo "===== systemctl status $unit ====="
@@ -208,6 +233,9 @@ jobs:
             rc=$?
             trap - ERR
             echo "SERVICE_INTEGRATION_FAILED exit=$rc command=$BASH_COMMAND"
+            if [[ "$DIAGNOSTICS_DUMPED" != 1 ]]; then
+              dump_executor_socket_diagnostics
+            fi
             dump_units
             exit "$rc"
           }
@@ -219,6 +247,29 @@ jobs:
             expected="$owner:$group:$mode"
             printf '%s expected=%s actual=%s\n' "$path" "$expected" "$actual"
             [[ "$actual" == "$expected" ]]
+          }
+          wait_for_socket() {
+            local unit="$1"
+            local socket_path="$2"
+            local attempt
+            for ((attempt=0; attempt<150; attempt++)); do
+              if sudo test -S "$socket_path"; then
+                echo "SOCKET_READY=$socket_path after_attempt=$attempt"
+                return 0
+              fi
+              if ! sudo systemctl is-active --quiet "$unit"; then
+                echo "SOCKET_WAIT_UNIT_INACTIVE=$unit"
+                break
+              fi
+              sleep 0.2
+            done
+            if sudo test -S "$socket_path"; then
+              echo "SOCKET_READY=$socket_path at_deadline_check=PASS"
+              return 0
+            fi
+            echo "SOCKET_WAIT_FAILED unit=$unit path=$socket_path timeout_seconds=30"
+            dump_executor_socket_diagnostics "$unit" "$socket_path"
+            return 1
           }
 
           sudo systemctl start nexbridge-project-store.service
@@ -247,6 +298,7 @@ jobs:
           sudo systemctl start nexbridge-executor.service
           sudo systemctl is-active --quiet nexbridge-executor.service
           echo "EXECUTOR_ACTIVE=PASS"
+          wait_for_socket nexbridge-executor.service /run/nexbridge-executor/executor.sock
           verify_socket /run/nexbridge-project-store/project-store.sock nexbridge-project-store nexbridge-approval 660
           verify_socket /run/nexbridge-project-store-executor/project-store.sock nexbridge-project-store nexbridge-workspace 660
           verify_socket /run/nexbridge-executor/executor.sock nexbridge-executor nexbridge-executor-rpc 660
@@ -319,6 +371,7 @@ jobs:
           verify_socket /run/nexbridge-project-store-executor/project-store.sock nexbridge-project-store nexbridge-workspace 660
           sudo systemctl restart nexbridge-executor.service
           sudo systemctl is-active --quiet nexbridge-executor.service
+          wait_for_socket nexbridge-executor.service /run/nexbridge-executor/executor.sock
           verify_socket /run/nexbridge-executor/executor.sock nexbridge-executor nexbridge-executor-rpc 660
           echo "REAL_DAEMON_RESTART_CLEAN=PASS"
 
@@ -331,6 +384,7 @@ jobs:
           sudo systemd-analyze verify /etc/systemd/system/nexbridge-executor-no-setuid.service
           sudo systemctl start nexbridge-executor-no-setuid.service
           sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service
+          wait_for_socket nexbridge-executor-no-setuid.service /run/nexbridge-executor-no-setuid/executor.sock
           verify_socket /run/nexbridge-executor-no-setuid/executor.sock nexbridge-executor nexbridge-executor-rpc 660
           sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent EXPECT_NO_CAP_SETUID=1 NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor-no-setuid/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
           echo "NO_CAP_SETUID_COPY_FAIL_CLOSED=PASS"

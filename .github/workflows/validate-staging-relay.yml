@@ -142,6 +142,9 @@ jobs:
               'nexbridge-dashboard-staging.wildani25520010.workers.dev',
               'nexbridge-relay-staging.wildani25520010.workers.dev',
               'nexbridge-staging-deployment-evidence',
+              'staging-config-source',
+              'cp "$RUNNER_TEMP/staging-config-source/wrangler.staging.jsonc"',
+              'install -D "$RUNNER_TEMP/staging-config-source/worker/wrangler.staging.toml"',
           ]
           for item in staging_required:
               if item not in staging:

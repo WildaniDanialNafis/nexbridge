@@ -72,7 +72,7 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 - Rilis ini ditujukan untuk satu pengguna pada Wi-Fi pribadi tepercaya. Jangan mengekspos port 3001/8787 ke internet.
 - Dashboard prototype menggunakan bearer token yang tersedia di browser, dan koneksi LAN memakai HTTP/`ws://` tanpa TLS.
 - Agent menemukan proyek satu tingkat di bawah `~/Downloads`; proyek harus berupa folder non-symlink dengan `package.json` reguler.
-- Bash berjalan dengan seluruh permission akun Ubuntu. Working directory proyek bukan sandbox: command dapat `cd` ke luar proyek dan membaca, mengubah, atau menghapus file lain yang bisa diakses user. Setiap blok meminta konfirmasi, tetapi konfirmasi bukan isolasi OS.
+- Agent lokal Staging menjalankan package scripts, terminal commands, dan Bash blocks melalui Landlock. Operasi tulis/perubahan filesystem dibatasi ke root proyek terpilih dan cache privat NexBridge; penulisan di luar keduanya ditolak oleh kernel. Pembacaan file di luar proyek masih mengikuti permission akun Ubuntu, jadi jangan jalankan script atau repository yang tidak dipercaya. Persetujuan operator tetap wajib dan bukan pengganti pemeriksaan kode.
 - Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menekan Run.
 - Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.

@@ -30,17 +30,18 @@ jobs:
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       CONFIRM_STAGING: ${{ inputs.confirm_staging }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
-      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-      BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
-      DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
       GH_TOKEN: ${{ github.token }}
       DASHBOARD_HOSTNAME: nexbridge-dashboard-staging.wildani25520010.workers.dev
       RELAY_HOSTNAME: nexbridge-relay-staging.wildani25520010.workers.dev
     steps:
       - name: Require main, explicit approval, and isolated staging configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          BRIDGE_WS_URL: ${{ secrets.NEXT_PUBLIC_BRIDGE_WS_URL }}
+          DEVICE_ID: ${{ secrets.NEXT_PUBLIC_BRIDGE_DEVICE_ID }}
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::Staging deployment workflow must run from main."; exit 1; }
@@ -96,6 +97,41 @@ jobs:
           node-version: 24
           cache: npm
 
+      # setup-node intentionally uses the hosted tool cache under /opt.
+      # The isolated Executor's Landlock policy only grants system runtimes
+      # under /usr, so install the distro-managed runtime for its E2E child
+      # processes without changing the sandbox allowlist or its tests.
+      - name: Install system Node.js and npm for isolated Executor E2E
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nodejs npm
+
+          # setup-node prepends its /opt tool-cache runtime to PATH. The
+          # Executor's Landlock policy intentionally permits system runtimes
+          # under /usr only, so validate and invoke the distro binaries by
+          # their explicit paths instead of resolving the tool-cache entries.
+          SYSTEM_NODE="/usr/bin/node"
+          SYSTEM_NPM="/usr/bin/npm"
+          [ -x "$SYSTEM_NODE" ] || { echo "::error::System Node.js is missing at $SYSTEM_NODE."; exit 1; }
+          [ -x "$SYSTEM_NPM" ] || { echo "::error::System npm is missing at $SYSTEM_NPM."; exit 1; }
+
+          SYSTEM_NODE_REAL="$(readlink -f "$SYSTEM_NODE")"
+          SYSTEM_NPM_REAL="$(readlink -f "$SYSTEM_NPM")"
+          case "$SYSTEM_NODE_REAL" in
+            /usr/*) ;;
+            *) echo "::error::System Node.js must resolve inside /usr (resolved: $SYSTEM_NODE_REAL)."; exit 1 ;;
+          esac
+          case "$SYSTEM_NPM_REAL" in
+            /usr/*) ;;
+            *) echo "::error::System npm must resolve inside /usr (resolved: $SYSTEM_NPM_REAL)."; exit 1 ;;
+          esac
+
+          SYSTEM_NODE_VERSION="$("$SYSTEM_NODE" --version)"
+          "$SYSTEM_NODE" -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major < 20 || (major === 20 && minor < 9)) { throw new Error("System Node.js must be >=20.9.0"); }'
+          "$SYSTEM_NPM" --version
+          echo "PASS: system Node.js $SYSTEM_NODE_VERSION ($SYSTEM_NODE_REAL) and npm ($SYSTEM_NPM_REAL) are installed under /usr."
+
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts
 
@@ -133,6 +169,9 @@ jobs:
 
       - name: Configure staging Relay credentials
         id: configure_relay
+        env:
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
           set -euo pipefail
           secret_file="$(mktemp)"

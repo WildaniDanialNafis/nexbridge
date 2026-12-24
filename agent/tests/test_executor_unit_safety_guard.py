@@ -1,5 +1,9 @@
+import os
 from pathlib import Path
+import tempfile
 import unittest
+
+from nexbridge_agent.service import _prepare_executor_socket_parent
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -10,7 +14,6 @@ AGENT_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-agent.service"
 SERVICE_SOURCE = ROOT / "nexbridge_agent" / "service.py"
 BROKER_ENV = ROOT / "deploy" / "systemd" / "broker.env.example"
 RUNBOOK = ROOT / "docs" / "PRODUCTION-INSTALLATION-RUNBOOK.md"
-SANDBOX_HELPER = ROOT / "packaging" / "nexbridge-executor-sandbox"
 
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):
@@ -32,6 +35,16 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             if line.startswith("ReadWritePaths=")
         )
         self.assertNotIn("/srv/nexbridge/projects", writable)
+
+    def test_executor_socket_parent_is_group_traversable_and_mode_0750(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp) / "executor-runtime"
+            parent.mkdir(mode=0o700)
+            _prepare_executor_socket_parent(parent, expected_gid=os.getgid())
+            info = parent.stat()
+            self.assertEqual(info.st_uid, os.geteuid())
+            self.assertEqual(info.st_gid, os.getgid())
+            self.assertEqual(info.st_mode & 0o777, 0o750)
 
     def test_executor_runtime_directory_group_is_prepared_by_service_code(self):
         unit = EXECUTOR_SERVICE.read_text(encoding="utf-8")

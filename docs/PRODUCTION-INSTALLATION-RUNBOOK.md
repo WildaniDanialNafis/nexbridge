@@ -3,7 +3,7 @@
 Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–17 below supersede conflicting earlier instructions.**
 
 Target baseline: `main` at `f00c37ba4dfe2c33d11809b3740bdd462b6dd8fd01ed9240e05a245baf514935`.
-The owner reports the 151/151 evidence ledger, HOST-001..HOST-010, and a successful host `PrivateUsers=yes` scope test for this baseline. Re-run neither acceptance nor deployment as part of reviewing this document.
+Historical evidence note: the earlier 151/151 ledger, HOST-001..HOST-010 results, and host `PrivateUsers=yes` scope test were collected against the PR #99 baseline. They are not acceptance evidence for `f00c37ba` or this change, and they did not verify the installed sudo-rs command path.
 
 This runbook describes the existing Agent, Owner Broker, Project Store, Executor, identity bootstrap, and systemd templates. It deliberately identifies missing provisioning pieces. It does not create host state, generate secrets in CI, or authorize activation by itself.
 

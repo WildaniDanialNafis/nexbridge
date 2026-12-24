@@ -127,6 +127,10 @@ jobs:
               "Validate NexBridge Release Candidate",
               "nexbridge-dashboard-staging",
               "nexbridge-relay-staging",
+              "old = 'name = \"nexbridge-relay\"'",
+              "new = 'name = \"nexbridge-relay-staging\"'",
+              "old = '\"name\": \"nexbridge-dashboard\"'",
+              "new = '\"name\": \"nexbridge-dashboard-staging\"'",
               "cloudflare/wrangler-action@v4",
               "npm run cf:web:deploy",
               "Verify staging Dashboard and Relay health",
@@ -136,8 +140,6 @@ jobs:
               if item not in staging:
                   raise SystemExit(f"Missing isolated staging deployment requirement: {item}")
           forbidden_staging = [
-              '"name": "nexbridge-dashboard"',
-              'name = "nexbridge-relay"',
               "nexbridge-dashboard.wildani25520010.workers.dev",
               "nexbridge-relay.wildani25520010.workers.dev",
           ]

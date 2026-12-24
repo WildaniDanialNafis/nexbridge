@@ -24,7 +24,7 @@ class LandlockPolicyTest(unittest.TestCase):
         def fake_syscall(number, *args):
             calls.append((number, args))
             if number == landlock_exec._LANDLOCK_CREATE_RULESET and args[2].value == landlock_exec._LANDLOCK_CREATE_RULESET_VERSION:
-                return 3
+                return 5
             if number == landlock_exec._LANDLOCK_CREATE_RULESET:
                 return 77
             return 0
@@ -34,14 +34,16 @@ class LandlockPolicyTest(unittest.TestCase):
         ):
             abi = landlock_exec.apply_filesystem_policy(self.project, self.cache)
 
-        self.assertEqual(abi, 3)
+        self.assertEqual(abi, 5)
         self.assertEqual([number for number, _args in calls], [444, 444, 445, 445, 446])
         self.assertEqual(calls[0][1][2].value, 1)
+        ruleset_attr = landlock_exec._RulesetAttr.from_address(calls[1][1][0]._obj if hasattr(calls[1][1][0], "_obj") else 0)
+        self.assertTrue(ruleset_attr.handled_access_fs & landlock_exec._ACCESS_FS_IOCTL_DEV)
         self.assertEqual(calls[-1][1][0], 77)
 
     def test_rejects_kernel_without_required_landlock_abi(self):
-        with patch.object(landlock_exec, "_landlock_abi", return_value=2):
-            with self.assertRaisesRegex(RuntimeError, "ABI 2 tidak cukup"):
+        with patch.object(landlock_exec, "_landlock_abi", return_value=4):
+            with self.assertRaisesRegex(RuntimeError, "ABI 4 tidak cukup"):
                 landlock_exec.apply_filesystem_policy(self.project, self.cache)
 
     def test_rejects_unavailable_landlock_kernel(self):

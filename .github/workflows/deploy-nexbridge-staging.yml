@@ -30,7 +30,6 @@ jobs:
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       CONFIRM_STAGING: ${{ inputs.confirm_staging }}
-      GH_TOKEN: ${{ github.token }}
       DASHBOARD_HOSTNAME: nexbridge-dashboard-staging.wildani25520010.workers.dev
       RELAY_HOSTNAME: nexbridge-relay-staging.wildani25520010.workers.dev
     steps:
@@ -57,6 +56,8 @@ jobs:
           echo "PASS: staging approval and isolated configuration validated."
 
       - name: Verify source commit exists in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           response="$RUNNER_TEMP/source-commit.json"
@@ -70,6 +71,8 @@ jobs:
           echo "PASS: source commit $SOURCE_SHA exists in $GITHUB_REPOSITORY."
 
       - name: Download exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl --fail --location --silent --show-error \

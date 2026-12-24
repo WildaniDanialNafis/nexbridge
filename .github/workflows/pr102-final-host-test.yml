@@ -1,0 +1,356 @@
+name: PR102 final disposable host test
+
+on:
+  push:
+    branches: [test/pr102-final-host-20261224]
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Validate host versions before any mutation
+        shell: bash
+        run: |
+          set -uo pipefail
+          . /etc/os-release
+          kernel="$(uname -r)"
+          kernel_base="${kernel%%-*}"
+          systemd_package="$(dpkg-query -W -f='${Version}' systemd 2>/dev/null || echo NOT_INSTALLED)"
+          sudo_rs_version="$(dpkg-query -W -f='${Version}' sudo-rs 2>/dev/null || echo NOT_INSTALLED)"
+          sudo_command="$(command -v sudo || true)"
+          sudo_resolved=MISSING
+          sudo_owner=MISSING
+          if [[ -n "$sudo_command" ]]; then
+            sudo_resolved="$(readlink -f "$sudo_command" 2>/dev/null || echo UNRESOLVED)"
+            sudo_owner="$(dpkg-query -S "$sudo_resolved" 2>/dev/null || echo UNOWNED)"
+          fi
+          printf 'UBUNTU_ID=%s\nUBUNTU_VERSION=%s\nKERNEL=%s\nKERNEL_BASE=%s\n' "$ID" "$VERSION_ID" "$kernel" "$kernel_base"
+          printf 'SYSTEMD_PACKAGE=%s\nSUDO_COMMAND=%s\nSUDO_RESOLVED=%s\nSUDO_PACKAGE_OWNER=%s\nSUDO_RS_PACKAGE=%s\n' "$systemd_package" "$sudo_command" "$sudo_resolved" "$sudo_owner" "$sudo_rs_version"
+          sudo-rs --version 2>&1 || true
+          sudo --version 2>&1 | head -n 1 || true
+          echo "SERVER_SYSTEMD=259.5-0ubuntu3.4"
+          echo "SERVER_KERNEL=7.0.0-48-generic"
+          [[ "$ID" == ubuntu ]] || { echo "BLOCKED: Ubuntu ID mismatch"; exit 1; }
+          [[ "$VERSION_ID" == 26.04 ]] || { echo "BLOCKED: Ubuntu version mismatch"; exit 1; }
+          [[ "$kernel_base" == 7.0.0 ]] || { echo "BLOCKED: kernel base mismatch"; exit 1; }
+          [[ "$systemd_package" == 259.* ]] || { echo "BLOCKED: systemd package series mismatch"; exit 1; }
+          [[ "$sudo_rs_version" == 0.2.13-0ubuntu1.3 ]] || { echo "BLOCKED: sudo-rs version mismatch"; exit 1; }
+          [[ "$sudo_owner" == sudo-rs:* ]] || { echo "BLOCKED: sudo does not resolve to sudo-rs"; exit 1; }
+          [[ -u "$sudo_resolved" ]] || { echo "BLOCKED: sudo-rs setuid bit missing"; exit 1; }
+          echo "LIMITATION=runner systemd package $systemd_package versus server 259.5-0ubuntu3.4"
+          echo "LIMITATION=runner kernel $kernel versus server 7.0.0-48-generic; base version matched"
+          echo "HOST_PREREQUISITES=PASS"
+
+      - name: Download exact PR #102 source archive
+        shell: bash
+        env:
+          SOURCE_SHA: 5da8de30deb17cc305aa2078875370b0a9c87e07dd89bd2df78a38cabb7232fc
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --location "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" --output /tmp/pr102-source.tar.gz
+          tar -tzf /tmp/pr102-source.tar.gz >/dev/null
+          tar -xzf /tmp/pr102-source.tar.gz --strip-components=1 -C "$GITHUB_WORKSPACE"
+          echo "PR102_SOURCE_SHA=$SOURCE_SHA"
+          test -f agent/packaging/nexbridge-executor-sandbox
+          test -f deploy/systemd/nexbridge-executor.service
+          test -f agent/nexbridge_agent/workspace_process_launcher.py
+
+      - name: Install Python runtime without changing system packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /opt/nexbridge-pr102-venv
+          /opt/nexbridge-pr102-venv/bin/pip install --disable-pip-version-check -r agent/requirements.txt
+          sudo install -d -o root -g root -m 0755 /opt/nexbridge/agent /etc/nexbridge
+          sudo cp -a agent/nexbridge_agent /opt/nexbridge/agent/
+          sudo cp -a /opt/nexbridge-pr102-venv /opt/nexbridge/agent/.venv
+          sudo chown -R root:root /opt/nexbridge/agent
+          sudo chmod -R go-w /opt/nexbridge/agent
+
+      - name: Provision disposable identities and policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ! getent passwd nexbridge-executor >/dev/null
+          ! getent passwd nexbridge-project-store >/dev/null
+          ! getent group nexbridge-executor >/dev/null
+          ! getent group nexbridge-workspace >/dev/null
+          sudo groupadd --system nexbridge-executor
+          sudo groupadd --system nexbridge-workspace
+          sudo groupadd --system nexbridge-executor-rpc
+          sudo useradd --system --no-create-home --gid nexbridge-executor --groups nexbridge-workspace,nexbridge-executor-rpc nexbridge-executor
+          sudo useradd --system --no-create-home --user-group nexbridge-project-store
+          sudo install -d -o root -g root -m 0755 /etc/nexbridge /srv/nexbridge/projects /srv/nexbridge-test-projects /run/nexbridge-test-sockets /run/nexbridge-executor /run/nexbridge-project-store /run/nexbridge-project-store-executor
+          sudo install -d -o root -g root -m 0755 /var/lib/nexbridge /var/lib/nexbridge-executor /var/cache/nexbridge-executor
+          sudo install -d -o nexbridge-project-store -g nexbridge-project-store -m 0700 /var/lib/nexbridge-project-store
+          sudo install -d -o nexbridge-project-store -g nexbridge-project-store -m 0700 /var/lib/nexbridge-project-store/workspaces /var/lib/nexbridge-project-store/workspace-records
+          sudo install -d -o nexbridge-project-store -g nexbridge-workspace -m 0770 /var/lib/nexbridge-project-store/workspaces/workspace-test-00000001
+          sudo python3 - <<'PY'
+          import grp, hashlib, json, os, pwd
+          from pathlib import Path
+          executor_uid = pwd.getpwnam("nexbridge-executor").pw_uid
+          project_store_uid = pwd.getpwnam("nexbridge-project-store").pw_uid
+          workspace_gid = grp.getgrnam("nexbridge-workspace").gr_gid
+          record = {
+              "version": 1, "workspace_id": "workspace-test-00000001",
+              "project_id": "isolated-project", "snapshot_id": "snapshot-test-00000001",
+              "digest": hashlib.sha256(b"fixture").hexdigest(),
+              "source_generation": hashlib.sha256(b"generation").hexdigest(),
+              "executor_uid": executor_uid, "state": "opened",
+          }
+          record_path = Path("/var/lib/nexbridge-project-store/workspace-records/workspace-test-00000001.json")
+          record_path.write_text(json.dumps(record, sort_keys=True))
+          os.chown(record_path, project_store_uid, project_store_uid)
+          os.chmod(record_path, 0o400)
+          policy = {
+              "executor_user": "nexbridge-executor", "executor_group": "nexbridge-executor",
+              "project_store_uid": project_store_uid, "workspace_group": "nexbridge-workspace",
+              "workspace_gid": workspace_gid, "projects": ["isolated-project"],
+              "workspace_root": "/var/lib/nexbridge-project-store/workspaces",
+              "workspace_records_root": "/var/lib/nexbridge-project-store/workspace-records",
+              "inaccessible_paths": ["/srv/nexbridge/projects", "/srv/nexbridge-test-projects", "/run/nexbridge-test-sockets"],
+          }
+          policy_path = Path("/etc/nexbridge/executor-sandbox.json")
+          policy_path.write_text(json.dumps(policy, sort_keys=True))
+          os.chown(policy_path, 0, 0)
+          os.chmod(policy_path, 0o600)
+          PY
+          sudo agent/packaging/install-executor-sandbox.sh
+          sudo visudo -cf /etc/sudoers.d/nexbridge-executor-sandbox
+          sudo install -d -o root -g root -m 0755 /opt/nexbridge-disposable/agent
+          sudo cp -a agent/nexbridge_agent /opt/nexbridge-disposable/agent/
+          sudo chown -R root:root /opt/nexbridge-disposable/agent
+          sudo chmod -R go-w /opt/nexbridge-disposable/agent
+          sudo install -o root -g root -m 0644 /dev/null /etc/nexbridge/executor.env
+          cat >/tmp/nexbridge-project-store.service <<'UNIT'
+          [Unit]
+          Description=Disposable Project Store dependency fixture for unit verification
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/true
+          RemainAfterExit=yes
+          UNIT
+          sudo install -o root -g root -m 0644 /tmp/nexbridge-project-store.service /etc/systemd/system/nexbridge-project-store.service
+          sudo install -o root -g root -m 0644 deploy/systemd/nexbridge-executor.service /etc/systemd/system/nexbridge-executor.service
+          cmp -s deploy/systemd/nexbridge-executor.service /etc/systemd/system/nexbridge-executor.service
+          echo "EXECUTOR_UNIT_INSTALLED_UNMODIFIED=PASS"
+          sudo systemctl daemon-reload
+          sudo systemd-analyze verify /etc/systemd/system/nexbridge-executor.service
+          stat -c '%n uid=%u gid=%g mode=%a' /usr/local/libexec/nexbridge-executor-sandbox /etc/nexbridge/executor-sandbox.json /var/lib/nexbridge/executor-sandbox-scopes
+
+      - name: Create authenticated Project Store FD fixture and integration harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >/tmp/nexbridge-project-store-fixture.py <<'PY'
+          import array, grp, os, pwd, socket, struct
+          socket_path = "/run/nexbridge-project-store/fixture.sock"
+          workspace_path = "/var/lib/nexbridge-project-store/workspaces/workspace-test-00000001"
+          executor_uid = pwd.getpwnam("nexbridge-executor").pw_uid
+          executor_gid = grp.getgrnam("nexbridge-executor").gr_gid
+          server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          server.bind(socket_path)
+          os.chown(socket_path, 0, executor_gid)
+          os.chmod(socket_path, 0o660)
+          server.listen(8)
+          while True:
+              connection, _ = server.accept()
+              try:
+                  _pid, uid, _gid = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+                  if uid != executor_uid:
+                      continue
+                  fd = os.open(workspace_path, os.O_RDONLY | os.O_DIRECTORY)
+                  try:
+                      connection.sendmsg([b"F"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
+                  finally:
+                      os.close(fd)
+              finally:
+                  connection.close()
+          PY
+          sudo install -o root -g root -m 0755 /tmp/nexbridge-project-store-fixture.py /opt/nexbridge-disposable/project-store-fixture.py
+          sudo bash -c 'nohup /usr/bin/python3 /opt/nexbridge-disposable/project-store-fixture.py >/dev/null 2>&1 </dev/null &'
+          for attempt in {1..50}; do test -S /run/nexbridge-project-store/fixture.sock && break; sleep 0.1; done
+          test -S /run/nexbridge-project-store/fixture.sock
+          cat >/tmp/nexbridge-integration.py <<'PY'
+          import array, os, socket, subprocess, sys, time
+          from pathlib import Path
+          from nexbridge_agent.workspace_process_launcher import (
+              start_workspace_process, stop_workspace_scope, verify_workspace_sandbox, workspace_launcher_argv,
+          )
+          mode = sys.argv[1]
+          client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          client.connect("/run/nexbridge-project-store/fixture.sock")
+          payload, ancillary, _flags, _address = client.recvmsg(1, socket.CMSG_SPACE(array.array("i").itemsize))
+          client.close()
+          fd = None
+          for level, kind, data in ancillary:
+              if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                  received = array.array("i")
+                  received.frombytes(data[:received.itemsize])
+                  fd = received[0]
+                  break
+          if payload != b"F" or fd is None:
+              raise SystemExit("Project Store fixture did not pass an authenticated workspace FD")
+          if mode == "reject":
+              process_id = sys.argv[2]
+              result = subprocess.run(
+                  workspace_launcher_argv(fd, ["/usr/bin/true"], process_id=process_id),
+                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                  timeout=20, check=False,
+              )
+              if result.returncode == 0:
+                  raise SystemExit("FAIL: invalid workspace record/project was accepted")
+              print(f"REJECTION_PASS process={process_id} exit={result.returncode}")
+              os.close(fd)
+              raise SystemExit(0)
+          verify_workspace_sandbox(fd, process_id="verify-sandbox-000001")
+          marker = Path(f"/proc/self/fd/{fd}") / "descendant.pid"
+          code = (
+              "import pathlib,subprocess,time; p=subprocess.Popen(['/usr/bin/sleep','300']); "
+              "pathlib.Path('descendant.pid').write_text(str(p.pid)); "
+              "pathlib.Path('workspace-write-proof').write_text('ok'); time.sleep(300)"
+          )
+          process = start_workspace_process(
+              workspace_fd=fd, argv=["/usr/bin/python3","-c",code],
+              environment={"PATH":"/usr/bin:/bin","HOME":"/workspace","LANG":"C.UTF-8"},
+              process_id="start-exec-stop-000001",
+          )
+          deadline = time.monotonic() + 10
+          child = None
+          while time.monotonic() < deadline:
+              if marker.exists():
+                  child = int(marker.read_text())
+                  break
+              if process.poll() is not None:
+                  raise SystemExit(f"workspace command exited early: {process.returncode}")
+              time.sleep(.05)
+          if child is None or not (Path(f"/proc/self/fd/{fd}")/"workspace-write-proof").exists():
+              raise SystemExit("workspace command did not exec/write its bound workspace")
+          stop_workspace_scope(fd, process_id="start-exec-stop-000001", grace_seconds=.2)
+          process.wait(timeout=10)
+          deadline = time.monotonic() + 5
+          while time.monotonic() < deadline and Path(f"/proc/{child}").exists():
+              time.sleep(.05)
+          if Path(f"/proc/{child}").exists():
+              raise SystemExit(f"cleanup failed; descendant {child} survived")
+          print(f"START_EXEC_STOP_CLEANUP_PASS descendant_reaped={child}")
+          timeout_marker = Path(f"/proc/self/fd/{fd}") / "timeout-descendant.pid"
+          timeout_code = (
+              "import pathlib,subprocess,time; p=subprocess.Popen(['/usr/bin/sleep','300']); "
+              "pathlib.Path('timeout-descendant.pid').write_text(str(p.pid)); time.sleep(300)"
+          )
+          timed = start_workspace_process(
+              workspace_fd=fd, argv=["/usr/bin/python3","-c",timeout_code],
+              environment={"PATH":"/usr/bin:/bin","HOME":"/workspace","LANG":"C.UTF-8"},
+              process_id="timeout-cleanup-000001",
+          )
+          deadline = time.monotonic() + 10
+          timeout_child = None
+          while time.monotonic() < deadline:
+              if timeout_marker.exists():
+                  timeout_child = int(timeout_marker.read_text())
+                  break
+              time.sleep(.05)
+          if timeout_child is None:
+              raise SystemExit("timeout fixture did not create descendant")
+          try:
+              timed.wait(timeout=.25)
+              raise SystemExit("FAIL: long-running workspace process did not time out")
+          except subprocess.TimeoutExpired:
+              pass
+          stop_workspace_scope(fd, process_id="timeout-cleanup-000001", grace_seconds=.2)
+          timed.wait(timeout=10)
+          deadline = time.monotonic() + 5
+          while time.monotonic() < deadline and Path(f"/proc/{timeout_child}").exists():
+              time.sleep(.05)
+          if Path(f"/proc/{timeout_child}").exists():
+              raise SystemExit(f"timeout cleanup failed; descendant {timeout_child} survived")
+          print(f"TIMEOUT_CLEANUP_PASS descendant_reaped={timeout_child}")
+          os.close(fd)
+          PY
+          sudo install -o root -g root -m 0644 /tmp/nexbridge-integration.py /opt/nexbridge-disposable/integration.py
+
+      - name: Exercise real helper under the original unit capability profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          full='CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH'
+          common=(
+            --uid=nexbridge-executor --gid=nexbridge-executor
+            --property=Type=exec --property=NoNewPrivileges=no
+            --property=SupplementaryGroups=nexbridge-workspace nexbridge-executor-rpc
+            --property=ProtectSystem=strict --property=ProtectHome=yes
+            --property=PrivateTmp=yes --property=PrivateDevices=yes
+            --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes
+            --property=ProtectControlGroups=yes --property=RestrictSUIDSGID=yes
+            --property=LockPersonality=yes --property=RestrictRealtime=yes
+            --property=ProtectProc=invisible --property=ProcSubset=pid
+            --property=InaccessiblePaths=/srv/nexbridge/projects
+            --property=RestrictAddressFamilies=AF_UNIX
+            --property=ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor /var/lib/nexbridge/executor-sandbox-scopes
+            --property=UMask=0077 --setenv=PYTHONPATH=/opt/nexbridge-disposable/agent
+          )
+          sudo systemd-run --system --wait --pipe --collect --unit=nexbridge-pr102-with-cap-setuid "${common[@]}" --property="CapabilityBoundingSet=$full" -- /usr/bin/python3 /opt/nexbridge-disposable/integration.py lifecycle
+          echo "CAP_SETUID_PRESENT=PASS"
+          without_setuid='CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH'
+          sudo systemd-run --system --wait --pipe --collect --unit=nexbridge-pr102-without-cap-setuid "${common[@]}" --property="CapabilityBoundingSet=$without_setuid" -- /usr/bin/python3 /opt/nexbridge-disposable/integration.py lifecycle
+          echo "CAP_SETUID_ABSENT=PASS"
+          sudo python3 - <<'PY'
+          import json, os, pwd
+          from pathlib import Path
+          p = Path("/var/lib/nexbridge-project-store/workspace-records/workspace-test-00000001.json")
+          record = json.loads(p.read_text())
+          record["project_id"] = "isolated-project"
+          p.write_text(json.dumps(record, sort_keys=True))
+          os.chown(p, pwd.getpwnam("nexbridge-project-store").pw_uid, pwd.getpwnam("nexbridge-project-store").pw_gid)
+          os.chmod(p, 0o400)
+          PY
+          sudo python3 - <<'PY'
+          import os, pwd
+          from pathlib import Path
+          p = Path("/var/lib/nexbridge-project-store/workspace-records/workspace-test-00000001.json")
+          p.write_text("{}")
+          os.chown(p, pwd.getpwnam("nexbridge-project-store").pw_uid, pwd.getpwnam("nexbridge-project-store").pw_gid)
+          os.chmod(p, 0o400)
+          PY
+          sudo systemd-run --system --wait --pipe --collect --unit=nexbridge-pr102-invalid-record "${common[@]}" --property="CapabilityBoundingSet=$full" -- /usr/bin/python3 /opt/nexbridge-disposable/integration.py reject reject-invalid-record-0001
+          echo "INVALID_RECORD=PASS (rejected)"
+          sudo python3 - <<'PY'
+          import hashlib, json, os, pwd
+          from pathlib import Path
+          p = Path("/var/lib/nexbridge-project-store/workspace-records/workspace-test-00000001.json")
+          record = {
+              "version": 1, "workspace_id": "workspace-test-00000001",
+              "project_id": "not-allowed", "snapshot_id": "snapshot-test-00000001",
+              "digest": hashlib.sha256(b"fixture").hexdigest(),
+              "source_generation": hashlib.sha256(b"generation").hexdigest(),
+              "executor_uid": pwd.getpwnam("nexbridge-executor").pw_uid, "state": "opened",
+          }
+          p.write_text(json.dumps(record, sort_keys=True))
+          os.chown(p, pwd.getpwnam("nexbridge-project-store").pw_uid, pwd.getpwnam("nexbridge-project-store").pw_gid)
+          os.chmod(p, 0o400)
+          PY
+          sudo systemd-run --system --wait --pipe --collect --unit=nexbridge-pr102-unauthorized-project "${common[@]}" --property="CapabilityBoundingSet=$full" -- /usr/bin/python3 /opt/nexbridge-disposable/integration.py reject reject-unauthorized-project-0001
+          echo "UNAUTHORIZED_PROJECT=PASS (rejected)"
+          {
+            echo "ORIGINAL_EXECUTOR_UNIT=installed-byte-for-byte-and-systemd-verified"
+            echo "CAP_SETUID_PRESENT=PASS"
+            echo "CAP_SETUID_ABSENT=PASS"
+            echo "INVALID_RECORD=REJECTED"
+            echo "UNAUTHORIZED_PROJECT=REJECTED"
+            echo "LIMITATION=the full Executor daemon unit was installed and verified, but not started; lifecycle tests ran through the real helper in transient systemd services mirroring its security and capability properties. The Project Store FD was supplied by an authenticated disposable socket fixture."
+          } | tee capability-results.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr102-final-disposable-host-evidence
+          path: capability-results.txt
+          if-no-files-found: error

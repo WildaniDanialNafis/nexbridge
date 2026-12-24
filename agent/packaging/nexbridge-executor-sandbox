@@ -30,6 +30,13 @@ _MAX_RECORD = 4_096
 _MAX_ARGV = 256
 _MAX_ARG_BYTES = 48 * 1024
 _PROCESS_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+# Always hidden, whatever the root policy lists: workspace commands share the
+# Executor UID, so peer-credential checks on these sockets cannot stop them.
+_ALWAYS_HIDDEN = (
+    "/run/nexbridge-executor",
+    "/run/nexbridge-project-store",
+    "/run/nexbridge-project-store-executor",
+)
 _PROPERTIES = (
     "NoNewPrivileges=yes",
     "PrivateUsers=yes",
@@ -60,7 +67,7 @@ _PROBE = (
     "for base in (pathlib.Path('/workspace'),pathlib.Path('/tmp')):\n"
     " p=base/'.nexbridge-sandbox-preflight'; p.write_text('ok'); p.unlink()\n"
     "for name in hidden:\n"
-    " try: os.stat(name)\n"
+    " try: os.close(os.open(name, os.O_RDONLY | os.O_DIRECTORY))\n"
     " except OSError: continue\n"
     " raise SystemExit('protected host path is accessible: '+name)\n"
     "try: fd=os.open('/etc/passwd',os.O_WRONLY)\n"
@@ -311,8 +318,9 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
     if not _PROCESS_ID.fullmatch(process_id):
         fail("workspace process identity is invalid")
     command = [
-        str(_trusted_executable(str(_SYSTEMD_RUN), "systemd-run")), "--system", "--scope", "--quiet", "--collect",
-        f"--unit={_SCOPE_PREFIX}{process_id}.scope",
+        str(_trusted_executable(str(_SYSTEMD_RUN), "systemd-run")), "--system", "--wait", "--pipe", "--quiet", "--collect",
+        "--property=Type=exec",
+        f"--unit={_SCOPE_PREFIX}{process_id}.service",
         f"--uid={executor_uid}", f"--gid={workspace_gid}",
     ]
     command.extend(f"--property={item}" for item in properties)
@@ -411,7 +419,7 @@ def _register_scope(process_id: str, workspace_id: str, executor_uid: int, pinne
         "launcher_pid": os.getpid(),
         "launcher_start_time": _process_start_time(os.getpid()),
         "workspace_ino": info.st_ino,
-        "unit_name": f"{_SCOPE_PREFIX}{process_id}.scope",
+        "unit_name": f"{_SCOPE_PREFIX}{process_id}.service",
     }
     payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
     try:
@@ -464,7 +472,7 @@ def _read_scope_registration(process_id: str, workspace_id: str, executor_uid: i
         "executor_uid": executor_uid,
         "workspace_dev": workspace.st_dev,
         "workspace_ino": workspace.st_ino,
-        "unit_name": f"{_SCOPE_PREFIX}{process_id}.scope",
+        "unit_name": f"{_SCOPE_PREFIX}{process_id}.service",
     }
     if (
         not isinstance(record, dict)
@@ -521,7 +529,7 @@ def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
         or type(record.get("workspace_ino")) is not int
         or record["workspace_dev"] < 0
         or record["workspace_ino"] <= 0
-        or record.get("unit_name") != f"{_SCOPE_PREFIX}{process_id}.scope"
+        or record.get("unit_name") != f"{_SCOPE_PREFIX}{process_id}.service"
         or ("launcher_pid" in record and (type(record["launcher_pid"]) is not int or record["launcher_pid"] <= 1))
         or ("launcher_start_time" in record and (type(record["launcher_start_time"]) is not int or record["launcher_start_time"] < 0))
         or ("launcher_pid" in record) != ("launcher_start_time" in record)
@@ -531,40 +539,36 @@ def _read_registered_scope(process_id: str, executor_uid: int) -> dict:
 
 
 def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str]:
-    try:
-        load = subprocess.run(
-            [str(_trusted_executable(str(_SYSTEMCTL), "systemctl")), "show", "--no-pager", "--property=LoadState", "--value", unit_name],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C"},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        fail("system-manager scope load state could not be queried")
-    if load.returncode != 0:
-        fail("system-manager scope load state query failed")
-    load_state = load.stdout.decode("utf-8", errors="strict").strip()
-    if load_state == "not-found":
-        return ("not-found", "", "", "", "", "", "")
-    if load_state != "loaded":
-        fail("system-manager workspace scope load state is invalid")
+    # One query, parsed by name: systemctl does not print in the requested order,
+    # and a --collect unit can disappear between two separate queries.
+    names = ("LoadState", "ControlGroup", "User", "Group", "KillMode", "ActiveState", "SubState")
     try:
         result = subprocess.run(
             [str(_trusted_executable(str(_SYSTEMCTL), "systemctl")), "show", "--no-pager",
-             "--property=ControlGroup,User,Group,KillMode,ActiveState,SubState",
-             "--value", unit_name],
+             "--property=" + ",".join(names), unit_name],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C"},
         )
     except (OSError, subprocess.TimeoutExpired):
-        fail("system-manager scope properties could not be queried")
+        fail("system-manager unit properties could not be queried")
     if result.returncode != 0:
-        fail("system-manager scope properties query failed")
-    values = result.stdout.decode("utf-8", errors="strict").rstrip("\n").split("\n")
-    if len(values) != 6:
-        fail("system-manager returned an incomplete scope identity")
-    return (load_state, *values)
+        fail("system-manager unit properties query failed")
+    values = dict(
+        line.split("=", 1)
+        for line in result.stdout.decode("utf-8", errors="strict").splitlines()
+        if "=" in line
+    )
+    if values.get("LoadState") == "not-found":
+        return ("not-found", "", "", "", "", "", "")
+    if values.get("LoadState") != "loaded":
+        fail("system-manager workspace unit load state is invalid")
+    if any(name not in values for name in names):
+        fail("system-manager returned an incomplete unit identity")
+    return tuple(values[name] for name in names)
+
 
 def _verify_scope_cgroup(control_group: str, process_id: str) -> Path:
-    expected = f"/system.slice/{_SCOPE_PREFIX}{process_id}.scope"
+    expected = f"/system.slice/{_SCOPE_PREFIX}{process_id}.service"
     if control_group != expected:
         fail("system-manager scope cgroup does not match its registered identity")
     root = Path("/sys/fs/cgroup")
@@ -611,6 +615,7 @@ def _remove_scope_registration(process_id: str) -> None:
 
 
 def _systemctl_action(arguments: list[str], *, timeout: float, failure: str) -> None:
+    unit_name = arguments[-1]
     try:
         result = subprocess.run(
             [str(_trusted_executable(str(_SYSTEMCTL), "systemctl")), *arguments],
@@ -623,7 +628,7 @@ def _systemctl_action(arguments: list[str], *, timeout: float, failure: str) -> 
         )
     except (OSError, subprocess.TimeoutExpired):
         fail(failure)
-    if result.returncode != 0:
+    if result.returncode != 0 and _scope_properties(unit_name)[0] != "not-found":
         fail(failure)
 
 
@@ -749,7 +754,7 @@ def _stop_scope(process_id: str, workspace_id: str, executor_uid: int, pinned_fd
     try:
         path.lstat()
     except FileNotFoundError:
-        expected_cgroup = Path("/sys/fs/cgroup/system.slice") / f"{_SCOPE_PREFIX}{process_id}.scope"
+        expected_cgroup = Path("/sys/fs/cgroup/system.slice") / f"{_SCOPE_PREFIX}{process_id}.service"
         if expected_cgroup.exists():
             fail("workspace scope exists without its root-owned registration")
         return
@@ -840,7 +845,7 @@ def main() -> None:
     python = _trusted_executable(sys.argv[7], "Python interpreter")
     pythonpath = Path(sys.argv[9])
     hidden = []
-    for raw in config["inaccessible_paths"]:
+    for raw in dict.fromkeys((*config["inaccessible_paths"], *_ALWAYS_HIDDEN)):
         path = Path(raw)
         if path.is_symlink():
             os.close(pinned_fd)

@@ -277,7 +277,7 @@ Reviewed line-by-line against `agent/packaging/nexbridge-executor-sandbox` at th
 | `_read_workspace_record` (154–193) | `lstat`, ACL xattrs, open/read/fstat immutable JSON under `workspace-records/<workspace-id>.json` | `CAP_DAC_READ_SEARCH` to traverse `/var/lib/nexbridge-project-store` and `workspace-records` mode `0700`; record itself Project-Store-owned regular file, mode `0400`, one link, max 4096 bytes, no extended ACL. No write. |
 | `_pin_workspace` (195–268) | NSS account/group lookup; `stat/readlink/open` on `/proc/<Executor PID>/fd/<n>`; stats Project Store roots and workspace; opens pinned FD | `CAP_SYS_PTRACE` for cross-UID Executor proc-FD inspection under `ProtectProc=invisible`; `CAP_DAC_READ_SEARCH` for Project Store `0700` path traversal and metadata reads. Workspace must be Project-Store-owned, `nexbridge-workspace`-group-owned, mode `0770`, no extended ACL. Pinned FD is passed onward; no path write. |
 | `_trusted_executable` (270–288) | Resolves/stats/checks execute permission for Python, systemd-run, systemctl, and requested command | No added capability: executable must be root-owned, non-group/world-writable regular file beneath the fixed trusted system directories and executable by root. Paths must remain visible/readable/executable under `ProtectSystem`/`ProtectHome`. |
-| `_build_scope` (290–338) | Validates argv/package root; constructs `/proc/<helper-pid>/fd/<n>` bind source; invokes `/usr/bin/systemd-run --system --scope` with fixed properties | `CAP_SYS_PTRACE` supports the proc-FD inspection boundary. systemd scope creation is performed by the system manager over the system bus; no `CAP_SYS_ADMIN` or direct cgroup write is required. Package root must be canonical root-owned non-writable directory. `/proc` must expose the helper's own FD; `AF_UNIX` remains allowed. |
+| `_build_scope` (290–338) | Validates argv/package root; constructs `/proc/<helper-pid>/fd/<n>` bind source; invokes `/usr/bin/systemd-run --system --wait --pipe` with fixed properties | `CAP_SYS_PTRACE` supports the proc-FD inspection boundary. transient service creation is performed by the system manager over the system bus; no `CAP_SYS_ADMIN` or direct cgroup write is required. Package root must be canonical root-owned non-writable directory. `/proc` must expose the helper's own FD; `AF_UNIX` remains allowed. |
 | `_registry_directory` / `_registry_path` (340–359) | `lstat` and ACL check on `/var/lib/nexbridge/executor-sandbox-scopes` | No DAC capability: registry must be pre-created root:root `0700`, no extended ACL. Unit must retain the exact `ReadWritePaths=/var/lib/nexbridge/executor-sandbox-scopes` exception beneath `ProtectSystem=strict`. |
 | `_process_start_time` / `_launcher_is_pending` (361–399) | Reads `/proc/<pid>/stat`, stats launcher PID and compares start time | `CAP_SYS_PTRACE` for proc metadata not visible under `ProtectProc=invisible`; proc must remain mounted with `ProcSubset=pid`. A vanished PID is treated as finished; unreadable live metadata fails closed. |
 | `_register_scope` (402–440) | Creates/writes/fsyncs a root-owned JSON registration and fsyncs registry directory | No DAC capability: helper EUID 0 owns registry; `ReadWritePaths` must make registry writable despite `ProtectSystem=strict`. Directory `0700`; new file `0600`; exclusive/no-follow creation. |
@@ -341,7 +341,7 @@ Static checks and `systemd-analyze verify` do not prove sudo-rs can execute unde
 sudo find /var/lib/nexbridge/executor-sandbox-scopes \
   -maxdepth 1 -type f -name '*.json' -printf '%f\n'
 PROCESS_ID='<process-id>'
-sudo systemctl show "nexbridge-workspace-$PROCESS_ID.scope" \
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.service" \
   -p LoadState -p ActiveState -p ControlGroup -p User -p Group -p KillMode
 sudo journalctl -u nexbridge-executor.service -b --no-pager
 ```
@@ -350,7 +350,7 @@ sudo journalctl -u nexbridge-executor.service -b --no-pager
 
 ```bash
 test ! -e "/var/lib/nexbridge/executor-sandbox-scopes/$PROCESS_ID.json"
-sudo systemctl show "nexbridge-workspace-$PROCESS_ID.scope" \
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.service" \
   -p LoadState -p ActiveState -p ControlGroup
 ```
 
@@ -361,7 +361,7 @@ A successful real command start demonstrates sudo-rs crossed the unit's capabili
 - Unit tests checked the Executor socket's mode/GID when binding an already-created temporary directory; they did not create the systemd `RuntimeDirectory` or validate the installed unit's directive support.
 - CI did not run the installed `nexbridge-executor.service` under sudo-rs 0.2.13 with its exact `CapabilityBoundingSet=` or the Project Store's actual `0700` workspace-records directory.
 - The trusted host fixture launches disposable workers with test-specific systemd properties. Its fail-closed case explicitly substitutes fixture `sudo`, `systemd-run`, and helper executables; it does not invoke the installed production helper.
-- HOST-010 verifies fail-closed propagation when the sandbox probe is rejected, not successful production command execution. The existing host cases cover identities, IPC, descriptors, Landlock, process lifecycle, and restart recovery, but not the complete installed service → sudo-rs → root helper → DAC-protected Project Store record → registry write → `/proc` FD pin → system-manager scope path.
+- HOST-010 verifies fail-closed propagation when the sandbox probe is rejected, not successful production command execution. The existing host cases cover identities, IPC, descriptors, Landlock, process lifecycle, and restart recovery, but not the complete installed service → sudo-rs → root helper → DAC-protected Project Store record → registry write → `/proc` FD pin → system-manager transient service path.
 
 Consequently, a green CI/host-acceptance ledger is not evidence that this particular installed command path works. The exact-host functional test above remains mandatory.
 
@@ -555,7 +555,7 @@ All three should be inactive. Before removing helper authorization, reconcile re
 
 ```bash
 sudo -u nexbridge-executor sudo -n /usr/local/libexec/nexbridge-executor-sandbox --reconcile
-systemctl list-units --all 'nexbridge-workspace-*.scope' --no-legend
+systemctl list-units --all 'nexbridge-workspace-*.service' --no-legend
 ```
 
 Do not continue if any workspace scope remains active or state is ambiguous. Preserve `/var/lib/nexbridge/executor-sandbox-scopes`.

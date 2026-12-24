@@ -486,6 +486,8 @@ chmod 0550 "$MIRROR"
 
 Create all project entries before finalizing the mirror root mode. Do not copy source files other than `package.json`. If `package.json` or marker presence changes, rebuild the relevant entry with Agent stopped; there is no automatic sync.
 
+**Git feature limitation:** the metadata mirror intentionally contains no `.git` directory, Git index, refs, objects, or project source files. Consequently, Agent Git Status and Git Manager actions (status, diff, log, branch/remote listing, fetch, pull, push, stage, commit, and checkout) are unavailable for projects represented only by this mirror. The current Agent Git Status path reports that the folder is not a local Git repository; production Git operations must not be redirected to the metadata mirror or silently treated as successful. This is a documented limitation, not a request to add mirror synchronization or Git functionality.
+
 Verify owner/group/mode and no extended ACL:
 
 ```bash

@@ -1,5 +1,6 @@
 import asyncio
 import os
+import sqlite3
 import stat
 import tempfile
 import threading
@@ -9,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
-from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution
+from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution, request_process_rpc
 from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
@@ -136,6 +137,121 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     "argv": ["/usr/bin/npm", "run", "build"],
                     "operator_email": None,
                 }))
+
+    def test_process_read_and_list_do_not_claim_or_mutate_broker_replay_state(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            broker = OwnerBrokerServer(
+                socket_name="@nexbridge-readonly-rpc-test",
+                agent_uid=os.getuid(),
+                executor_socket_name="@nexbridge-executor-readonly-test",
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=AutoApprovePrompt(),
+                authority=HMACGrantAuthority(b"q" * 32, "readonly-rpc-test"),
+                state_dir=Path(temp) / "broker-state",
+            )
+            process_id = "process_identifier_123456"
+            broker._workspace_by_process_id[process_id] = BoundWorkspace(
+                workspace_id="workspace_identifier_123",
+                project_id="sample",
+                snapshot_id="snapshot_identifier_123",
+                digest="a" * 64,
+                source_generation="b" * 64,
+                executor_uid=os.getuid(),
+            )
+
+            async def executor_rpc(**kwargs):
+                if kwargs["rpc"]["action"] == "read":
+                    return {"ok": True, "status": "running", "exit_code": None, "lines": []}
+                if kwargs["rpc"]["action"] == "list":
+                    return {"ok": True, "processes": []}
+                raise AssertionError(kwargs["rpc"]["action"])
+
+            with patch("nexbridge_agent.broker_service.execute_process_rpc", new=AsyncMock(side_effect=executor_rpc)) as execute:
+                read_result = asyncio.run(broker._process_rpc({
+                    "action": "read", "request_id": "read-only-read-001",
+                    "project": "sample", "process_id": process_id, "after_sequence": 0,
+                }))
+                list_result = asyncio.run(broker._process_rpc({
+                    "action": "list", "request_id": "read-only-list-001", "project": "sample",
+                }))
+
+            self.assertTrue(read_result["ok"])
+            self.assertTrue(list_result["ok"])
+            self.assertEqual([call.kwargs["rpc"]["action"] for call in execute.await_args_list], ["read", "list"])
+            self.assertEqual(broker._seen_request_ids, set())
+            with sqlite3.connect(broker.state_database) as database:
+                (claimed,) = database.execute("SELECT COUNT(*) FROM claimed_requests").fetchone()
+            self.assertEqual(claimed, 0)
+
+    def test_process_read_rejects_process_not_bound_to_requested_project(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            broker = OwnerBrokerServer(
+                socket_name="@nexbridge-read-project-test",
+                agent_uid=os.getuid(),
+                executor_socket_name="@nexbridge-executor-read-project-test",
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample", "other"},
+                prompt=AutoApprovePrompt(),
+                authority=HMACGrantAuthority(b"q" * 32, "readonly-project-test"),
+                state_dir=Path(temp) / "broker-state",
+            )
+            process_id = "process_identifier_123456"
+            broker._workspace_by_process_id[process_id] = BoundWorkspace(
+                workspace_id="workspace_identifier_123",
+                project_id="sample",
+                snapshot_id="snapshot_identifier_123",
+                digest="a" * 64,
+                source_generation="b" * 64,
+                executor_uid=os.getuid(),
+            )
+            with patch("nexbridge_agent.broker_service.execute_process_rpc", new=AsyncMock()) as execute:
+                with self.assertRaisesRegex(PermissionError, "not registered to this project"):
+                    asyncio.run(broker._process_rpc({
+                        "action": "read", "request_id": "read-other-project-001",
+                        "project": "other", "process_id": process_id, "after_sequence": 0,
+                    }))
+                execute.assert_not_awaited()
+            self.assertEqual(broker._seen_request_ids, set())
+
+    def test_git_status_process_rpc_is_rejected_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            broker = OwnerBrokerServer(
+                socket_name="@nexbridge-git-status-rpc-test",
+                agent_uid=os.getuid(),
+                executor_socket_name="@nexbridge-executor-git-status-test",
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=AutoApprovePrompt(),
+                authority=HMACGrantAuthority(b"q" * 32, "git-status-rpc-test"),
+            )
+            with patch("nexbridge_agent.broker_service.execute_process_rpc", new=AsyncMock()) as execute:
+                with self.assertRaisesRegex(ValueError, "action tidak dikenal"):
+                    asyncio.run(broker._process_rpc({
+                        "action": "git_status", "request_id": "git-status-disabled-001",
+                        "project": "sample", "process_id": "process_identifier_123456",
+                    }))
+                execute.assert_not_awaited()
+
+    def test_process_client_rejects_git_status_action(self):
+        with self.assertRaisesRegex(ValueError, "action tidak dikenal"):
+            asyncio.run(request_process_rpc(
+                socket_name="@nexbridge-unused-broker",
+                broker_uid=os.getuid(),
+                action="git_status",
+                request_id="git-status-client-disabled",
+                project="sample",
+                process_id="process_identifier_123456",
+            ))
 
     def test_broker_accepts_only_absolute_non_symlink_executor_socket_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

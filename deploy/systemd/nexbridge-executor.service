@@ -42,7 +42,7 @@ RestrictRealtime=yes
 ProtectProc=invisible
 ProcSubset=pid
 # sudo-rs needs SETUID/SETGID to cross and restore its saved identities.
-# The helper needs SYS_PTRACE for the Executor's /proc/<pid>/fd and /proc/<pid>/stat.
+# SYS_PTRACE permits broad process inspection in this PID namespace; helper use is limited to Executor proc-FD/stat checks.
 # DAC_READ_SEARCH is required to read/search Project-Store-owned 0700 workspace
 # and workspace-records directories; it does not grant writes or chmod/chown.
 # Do not add DAC_OVERRIDE, SYS_ADMIN, or ambient capabilities.

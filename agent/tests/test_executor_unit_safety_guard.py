@@ -67,6 +67,8 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         self.assertIn("ProtectSystem=strict", unit)
         self.assertNotIn("CAP_DAC_OVERRIDE", unit)
         self.assertNotIn("CAP_SYS_ADMIN", unit)
+        self.assertIn("broad process inspection", unit)
+        self.assertIn("open_by_handle_at", RUNBOOK.read_text(encoding="utf-8"))
         self.assertNotIn("CapabilityBoundingSet=\n", unit)
 
     def test_runbook_audits_helper_path_access_and_dac_read_search_risk(self):

@@ -39,7 +39,7 @@ def validate_execution_target(
         if (
             parsed.scheme != "wss"
             or not isinstance(staging_relay_host, str)
-            or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", staging_relay_host.lower())
+            or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", staging_relay_host.lower())
             or hostname != staging_relay_host.lower()
             or parsed.port not in (None, 443)
             or parsed.path not in ("", "/")

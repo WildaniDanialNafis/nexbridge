@@ -214,8 +214,8 @@ jobs:
           trap on_error ERR
           verify_socket() {
             path="$1"; owner="$2"; group="$3"; mode="$4"
-            test -S "$path"
-            actual="$(stat -c '%U:%G:%a' "$path")"
+            sudo test -S "$path"
+            actual="$(sudo stat -c '%U:%G:%a' "$path")"
             expected="$owner:$group:$mode"
             printf '%s expected=%s actual=%s\n' "$path" "$expected" "$actual"
             [[ "$actual" == "$expected" ]]
@@ -223,11 +223,11 @@ jobs:
 
           sudo systemctl start nexbridge-project-store.service
           for n in {1..100}; do
-            if test -f /run/nexbridge-project-store/project-store-ready; then break; fi
+            if sudo test -f /run/nexbridge-project-store/project-store-ready; then break; fi
             if ! sudo systemctl is-active --quiet nexbridge-project-store.service; then false; fi
             sleep .2
           done
-          test -f /run/nexbridge-project-store/project-store-ready
+          sudo test -f /run/nexbridge-project-store/project-store-ready
           sudo systemctl is-active --quiet nexbridge-project-store.service
           echo "PROJECT_STORE_ACTIVE=PASS"
 
@@ -241,7 +241,7 @@ jobs:
           sudo systemctl start "user@$executor_uid.service"
           sudo systemctl is-active --quiet "user@$executor_uid.service"
           test -d "/run/user/$executor_uid"
-          test -S "/run/user/$executor_uid/bus"
+          sudo test -S "/run/user/$executor_uid/bus"
           echo "EXECUTOR_USER_MANAGER_ACTIVE=PASS"
 
           sudo systemctl start nexbridge-executor.service
@@ -314,7 +314,7 @@ jobs:
 
           sudo systemctl restart nexbridge-project-store.service
           sudo systemctl is-active --quiet nexbridge-project-store.service
-          test -f /run/nexbridge-project-store/project-store-ready
+          sudo test -f /run/nexbridge-project-store/project-store-ready
           verify_socket /run/nexbridge-project-store/project-store.sock nexbridge-project-store nexbridge-approval 660
           verify_socket /run/nexbridge-project-store-executor/project-store.sock nexbridge-project-store nexbridge-workspace 660
           sudo systemctl restart nexbridge-executor.service

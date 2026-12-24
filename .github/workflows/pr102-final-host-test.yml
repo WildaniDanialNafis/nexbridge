@@ -293,7 +293,7 @@ jobs:
             --property=ProtectProc=invisible --property=ProcSubset=pid
             --property=InaccessiblePaths=/srv/nexbridge/projects
             --property=RestrictAddressFamilies=AF_UNIX
-            --property=ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor /var/lib/nexbridge/executor-sandbox-scopes
+            --property="ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor /var/lib/nexbridge/executor-sandbox-scopes"
             --property=UMask=0077 --setenv=PYTHONPATH=/opt/nexbridge-disposable/agent
           )
           sudo systemd-run --system --wait --pipe --collect --unit=nexbridge-pr102-with-cap-setuid "${common[@]}" --property="CapabilityBoundingSet=$full" -- /usr/bin/python3 /opt/nexbridge-disposable/integration.py lifecycle

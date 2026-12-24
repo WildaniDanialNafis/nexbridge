@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - ".github/workflows/deploy-cloudflare-staging.yml"
+      - ".github/workflows/deploy-nexbridge-staging.yml"
+      - "wrangler.staging.jsonc"
+      - "worker/wrangler.staging.toml"
+      - "docs/STAGING-DEPLOYMENT.md"
       - ".github/workflows/validate-staging-relay.yml"
       - ".github/workflows/promote-cloudflare-production.yml"
       - "worker/wrangler.toml"
@@ -50,6 +54,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/actionlint" -color \
             .github/workflows/deploy-cloudflare-staging.yml \
+            .github/workflows/deploy-nexbridge-staging.yml \
             .github/workflows/validate-staging-relay.yml \
             .github/workflows/promote-cloudflare-production.yml
 
@@ -118,4 +123,49 @@ jobs:
           print("PASS: release-candidate workflow runs QA only; no Cloudflare deploy.")
           print("PASS: production promotion requires successful QA for the exact main SHA.")
           print("PASS: production remains the only Cloudflare deployment target.")
+
+          staging = Path(".github/workflows/deploy-nexbridge-staging.yml").read_text()
+          staging_dashboard = Path("wrangler.staging.jsonc").read_text()
+          staging_relay = Path("worker/wrangler.staging.toml").read_text()
+          staging_docs = Path("docs/STAGING-DEPLOYMENT.md").read_text()
+
+          staging_required = [
+              "workflow_dispatch:",
+              "source_sha:",
+              "confirm_staging:",
+              'environment: staging',
+              'refs/heads/main',
+              'npm run qa:local',
+              'cloudflare/wrangler-action@v4',
+              'wrangler.staging.toml',
+              'wrangler.staging.jsonc',
+              'nexbridge-dashboard-staging.wildani25520010.workers.dev',
+              'nexbridge-relay-staging.wildani25520010.workers.dev',
+              'nexbridge-staging-deployment-evidence',
+              'staging-config-source',
+              'cp "$RUNNER_TEMP/staging-config-source/wrangler.staging.jsonc"',
+              'install -D "$RUNNER_TEMP/staging-config-source/worker/wrangler.staging.toml"',
+          ]
+          for item in staging_required:
+              if item not in staging:
+                  raise SystemExit(f"Missing staging deployment requirement: {item}")
+
+          forbidden_staging = [
+              'environment: production',
+              'nexbridge-dashboard.wildani25520010.workers.dev',
+              'nexbridge-relay.wildani25520010.workers.dev',
+          ]
+          for item in forbidden_staging:
+              if item in staging:
+                  raise SystemExit(f"Staging workflow references production: {item}")
+
+          if '"name": "nexbridge-dashboard-staging"' not in staging_dashboard:
+              raise SystemExit("Staging Dashboard Worker name is not isolated.")
+          if 'name = "nexbridge-relay-staging"' not in staging_relay:
+              raise SystemExit("Staging Relay Worker name is not isolated.")
+          if 'staging' not in staging_docs or 'CLOUDFLARE_API_TOKEN' not in staging_docs:
+              raise SystemExit("Staging operator documentation is incomplete.")
+
+          print("PASS: staging workflow is manual, SHA-bound, QA-gated, and uses the staging Environment.")
+          print("PASS: staging Dashboard, Relay, and Durable Objects use isolated Worker configuration.")
           PY

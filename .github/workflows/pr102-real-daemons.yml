@@ -197,7 +197,7 @@ jobs:
           store_uid="$(id -u nexbridge-project-store)"
           approval_gid="$(getent group nexbridge-approval | cut -d: -f3)"
           dump_units() {
-            for unit in nexbridge-project-store.service nexbridge-executor.service nexbridge-executor-no-setuid.service "user@$executor_uid.service"; do
+            for unit in nexbridge-project-store.service nexbridge-executor.service nexbridge-executor-no-setuid.service systemd-logind.service "user-runtime-dir@$executor_uid.service" "user@$executor_uid.service"; do
               echo "===== systemctl status $unit ====="
               sudo systemctl status "$unit" --no-pager || true
               echo "===== journalctl -u $unit ====="
@@ -230,6 +230,17 @@ jobs:
           test -f /run/nexbridge-project-store/project-store-ready
           sudo systemctl is-active --quiet nexbridge-project-store.service
           echo "PROJECT_STORE_ACTIVE=PASS"
+
+          # The production Executor unit explicitly Requires=user@%U.service.
+          # Prepare that declared systemd user-manager dependency on the disposable runner.
+          sudo systemctl start systemd-logind.service
+          sudo loginctl enable-linger nexbridge-executor
+          sudo systemctl start "user-runtime-dir@$executor_uid.service"
+          sudo systemctl start "user@$executor_uid.service"
+          sudo systemctl is-active --quiet "user@$executor_uid.service"
+          test -d "/run/user/$executor_uid"
+          test -S "/run/user/$executor_uid/bus"
+          echo "EXECUTOR_USER_MANAGER_ACTIVE=PASS"
 
           sudo systemctl start nexbridge-executor.service
           sudo systemctl is-active --quiet nexbridge-executor.service

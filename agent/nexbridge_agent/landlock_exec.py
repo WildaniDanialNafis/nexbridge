@@ -15,7 +15,7 @@ _LANDLOCK_RESTRICT_SELF = 446
 _LANDLOCK_CREATE_RULESET_VERSION = 1
 _LANDLOCK_RULE_PATH_BENEATH = 1
 _PR_SET_NO_NEW_PRIVS = 38
-_MINIMUM_LANDLOCK_ABI = 3
+_MINIMUM_LANDLOCK_ABI = 5
 
 _ACCESS_FS_WRITE_FILE = 1 << 1
 _ACCESS_FS_REMOVE_DIR = 1 << 4
@@ -29,6 +29,7 @@ _ACCESS_FS_MAKE_BLOCK = 1 << 11
 _ACCESS_FS_MAKE_SYM = 1 << 12
 _ACCESS_FS_REFER = 1 << 13
 _ACCESS_FS_TRUNCATE = 1 << 14
+_ACCESS_FS_IOCTL_DEV = 1 << 15
 _WRITE_ACCESS = (
     _ACCESS_FS_WRITE_FILE | _ACCESS_FS_REMOVE_DIR | _ACCESS_FS_REMOVE_FILE
     | _ACCESS_FS_MAKE_CHAR | _ACCESS_FS_MAKE_DIR | _ACCESS_FS_MAKE_REG
@@ -106,7 +107,7 @@ def apply_filesystem_policy(project_path: Path, cache_path: Path) -> int:
         descriptors.append(project_fd)
         cache_fd = _open_directory(cache)
         descriptors.append(cache_fd)
-        ruleset_attr = _RulesetAttr(handled_access_fs=_WRITE_ACCESS)
+        ruleset_attr = _RulesetAttr(handled_access_fs=_WRITE_ACCESS | _ACCESS_FS_IOCTL_DEV)
         ruleset_fd = _syscall(
             _LANDLOCK_CREATE_RULESET, ctypes.byref(ruleset_attr),
             ctypes.sizeof(ruleset_attr), ctypes.c_uint(0),

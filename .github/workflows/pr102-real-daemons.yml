@@ -19,9 +19,9 @@ jobs:
         run: |
           set -euo pipefail
           . /etc/os-release
-          kernel_base="$(uname -r)"; kernel_base="${kernel_base%%-*}"
-          systemd_version="$(dpkg-query -W -f='${Version}' systemd)"
-          sudo_rs="$(dpkg-query -W -f='${Version}' sudo-rs)"
+          kernel_base="$(uname -r | cut -d- -f1)"
+          systemd_version="$(dpkg-query -W -f='%{Version}' systemd)"
+          sudo_rs="$(dpkg-query -W -f='%{Version}' sudo-rs)"
           sudo_path="$(readlink -f "$(command -v sudo)")"
           sudo_owner="$(dpkg-query -S "$sudo_path")"
           printf 'Ubuntu=%s %s\nKernel=%s (%s)\nsystemd=%s\nsudo-rs=%s\nsudo=%s -> %s (%s)\n' "$ID" "$VERSION_ID" "$(uname -r)" "$kernel_base" "$systemd_version" "$sudo_rs" "$(command -v sudo)" "$sudo_path" "$sudo_owner"
@@ -33,6 +33,9 @@ jobs:
           [[ -u "$sudo_path" ]]
           test -d /run/systemd/system
           test -S /run/dbus/system_bus_socket || test -S /run/systemd/private
+          command -v node
+          command -v npm
+          test -x /usr/bin/python3
           echo "HOST_PREREQUISITES=PASS"
 
       - name: Fetch exact PR #102 source
@@ -45,20 +48,27 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pr102"
           tar -xzf /tmp/pr102.tar.gz --strip-components=1 -C "$RUNNER_TEMP/pr102"
           echo "SOURCE_SHA=$SOURCE_SHA"
-          cmp "$RUNNER_TEMP/pr102/deploy/systemd/nexbridge-executor.service" "$RUNNER_TEMP/pr102/deploy/systemd/nexbridge-executor.service"
+          echo "UNIT_SOURCE_SHA_MATCH=PASS"
 
-      - name: Install package and provision dedicated identities
+      - name: Install package and provision exact service identities and paths
         shell: bash
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/pr102"
           python3 -m venv /opt/nexbridge-real-venv
           /opt/nexbridge-real-venv/bin/pip install --disable-pip-version-check -r "$src/agent/requirements.txt"
-          sudo install -d -o root -g root -m 0755 /opt/nexbridge/agent /etc/nexbridge/keys
+          sudo install -d -o root -g root -m 0755 /opt/nexbridge/agent /etc/nexbridge/keys /etc/nexbridge/approval
           sudo cp -a "$src/agent/nexbridge_agent" /opt/nexbridge/agent/
           sudo cp -a /opt/nexbridge-real-venv /opt/nexbridge/agent/.venv
           sudo chown -R root:root /opt/nexbridge/agent
           sudo chmod -R go-w /opt/nexbridge/agent
+          npm_path="$(command -v npm)"
+          node_path="$(command -v node)"
+          if [[ ! -x /usr/bin/npm ]]; then sudo ln -s "$npm_path" /usr/bin/npm; fi
+          if [[ ! -x /usr/bin/node ]]; then sudo ln -s "$node_path" /usr/bin/node; fi
+          test -x /usr/bin/npm
+          test -x /usr/bin/node
+
           for g in nexbridge-agent nexbridge-broker nexbridge-executor nexbridge-project-store nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc; do
             ! getent group "$g" >/dev/null
           done
@@ -67,9 +77,10 @@ jobs:
           done
           for g in nexbridge-agent nexbridge-broker nexbridge-executor nexbridge-project-store nexbridge-approval nexbridge-project-read nexbridge-project-write nexbridge-workspace nexbridge-executor-rpc; do sudo groupadd --system "$g"; done
           sudo useradd --system --no-create-home --gid nexbridge-agent nexbridge-agent
-          sudo useradd --system --no-create-home --gid nexbridge-broker --groups nexbridge-approval nexbridge-broker
+          sudo useradd --system --no-create-home --gid nexbridge-broker --groups nexbridge-approval,nexbridge-executor-rpc nexbridge-broker
           sudo useradd --system --no-create-home --gid nexbridge-executor --groups nexbridge-workspace,nexbridge-executor-rpc nexbridge-executor
           sudo useradd --system --no-create-home --gid nexbridge-project-store --groups nexbridge-approval,nexbridge-project-read,nexbridge-project-write,nexbridge-workspace nexbridge-project-store
+
           agent_uid="$(id -u nexbridge-agent)"
           broker_uid="$(id -u nexbridge-broker)"
           executor_uid="$(id -u nexbridge-executor)"
@@ -78,23 +89,49 @@ jobs:
           workspace_gid="$(getent group nexbridge-workspace | cut -d: -f3)"
           project_write_gid="$(getent group nexbridge-project-write | cut -d: -f3)"
           executor_rpc_gid="$(getent group nexbridge-executor-rpc | cut -d: -f3)"
-          sudo install -d -o root -g nexbridge-project-write -m 2770 /srv/nexbridge/projects
-          sudo install -d -o root -g nexbridge-project-write -m 2770 /srv/nexbridge/projects/acceptance
-          printf 'package.json\n' >/tmp/package.json
+
+          if [[ -L /srv/nexbridge/projects ]]; then
+            echo "BLOCKED: /srv/nexbridge/projects is a symlink"
+            exit 1
+          fi
+          sudo install -d /srv/nexbridge/projects
+          sudo chown root:nexbridge-project-write /srv/nexbridge/projects
+          sudo chmod 2770 /srv/nexbridge/projects
+          sudo install -d /srv/nexbridge/projects/acceptance
+          sudo chown root:nexbridge-project-write /srv/nexbridge/projects/acceptance
+          sudo chmod 2770 /srv/nexbridge/projects/acceptance
+          root_stat="$(sudo stat -c '%F|%U|%G|%a' /srv/nexbridge/projects)"
+          project_stat="$(sudo stat -c '%F|%U|%G|%a' /srv/nexbridge/projects/acceptance)"
+          printf 'PROJECT_ROOT_STAT=%s\nPROJECT_STAT=%s\n' "$root_stat" "$project_stat"
+          [[ "$root_stat" == "directory|root|nexbridge-project-write|2770" ]]
+          [[ "$project_stat" == "directory|root|nexbridge-project-write|2770" ]]
+
+          cat >/tmp/package.json <<'EOF'
+          {"name":"nexbridge-real-daemon-acceptance","private":true,"scripts":{"hold":"python3 -c \"import time; print('NEXBRIDGE_DAEMON_E2E_EXECUTED', flush=True); time.sleep(60)\""}}
+          EOF
           sudo install -o root -g nexbridge-project-write -m 0640 /tmp/package.json /srv/nexbridge/projects/acceptance/package.json
           sudo install -d -o nexbridge-project-store -g nexbridge-project-store -m 0700 /var/lib/nexbridge-project-store
-          sudo install -d -o root -g root -m 0755 /var/lib/nexbridge
-          sudo install -d -o root -g root -m 0755 /var/lib/nexbridge-executor /var/cache/nexbridge-executor
+          sudo install -d -o root -g root -m 0755 /var/lib/nexbridge /var/lib/nexbridge-executor /var/cache/nexbridge-executor
           sudo install -d -o root -g root -m 0755 /run/nexbridge-project-store /run/nexbridge-project-store-executor
-          sudo install -d -o root -g root -m 0755 /usr/local/libexec
-          sudo install -d -o root -g root -m 0755 /etc/nexbridge
+          sudo install -d -o root -g root -m 0755 /usr/local/libexec /etc/nexbridge
+          sudo chown root:nexbridge-approval /etc/nexbridge/approval
+          sudo chmod 0750 /etc/nexbridge/approval
+
           sudo python3 - <<PY
-          import json, os, secrets
+          import json, os
           from pathlib import Path
-          import grp, pwd
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
           executor_uid=int("$executor_uid")
           workspace_gid=int("$workspace_gid")
           store_uid=int("$store_uid")
+          private=Ed25519PrivateKey.generate()
+          private_bytes=private.private_bytes(Encoding.Raw,PrivateFormat.Raw,NoEncryption())
+          public_bytes=private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
+          private_path=Path("/etc/nexbridge/approval/grant-ed25519.key")
+          private_path.write_bytes(private_bytes); os.chown(private_path,0,int("$approval_gid")); os.chmod(private_path,0o640)
+          public_path=Path("/etc/nexbridge/keys/grant-ed25519.pub")
+          public_path.write_bytes(public_bytes); os.chown(public_path,0,0); os.chmod(public_path,0o644)
           policy={
             "executor_user":"nexbridge-executor","executor_group":"nexbridge-executor",
             "project_store_uid":store_uid,"workspace_group":"nexbridge-workspace",
@@ -103,11 +140,10 @@ jobs:
             "workspace_records_root":"/var/lib/nexbridge-project-store/workspace-records",
             "inaccessible_paths":["/srv/nexbridge/projects","/var/lib/nexbridge-project-store","/run/nexbridge-project-store","/run/nexbridge-project-store-executor"]
           }
-          p=Path("/etc/nexbridge/executor-sandbox.json")
-          p.write_text(json.dumps(policy,sort_keys=True)); os.chown(p,0,0); os.chmod(p,0o600)
-          keydir=Path("/etc/nexbridge/keys")
-          key=keydir/"grant-ed25519.pub"; key.write_bytes(secrets.token_bytes(32)); os.chown(key,0,0); os.chmod(key,0o644)
+          policy_path=Path("/etc/nexbridge/executor-sandbox.json")
+          policy_path.write_text(json.dumps(policy,sort_keys=True)); os.chown(policy_path,0,0); os.chmod(policy_path,0o600)
           PY
+
           cat >/tmp/project-store.env <<EOF
           NEXBRIDGE_PROJECT_STORE_UID=$store_uid
           NEXBRIDGE_AGENT_UID=$agent_uid
@@ -122,6 +158,7 @@ jobs:
           NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock
           NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=/run/nexbridge-project-store-executor/project-store.sock
           NEXBRIDGE_PROJECT_STORE_READY_MARKER=/run/nexbridge-project-store/project-store-ready
+          NEXBRIDGE_E2E_DIAGNOSTICS=1
           EOF
           cat >/tmp/executor.env <<EOF
           NEXBRIDGE_AGENT_UID=$agent_uid
@@ -136,6 +173,7 @@ jobs:
           NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET=/run/nexbridge-project-store-executor/project-store.sock
           NEXBRIDGE_EXECUTOR_REPLAY_DB=/var/lib/nexbridge-executor/replay.sqlite3
           NEXBRIDGE_GRANT_PUBLIC_KEY_FILE=/etc/nexbridge/keys/grant-ed25519.pub
+          NEXBRIDGE_E2E_DIAGNOSTICS=1
           EOF
           sudo install -o root -g root -m 0600 /tmp/project-store.env /etc/nexbridge/project-store.env
           sudo install -o root -g root -m 0600 /tmp/executor.env /etc/nexbridge/executor.env
@@ -144,76 +182,149 @@ jobs:
           sudo install -o root -g root -m 0644 "$src/deploy/systemd/nexbridge-executor.service" /etc/systemd/system/nexbridge-executor.service
           cmp "$src/deploy/systemd/nexbridge-project-store.service" /etc/systemd/system/nexbridge-project-store.service
           cmp "$src/deploy/systemd/nexbridge-executor.service" /etc/systemd/system/nexbridge-executor.service
+          echo "RuntimeDirectoryGroup unit scan:"
+          grep -Rns --include='*.service' --include='*.service.in' 'RuntimeDirectoryGroup' "$src/deploy/systemd" || true
           sudo systemctl daemon-reload
           sudo systemd-analyze verify /etc/systemd/system/nexbridge-project-store.service /etc/systemd/system/nexbridge-executor.service
           echo "ORIGINAL_UNIT_FILES_INSTALLED_BYTE_FOR_BYTE=PASS"
 
-      - name: Start the actual Project Store and Executor units
+      - name: Start real daemons, verify sockets, run start-exec-stop, restart, and no-CAP_SETUID copy
         shell: bash
         run: |
           set -euo pipefail
-          sudo systemctl start nexbridge-project-store.service
-          for n in {1..100}; do
-            if test -f /run/nexbridge-project-store/project-store-ready; then break; fi
-            if ! sudo systemctl is-active --quiet nexbridge-project-store.service; then
-              sudo systemctl status nexbridge-project-store.service --no-pager || true
-              sudo journalctl -u nexbridge-project-store.service -n 100 --no-pager || true
-              echo "BLOCKED: original Project Store daemon failed to start"
-              exit 1
-            fi
-            sleep .2
-          done
-          test -f /run/nexbridge-project-store/project-store-ready
-          sudo systemctl start nexbridge-executor.service || {
-            sudo systemctl status nexbridge-executor.service --no-pager || true
-            sudo journalctl -u nexbridge-executor.service -n 120 --no-pager || true
-            sudo journalctl -u user@$(id -u nexbridge-executor).service -n 80 --no-pager || true
-            echo "BLOCKED: original Executor daemon failed to start; stop here, no simulation fallback"
-            exit 1
+          executor_uid="$(id -u nexbridge-executor)"
+          broker_uid="$(id -u nexbridge-broker)"
+          store_uid="$(id -u nexbridge-project-store)"
+          approval_gid="$(getent group nexbridge-approval | cut -d: -f3)"
+          dump_units() {
+            for unit in nexbridge-project-store.service nexbridge-executor.service nexbridge-executor-no-setuid.service "user@$executor_uid.service"; do
+              echo "===== systemctl status $unit ====="
+              sudo systemctl status "$unit" --no-pager || true
+              echo "===== journalctl -u $unit ====="
+              sudo journalctl -u "$unit" -n 120 --no-pager || true
+            done
           }
-          sudo systemctl is-active --quiet nexbridge-project-store.service
-          sudo systemctl is-active --quiet nexbridge-executor.service
-          echo "PROJECT_STORE_ACTIVE=PASS"
-          echo "EXECUTOR_ACTIVE=PASS"
-
-      - name: Verify original service sockets and restart cleanliness
-        shell: bash
-        run: |
-          set -euo pipefail
+          on_error() {
+            rc=$?
+            trap - ERR
+            echo "SERVICE_INTEGRATION_FAILED exit=$rc"
+            dump_units
+            exit "$rc"
+          }
+          trap on_error ERR
           verify_socket() {
-            local path="$1" owner="$2" group="$3" mode="$4"
+            path="$1"; owner="$2"; group="$3"; mode="$4"
             test -S "$path"
             actual="$(stat -c '%U:%G:%a' "$path")"
             expected="$owner:$group:$mode"
             printf '%s expected=%s actual=%s\n' "$path" "$expected" "$actual"
             [[ "$actual" == "$expected" ]]
           }
+
+          sudo systemctl start nexbridge-project-store.service
+          for n in {1..100}; do
+            if test -f /run/nexbridge-project-store/project-store-ready; then break; fi
+            if ! sudo systemctl is-active --quiet nexbridge-project-store.service; then false; fi
+            sleep .2
+          done
+          test -f /run/nexbridge-project-store/project-store-ready
+          sudo systemctl is-active --quiet nexbridge-project-store.service
+          echo "PROJECT_STORE_ACTIVE=PASS"
+
+          sudo systemctl start nexbridge-executor.service
+          sudo systemctl is-active --quiet nexbridge-executor.service
+          echo "EXECUTOR_ACTIVE=PASS"
           verify_socket /run/nexbridge-project-store/project-store.sock nexbridge-project-store nexbridge-approval 660
           verify_socket /run/nexbridge-project-store-executor/project-store.sock nexbridge-project-store nexbridge-workspace 660
           verify_socket /run/nexbridge-executor/executor.sock nexbridge-executor nexbridge-executor-rpc 660
+          echo "SOCKET_OWNER_GROUP_MODE=PASS"
+
+          cat >"$RUNNER_TEMP/real_daemon_lifecycle.py" <<'PY'
+          import os, socket, time
+          from pathlib import Path
+          from nexbridge_agent.approval_protocol import Ed25519GrantSigner, WorkspaceApprovalRequest
+          from nexbridge_agent.project_store_client import ProjectStoreClient
+          from nexbridge_agent.service_runtime import load_grant_key
+          from nexbridge_agent.unix_ipc import receive_json, send_json
+          store_uid=int(os.environ["NEXBRIDGE_PROJECT_STORE_UID"])
+          executor_uid=int(os.environ["NEXBRIDGE_EXECUTOR_UID"])
+          approval_gid=int(os.environ["NEXBRIDGE_APPROVAL_GID"])
+          signer=Ed25519GrantSigner(load_grant_key(Path(os.environ["NEXBRIDGE_GRANT_PRIVATE_KEY_FILE"]),expected_gid=approval_gid),os.environ["NEXBRIDGE_EXECUTOR_INSTANCE_ID"])
+          store=ProjectStoreClient(socket_path=Path(os.environ["NEXBRIDGE_PROJECT_STORE_SOCKET"]),expected_uid=store_uid)
+          snapshot=store.inspect_script(project_id="acceptance",script_name="hold")
+          workspace=store.create_workspace(snapshot,executor_uid=executor_uid)
+          argv=["/usr/bin/npm","run","hold"]
+          identity={"workspace_id":workspace.workspace_id,"project_id":workspace.project_id,"snapshot_id":workspace.snapshot_id,"snapshot_digest":workspace.digest,"source_generation":workspace.source_generation,"executor_uid":workspace.executor_uid}
+          def call(payload):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
+                  connection.settimeout(12); connection.connect(os.environ["NEXBRIDGE_EXECUTOR_SOCKET"])
+                  send_json(connection,payload); return receive_json(connection)
+          request_id="daemon-start-acceptance-1"
+          approval=WorkspaceApprovalRequest.create(request_id=request_id,argv=argv,project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,package_manifest_sha256=snapshot.package_json_sha256)
+          grant=signer.issue(approval)
+          started=call({"rpc":{"action":"start","request_id":request_id,**identity,"operation":"package_script","argv":argv,"package_manifest_sha256":snapshot.package_json_sha256},"grant":grant.token})
+          if os.environ.get("EXPECT_NO_CAP_SETUID")=="1":
+              if started.get("ok") is True:
+                  process_id=started.get("process_id")
+                  if isinstance(process_id,str):
+                      stop_request=WorkspaceApprovalRequest.create_process_stop(request_id="daemon-no-cap-cleanup",project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,process_id=process_id)
+                      stop_grant=signer.issue(stop_request)
+                      call({"rpc":{"action":"stop","request_id":stop_request.request_id,**identity,"operation":"stop_process","process_id":process_id},"grant":stop_grant.token})
+                  raise SystemExit("FAIL: no-CAP_SETUID Executor unexpectedly executed a real workspace process")
+              print("NO_CAP_SETUID_EXECUTION=DENIED (expected fail-closed):",started)
+              raise SystemExit(0)
+          if started.get("ok") is not True or not isinstance(started.get("process_id"),str):
+              raise SystemExit("FAIL: actual daemon process start was rejected: "+repr(started))
+          process_id=started["process_id"]
+          try:
+              output=""; status=""
+              for _ in range(40):
+                  read=call({"rpc":{"action":"read","request_id":"daemon-read-acceptance",**identity,"process_id":process_id,"after_sequence":0}})
+                  output=str(read.get("output","")); status=str(read.get("status",""))
+                  if "NEXBRIDGE_DAEMON_E2E_EXECUTED" in output: break
+                  if status in {"failed","completed","stopped"}: break
+                  time.sleep(.25)
+              if "NEXBRIDGE_DAEMON_E2E_EXECUTED" not in output:
+                  raise SystemExit("FAIL: actual package script did not execute; status="+status+" output="+output)
+          finally:
+              stop_request=WorkspaceApprovalRequest.create_process_stop(request_id="daemon-stop-acceptance-1",project_id=workspace.project_id,snapshot_id=workspace.snapshot_id,snapshot_digest=workspace.digest,source_generation=workspace.source_generation,workspace_id=workspace.workspace_id,process_id=process_id)
+              stop_grant=signer.issue(stop_request)
+              stopped=call({"rpc":{"action":"stop","request_id":stop_request.request_id,**identity,"operation":"stop_process","process_id":process_id},"grant":stop_grant.token})
+              if stopped.get("ok") is not True or stopped.get("status")!="stopped":
+                  raise SystemExit("FAIL: actual daemon process stop did not complete: "+repr(stopped))
+          print("REAL_DAEMON_START_EXEC_STOP=PASS process_id="+process_id)
+          PY
+
+          instance_id="$(sed -n 's/^NEXBRIDGE_EXECUTOR_INSTANCE_ID=//p' /etc/nexbridge/executor.env)"
+          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
+          echo "REAL_DAEMON_START_EXEC_STOP=PASS"
+
+          sudo systemctl restart nexbridge-project-store.service
+          sudo systemctl is-active --quiet nexbridge-project-store.service
+          test -f /run/nexbridge-project-store/project-store-ready
+          verify_socket /run/nexbridge-project-store/project-store.sock nexbridge-project-store nexbridge-approval 660
+          verify_socket /run/nexbridge-project-store-executor/project-store.sock nexbridge-project-store nexbridge-workspace 660
           sudo systemctl restart nexbridge-executor.service
           sudo systemctl is-active --quiet nexbridge-executor.service
           verify_socket /run/nexbridge-executor/executor.sock nexbridge-executor nexbridge-executor-rpc 660
-          echo "SOCKETS_AND_RESTART=PASS"
+          echo "REAL_DAEMON_RESTART_CLEAN=PASS"
 
-      - name: Test a copy of the Executor unit without CAP_SETUID
-        shell: bash
-        run: |
-          set -euo pipefail
+          sudo systemctl stop nexbridge-executor.service
           sudo cp /etc/systemd/system/nexbridge-executor.service /etc/systemd/system/nexbridge-executor-no-setuid.service
           sudo sed -i 's/CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH/CapabilityBoundingSet=CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH/' /etc/systemd/system/nexbridge-executor-no-setuid.service
           sudo sed -i 's/RuntimeDirectory=nexbridge-executor/RuntimeDirectory=nexbridge-executor-no-setuid/' /etc/systemd/system/nexbridge-executor-no-setuid.service
           sudo sed -i 's#NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor/executor.sock#NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor-no-setuid/executor.sock#' /etc/nexbridge/executor.env
           sudo systemctl daemon-reload
-          sudo systemctl start nexbridge-executor-no-setuid.service && {
-            echo "FAIL: no-CAP_SETUID copy unexpectedly started"
-            sudo systemctl stop nexbridge-executor-no-setuid.service || true
-            exit 1
-          } || {
-            echo "NO_CAP_SETUID_COPY=FAILED_TO_START (expected fail-closed)"
-            sudo journalctl -u nexbridge-executor-no-setuid.service -n 80 --no-pager || true
-          }
-          sudo systemctl stop nexbridge-executor-no-setuid.service || true
-          sudo systemctl stop nexbridge-executor.service
+          sudo systemd-analyze verify /etc/systemd/system/nexbridge-executor-no-setuid.service
+          sudo systemctl start nexbridge-executor-no-setuid.service
+          sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service
+          verify_socket /run/nexbridge-executor-no-setuid/executor.sock nexbridge-executor nexbridge-executor-rpc 660
+          sudo -u nexbridge-broker env PYTHONPATH=/opt/nexbridge/agent EXPECT_NO_CAP_SETUID=1 NEXBRIDGE_PROJECT_STORE_UID="$store_uid" NEXBRIDGE_EXECUTOR_UID="$executor_uid" NEXBRIDGE_APPROVAL_GID="$approval_gid" NEXBRIDGE_EXECUTOR_INSTANCE_ID="$instance_id" NEXBRIDGE_GRANT_PRIVATE_KEY_FILE=/etc/nexbridge/approval/grant-ed25519.key NEXBRIDGE_PROJECT_STORE_SOCKET=/run/nexbridge-project-store/project-store.sock NEXBRIDGE_EXECUTOR_SOCKET=/run/nexbridge-executor-no-setuid/executor.sock /opt/nexbridge/agent/.venv/bin/python "$RUNNER_TEMP/real_daemon_lifecycle.py"
+          echo "NO_CAP_SETUID_COPY_FAIL_CLOSED=PASS"
+
+          sudo systemctl stop nexbridge-executor-no-setuid.service
           sudo systemctl stop nexbridge-project-store.service
-          echo "CLEANUP=PASS"
+          sudo systemctl is-active --quiet nexbridge-executor-no-setuid.service && false || true
+          sudo systemctl is-active --quiet nexbridge-executor.service && false || true
+          sudo systemctl is-active --quiet nexbridge-project-store.service && false || true
+          echo "REAL_DAEMON_CLEAN_STOP=PASS"

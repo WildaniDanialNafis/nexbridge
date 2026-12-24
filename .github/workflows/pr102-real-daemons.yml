@@ -62,11 +62,11 @@ jobs:
           sudo cp -a /opt/nexbridge-real-venv /opt/nexbridge/agent/.venv
           sudo chown -R root:root /opt/nexbridge/agent
           sudo chmod -R go-w /opt/nexbridge/agent
-          npm_path="$(command -v npm)"
           node_path="$(command -v node)"
           node_real="$(readlink -f "$node_path")"
-          npm_global_root="$(npm root -g)"
-          npm_package="$npm_global_root/npm"
+          node_root="$(dirname "$(dirname "$node_real")")"
+          npm_package="$node_root/lib/node_modules/npm"
+          printf 'NODE_REAL=%s\nNPM_PACKAGE=%s\n' "$node_real" "$npm_package"
           test -f "$node_real"
           test -f "$npm_package/bin/npm-cli.js"
           sudo install -d -o root -g root -m 0755 /usr/local/lib/node_modules
@@ -74,15 +74,16 @@ jobs:
           sudo cp -a "$npm_package" /usr/local/lib/node_modules/npm
           sudo chown -R root:root /usr/local/lib/node_modules/npm
           sudo chmod -R go-w /usr/local/lib/node_modules/npm
-          if [[ -L /usr/bin/node ]]; then sudo rm -f /usr/bin/node; fi
-          if [[ ! -x /usr/bin/node ]]; then sudo install -o root -g root -m 0755 "$node_real" /usr/bin/node; fi
+          sudo install -o root -g root -m 0755 "$node_real" /usr/local/bin/node
           cat >/tmp/nexbridge-npm <<'EOF'
           #!/bin/sh
-          exec /usr/bin/node /usr/local/lib/node_modules/npm/bin/npm-cli.js "$@"
+          PATH=/usr/local/bin:/usr/bin:/bin
+          export PATH
+          exec /usr/local/bin/node /usr/local/lib/node_modules/npm/bin/npm-cli.js "$@"
           EOF
           sudo install -o root -g root -m 0755 /tmp/nexbridge-npm /usr/local/bin/npm
           npm_wrapper_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/local/bin/npm)"
-          npm_node_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/bin/node)"
+          npm_node_stat="$(sudo stat -c '%F|%U|%G|%a' /usr/local/bin/node)"
           printf 'TRUSTED_NPM=%s\nTRUSTED_NODE=%s\n' "$npm_wrapper_stat" "$npm_node_stat"
           [[ "$npm_wrapper_stat" == "regular file|root|root|755" ]]
           [[ "$npm_node_stat" == "regular file|root|root|755" ]]

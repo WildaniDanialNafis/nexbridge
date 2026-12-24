@@ -31,7 +31,7 @@ jobs:
           [[ "$sudo_rs" == 0.2.13-0ubuntu1.3 ]]
           [[ "$sudo_owner" == sudo-rs:* ]]
           [[ -u "$sudo_path" ]]
-          systemctl is-system-running --wait || true
+          systemctl is-system-running || true
           test -d /run/systemd/system
           echo "HOST_PREREQUISITES=PASS"
 

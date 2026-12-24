@@ -31,7 +31,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-NoNewPrivileges=yes
+# Do not set NoNewPrivileges on the Executor service itself:
+# the fixed root-owned helper must cross the sudo boundary to create system scopes.
+# Each command scope independently enforces NoNewPrivileges=yes and PrivateUsers=yes.
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

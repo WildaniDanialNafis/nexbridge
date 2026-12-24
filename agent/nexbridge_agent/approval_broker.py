@@ -226,6 +226,7 @@ class OwnerApprovalBroker:
             f"source generation: {workspace.source_generation}\\n"
             f"package.json SHA-256: {snapshot_script.package_json_sha256}\\n"
             f"workspace ID: {workspace.workspace_id}\\n"
+            "publication: only a completed run publishes workspace changes to the project source; failed or stopped runs are not published and their workspace is retained.\\n"
             f"approval fingerprint: {request.command_sha256}"
         )
         if len(rendered.encode("utf-8")) > _MAX_PROMPT_COMMAND_BYTES:

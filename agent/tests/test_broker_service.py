@@ -101,6 +101,8 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             self.assertNotIn("source script must not be displayed", prompt_command)
             self.assertIn("snapshot SHA-256: " + "a" * 64, prompt_command)
             self.assertIn("package.json SHA-256: " + "c" * 64, prompt_command)
+            self.assertIn("completed run publishes workspace changes to the project source", prompt_command)
+            self.assertIn("failed or stopped runs are not published", prompt_command)
             rpc = execute.await_args.kwargs["rpc"]
             self.assertEqual(rpc["operation"], "package_script")
             self.assertEqual(rpc["argv"], ["/usr/bin/npm", "run", "build"])

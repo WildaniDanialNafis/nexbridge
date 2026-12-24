@@ -225,7 +225,13 @@ class WorkspacePackageScriptController:
         identity: WorkspaceProcessIdentity | None = None,
     ) -> dict[str, object]:
         execution_status = result.get("status")
-        if execution_status not in {"completed", "failed", "stopped"}:
+        if execution_status in {"failed", "stopped"}:
+            enriched = dict(result)
+            enriched["execution_status"] = execution_status
+            enriched["publication_status"] = "not_published"
+            enriched["workspace_retained"] = True
+            return enriched
+        if execution_status != "completed":
             enriched = dict(result)
             enriched["execution_status"] = execution_status
             enriched["publication_status"] = "pending"
@@ -235,7 +241,10 @@ class WorkspacePackageScriptController:
         if existing.get("publication_status") in {"published", "committed", "conflict"}:
             enriched = dict(result)
             enriched["execution_status"] = execution_status
-            enriched["publication_status"] = existing["publication_status"]
+            enriched["publication_status"] = (
+                "published" if existing["publication_status"] == "committed"
+                else existing["publication_status"]
+            )
             enriched["publication_transaction_id"] = transaction_id
             return enriched
         verified_identity = identity or self._verified_identity(workspace)

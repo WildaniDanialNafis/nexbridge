@@ -18,12 +18,14 @@ class ProductionEntryPointGuardTest(unittest.TestCase):
             AGENT_SOURCE,
         )
 
-    def test_execution_guard_runs_before_manager_or_relay_startup(self):
-        guard_call = AGENT_SOURCE.index(
-            "validate_execution_target(base_url, execution_mode)"
-        )
+    def test_execution_guard_runs_after_complete_broker_validation_and_before_startup(self):
+        guard_call = AGENT_SOURCE.index("validate_execution_target(")
+        broker_allowlist = AGENT_SOURCE.index('parse_project_names(os.environ.get("NEXBRIDGE_BROKER_PROJECTS", ""))')
+        metadata_mount = AGENT_SOURCE.index("validate_agent_metadata_mount(")
         manager_creation = AGENT_SOURCE.index("manager = ProcessManager(")
         relay_connect = AGENT_SOURCE.index("async with connect(")
+        self.assertLess(broker_allowlist, guard_call)
+        self.assertLess(metadata_mount, guard_call)
         self.assertLess(guard_call, manager_creation)
         self.assertLess(guard_call, relay_connect)
 

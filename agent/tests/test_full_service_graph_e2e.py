@@ -714,6 +714,12 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         ))
         self.assertTrue(started.get("ok"), started)
         process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        marker_deadline = time.monotonic() + 5
+        while time.monotonic() < marker_deadline and not (workspace_path / "stopped-marker").exists():
+            time.sleep(0.02)
+        self.assertTrue((workspace_path / "stopped-marker").is_file())
         stopped = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,
             broker_uid=os.getuid(),

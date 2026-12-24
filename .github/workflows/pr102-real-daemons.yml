@@ -20,8 +20,8 @@ jobs:
           set -euo pipefail
           . /etc/os-release
           kernel_base="$(uname -r | cut -d- -f1)"
-          systemd_version="$(dpkg-query -W -f='%{Version}' systemd)"
-          sudo_rs="$(dpkg-query -W -f='%{Version}' sudo-rs)"
+          systemd_version="$(dpkg-query -W -f='${Version}' systemd)"
+          sudo_rs="$(dpkg-query -W -f='${Version}' sudo-rs)"
           sudo_path="$(readlink -f "$(command -v sudo)")"
           sudo_owner="$(dpkg-query -S "$sudo_path")"
           printf 'Ubuntu=%s %s\nKernel=%s (%s)\nsystemd=%s\nsudo-rs=%s\nsudo=%s -> %s (%s)\n' "$ID" "$VERSION_ID" "$(uname -r)" "$kernel_base" "$systemd_version" "$sudo_rs" "$(command -v sudo)" "$sudo_path" "$sudo_owner"

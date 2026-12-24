@@ -17,6 +17,26 @@ Buka URL LAN yang dicetak launcher dari HP dan laptop pada Wi-Fi yang sama. Biar
 
 Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 
+## Local Staging Agent (Ubuntu)
+
+Untuk menghubungkan Agent lokal ke Dashboard/Relay Staging, gunakan launcher khusus Staging:
+
+```bash
+cd agent
+cp .env.example .env
+chmod 600 .env
+```
+
+Isi `NEXBRIDGE_AGENT_TOKEN` di `agent/.env`, lalu jalankan:
+
+```bash
+./run.sh
+```
+
+Launcher memvalidasi mode dan hostname Relay Staging, mencegah sesi Agent duplikat untuk device ID yang sama, menyiapkan virtualenv/dependencies, dan menjalankan Agent dengan Landlock preflight. Panduan lengkap: [agent/STAGING-QUICKSTART.md](agent/STAGING-QUICKSTART.md).
+
+**Batas arsitektur:** Staging memakai eksekusi lokal Agent yang dibatasi Landlock. Staging tidak memerlukan Project Store, Broker, atau Executor systemd Production. Jangan mengaktifkan layanan Production untuk memperbaiki Staging.
+
 ## Fitur v0.3.4
 
 - Dashboard melakukan status handshake eksplisit dan polling status Agent setiap 3 detik selama WebSocket aktif (dan melanjutkan polling saat Agent offline).

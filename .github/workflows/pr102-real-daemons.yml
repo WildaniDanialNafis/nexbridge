@@ -37,7 +37,7 @@ jobs:
           printf 'Ubuntu=%s %s\nKernel=%s (%s)\nsystemd=%s\nsudo-rs=%s\nsudo=%s -> %s (%s)\n' "$ID" "$VERSION_ID" "$(uname -r)" "$kernel_base" "$systemd_version" "$sudo_rs" "$(command -v sudo)" "$sudo_path" "$sudo_owner"
           [[ "$ID" == ubuntu && "$VERSION_ID" == 26.04 ]]
           [[ "$kernel_base" == 7.0.0 ]]
-          [[ "$systemd_version" == 259.* ]]
+          [[ "$systemd_version" == 259.5-0ubuntu3.4 ]]
           [[ "$sudo_rs" == 0.2.13-0ubuntu1.3 ]]
           [[ "$sudo_owner" == sudo-rs:* ]]
           [[ -u "$sudo_path" ]]

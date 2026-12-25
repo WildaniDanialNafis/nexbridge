@@ -246,6 +246,8 @@ The compile step is configured with `if: always()` after dependency installation
 | RELAY-008 | High | Disconnect, reconnect and duplicate connection behavior leave no stale routing entry | `tests/worker-runtime.test.mjs::RELAY-008` verifies stale Agent replacement, close code 1012, no false offline transition, routing to the replacement session, and offline status after its final disconnect. |
 | RELAY-009 | High | One disconnected client cannot interrupt unrelated devices or sessions | Multi-device integration tests |
 | RELAY-010 | High | Bridge URL resolution, request ID generation and LAN address selection handle boundary inputs | Existing bridge unit tests; expand where needed |
+| RELAY-011 | Critical | Agent authentication accepts the configured bearer token over the WebSocket upgrade without exposing it in the URL | `tests/worker-runtime.test.mjs::RELAY-011` verifies a valid Agent bearer token receives HTTP 101. |
+| RELAY-012 | High | Agent authentication rejects an invalid bearer token during the WebSocket upgrade | `tests/worker-runtime.test.mjs::RELAY-012` verifies an invalid Agent bearer token receives HTTP 401. |
 
 ## M. Cross-component end-to-end workflows
 

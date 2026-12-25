@@ -146,7 +146,13 @@ const worker = {
     }
 
     const role = url.searchParams.get("role");
-    const token = url.searchParams.get("token") ?? "";
+    const authorization = request.headers.get("Authorization") ?? "";
+    const bearer = authorization.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
+    const queryToken = url.searchParams.get("token") ?? "";
+    // Agent credentials are sent in the Authorization header to avoid putting
+    // long-lived secrets in URLs and access logs. Keep query-token compatibility
+    // for existing Agent deployments while Dashboard auth remains unchanged.
+    const token = role === "agent" ? (bearer || queryToken) : role === "dashboard" ? queryToken : "";
     const expected = role === "agent" ? env.AGENT_TOKEN : role === "dashboard" ? env.DASHBOARD_TOKEN : "";
     if (!expected || token.length !== expected.length || token !== expected) {
       console.warn(`[NexBridge] WebSocket authentication rejected: role=${role || "missing"}, device=${match[1]}`);

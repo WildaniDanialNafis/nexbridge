@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "registry_version": "1.0.4",
-  "matrix_blob_sha": "4024eb6d7892d2b2fcc3072cdeacf5b9b5936708ba17c714fddc5d6f7881f877",
+  "registry_version": "1.0.5",
+  "matrix_blob_sha": "993c8b2120218fb3201bac4fe13d0aad72cd07e402c5e3b4e874d86bc773742d",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -4035,6 +4035,60 @@
         }
       ],
       "required_for_test_go": true
+    },
+    {
+      "test_id": "RELAY-011",
+      "priority": "Critical",
+      "requirement": "Agent authentication accepts the configured bearer token over the WebSocket upgrade without exposing it in the URL",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-011-worker-bearer-auth",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-011 Worker accepts Agent bearer token authentication",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-011 Worker accepts Agent bearer token authentication",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-011.valid-agent-bearer-token",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "RELAY-012",
+      "priority": "High",
+      "requirement": "Agent authentication rejects an invalid bearer token during the WebSocket upgrade",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Worker runtime assertion with explicit Test ID title; exact candidate-SHA JUnit and collection evidence determines result.",
+      "mappings": [
+        {
+          "mapping_id": "relay-012-worker-bearer-auth",
+          "kind": "automated",
+          "test_path": "tests/worker-runtime.test.mjs",
+          "test_selector": "RELAY-012 Worker rejects an invalid Agent bearer token",
+          "command": "npm run test:worker:runtime",
+          "ci_job": "worker-runtime",
+          "report_path": "test-results/worker-runtime-junit.xml",
+          "report_identity": "test RELAY-012 Worker rejects an invalid Agent bearer token",
+          "layer": "L3",
+          "environment": "github-hosted ubuntu-24.04 with local Wrangler Worker runtime",
+          "evidence_format": "junit",
+          "assertion_id": "relay-012.invalid-agent-bearer-token",
+          "requires_real_services": true,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
     }
   ],
   "scopes": [
@@ -4184,6 +4238,8 @@
         "RELAY-008",
         "RELAY-009",
         "RELAY-010",
+        "RELAY-011",
+        "RELAY-012",
         "E2E-001",
         "E2E-002",
         "E2E-003",
@@ -4418,7 +4474,9 @@
         "RELAY-007",
         "RELAY-008",
         "RELAY-009",
-        "RELAY-010"
+        "RELAY-010",
+        "RELAY-011",
+        "RELAY-012"
       ]
     },
     {
@@ -4584,6 +4642,8 @@
         "RELAY-008",
         "RELAY-009",
         "RELAY-010",
+        "RELAY-011",
+        "RELAY-012",
         "E2E-001",
         "E2E-002",
         "E2E-003",

@@ -1,0 +1,4 @@
+RESULT=BLOCKED
+REASON=Non-interactive sudo is unavailable
+LOG_DIR=/home/nafis/Downloads/nexbridge/nexbridge-pr102-acceptance-20261225T042658Z
+CGROUP_LOG=/home/nafis/Downloads/nexbridge/nexbridge-pr102-acceptance-20261225T042658Z/cgroup-diagnostics.txt

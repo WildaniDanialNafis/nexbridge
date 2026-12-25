@@ -1,0 +1,16 @@
+BASELINE=PASS
+UBUNTU=ubuntu 26.04
+UBUNTU_PRETTY_NAME=Ubuntu 26.04.1 LTS
+KERNEL_BASE=7.0.0
+SYSTEMD=259.9-0ubuntu0.1
+SUDO_RS=0.2.13-0ubuntu1.3
+SUDO_PATH=/usr/lib/cargo/bin/sudo
+KERNEL_FLAVOR_LIMITATION=generic and Azure flavor/ABI differences accepted when kernel base is 7.0.0
+ACCEPTANCE_COMMAND=sudo -n bash /usr/local/libexec/nexbridge-real-daemon-acceptance
+ACCEPTANCE_STARTED=2026-12-25T04:27:21Z
+ACCEPTANCE_EXIT_CODE=127
+COMMAND_LOG=/home/nafis/Downloads/nexbridge/nexbridge-pr102-acceptance-20261225T042721Z/acceptance-command.log
+RESULT=FAIL
+RESULT=FAIL
+EXIT_CODE=127
+CGROUP_LOG=/home/nafis/Downloads/nexbridge/nexbridge-pr102-acceptance-20261225T042721Z/cgroup-diagnostics.txt

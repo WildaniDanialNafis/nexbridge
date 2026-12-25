@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import os from "node:os";
 
 const root = process.cwd();
 const python = existsSync(path.join(root, "agent", ".venv", "bin", "python"))
@@ -93,6 +94,52 @@ test("QUAL-007 Generated test artifacts and logs contain no recognizable secret 
   for (const file of candidates) {
     const body = await readFile(file, "utf8");
     for (const pattern of secretPatterns) assert.doesNotMatch(body, pattern, "Secret-like material found in " + path.relative(root, file));
+  }
+});
+
+test("Staging launcher bootstraps a private env file and rejects symlinks", async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "nexbridge-staging-launcher-"));
+  const home = path.join(temporary, "home");
+  const agent = path.join(temporary, "agent");
+  try {
+    await mkdir(agent, { recursive: true });
+    await mkdir(home, { recursive: true });
+    const launcher = path.join(agent, "run.sh");
+    const example = path.join(agent, ".env.example");
+    await Promise.all([
+      copyFile(path.join(root, "agent", "run.sh"), launcher),
+      copyFile(path.join(root, "agent", ".env.example"), example),
+    ]);
+    await chmod(launcher, 0o755);
+    const firstRun = spawnSync("bash", [launcher], {
+      cwd: agent,
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+      timeout: 15_000,
+    });
+    assert.ifError(firstRun.error);
+    assert.equal(firstRun.status, 0, firstRun.stdout + firstRun.stderr);
+    assert.equal((await lstat(path.join(home, "Downloads"))).isDirectory(), true);
+    const envFile = path.join(agent, ".env");
+    const envInfo = await lstat(envFile);
+    assert.equal(envInfo.isFile(), true);
+    assert.equal(envInfo.mode & 0o777, 0o600);
+    assert.equal(await readFile(envFile, "utf8"), await readFile(example, "utf8"));
+    assert.equal(existsSync(path.join(agent, ".venv")), false);
+
+    await rm(envFile);
+    await symlink(".env.example", envFile);
+    const symlinkRun = spawnSync("bash", [launcher], {
+      cwd: agent,
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+      timeout: 15_000,
+    });
+    assert.ifError(symlinkRun.error);
+    assert.notEqual(symlinkRun.status, 0);
+    assert.match(symlinkRun.stderr, /symbolic link/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
   }
 });
 

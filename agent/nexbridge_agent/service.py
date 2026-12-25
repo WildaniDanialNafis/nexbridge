@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .approval import LocalApprovalGate
+from .approval import OwnerBrokerApprovalGate
 from .approval_protocol import Ed25519GrantSigner, Ed25519GrantVerifier
 from .broker_service import OwnerBrokerServer
 from .executor_service import ExecutorUnixServer
@@ -436,7 +436,7 @@ def run_broker(env: dict[str, str] | None = None) -> None:
         executor_uid=config["executor_uid"],
         granted_root=config["project_root"],
         granted_projects=config["projects"],
-        prompt=LocalApprovalGate(),
+        prompt=OwnerBrokerApprovalGate(),
         authority=authority,
         project_store_client=project_store_client,
         state_dir=Path.home() / ".local/state/nexbridge/broker",

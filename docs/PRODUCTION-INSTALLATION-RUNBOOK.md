@@ -2,8 +2,8 @@
 
 Status: **operator procedure; not an installer. Production remains NO-GO until target-host installation and functional verification are complete. Sections 13–17 below supersede conflicting earlier instructions.**
 
-Target baseline: PR #99 merge commit `27bd2422fea29981628876088cf8efbce1f908c44456e3d52db6a834a4327bf8`.
-The owner reports the 151/151 evidence ledger, HOST-001..HOST-010, and a successful host `PrivateUsers=yes` scope test for this baseline. Re-run neither acceptance nor deployment as part of reviewing this document.
+Target baseline: `main` at `f00c37ba4dfe2c33d11809b3740bdd462b6dd8fd01ed9240e05a245baf514935`.
+Historical evidence note: the earlier 151/151 ledger, HOST-001..HOST-010 results, and host `PrivateUsers=yes` scope test were collected against the PR #99 baseline. They are not acceptance evidence for `f00c37ba` or this change, and they did not verify the installed sudo-rs command path.
 
 This runbook describes the existing Agent, Owner Broker, Project Store, Executor, identity bootstrap, and systemd templates. It deliberately identifies missing provisioning pieces. It does not create host state, generate secrets in CI, or authorize activation by itself.
 
@@ -253,6 +253,118 @@ Installation is blocked until all of these are explicitly verified on the target
 
 This runbook does not close Issue #100 and does not authorize deployment or production exposure.
 
+## 12.1 Executor service, sudo, and command-path verification
+
+The Executor service has exactly four bounding capabilities and no ambient capabilities:
+
+- `CAP_SETUID`: sudo-rs enters root identity and restores the saved caller identity.
+- `CAP_SETGID`: sudo-rs performs its group identity setup/restoration.
+- `CAP_SYS_PTRACE`: the fixed helper inspects the Executor's `/proc/<pid>/fd/<n>`, `/proc/<pid>/stat`, and launcher process metadata while `ProtectProc=invisible` is active.
+- `CAP_DAC_READ_SEARCH`: required by the observed host permissions. Project Store owns `/var/lib/nexbridge-project-store` and its `workspaces` and `workspace-records` directories as mode `0700`. The root helper must traverse those directories and read the immutable workspace ownership record. The host reproduced read denial with the first three capabilities and successful read/search after adding this capability.
+
+**Capability risks:** `CAP_SYS_PTRACE` is broader than the helper's immediate use: in the service PID namespace it can permit inspection (and, subject to kernel/LSM checks, manipulation) of other processes. The helper uses it only to validate the Executor's `/proc/<pid>/fd/<n>` and process metadata; a compromised helper would have a much wider process-inspection boundary. `CAP_DAC_READ_SEARCH` bypasses discretionary file-read and directory-read/search checks and also authorizes `open_by_handle_at(2)` when a valid mount FD and file handle are available. A compromised helper could therefore read/traverse additional DAC-protected objects on visible mounts. It does not grant file writes, permission changes, or ownership changes; it does not override read-only mounts, `InaccessiblePaths`, systemd mount namespaces, or other LSM policy. These are accepted, narrowly bounded risks of the fixed root helper, not claims that the capabilities are path-scoped by the kernel. The helper must continue to use fixed paths, strict ownership/mode/ACL checks, no-follow opens, bounded records, and the explicit project allowlist. Do not add `CAP_DAC_OVERRIDE`, `CAP_CHOWN`, `CAP_FOWNER`, `CAP_SYS_ADMIN`, or ambient capabilities.
+
+The Executor service deliberately keeps `NoNewPrivileges` unset so the root-owned setuid sudo-rs executable can cross the fixed helper boundary. The command scope, not the Executor service, applies `NoNewPrivileges=yes` and `PrivateUsers=yes`. Agent remains separate: `NoNewPrivileges=yes`, empty capability bounding set, and no sudo/helper path.
+
+### Root-helper operation and permission audit
+
+Reviewed line-by-line against `agent/packaging/nexbridge-executor-sandbox` at this PR head. Capability names below refer to the Executor service bounding set inherited by sudo-rs and the root helper. No operation in this helper requires a DAC-bypass write capability.
+
+| Helper code / operation | Filesystem, `/proc`, or systemd access | Required capability and path contract |
+|---|---|---|
+| `_read_root_policy` (87–138) | `/etc/nexbridge` metadata/ACL; opens and reads `/etc/nexbridge/executor-sandbox.json` | No added capability: root:root parent directory, not group/world writable; policy root:root `0600`, single link, no extended ACL. Read-only. |
+| `_canonical_directory` (140–152) | Resolves and stats configured workspace and records directories | `CAP_DAC_READ_SEARCH` for Project-Store-owned `0700` ancestors/directories. Store root, workspace root, and records root must be canonical real directories, Project-Store UID, mode `0700`, no extended ACL. |
+| `_read_workspace_record` (154–193) | `lstat`, ACL xattrs, open/read/fstat immutable JSON under `workspace-records/<workspace-id>.json` | `CAP_DAC_READ_SEARCH` to traverse `/var/lib/nexbridge-project-store` and `workspace-records` mode `0700`; record itself Project-Store-owned regular file, mode `0400`, one link, max 4096 bytes, no extended ACL. No write. |
+| `_pin_workspace` (195–268) | NSS account/group lookup; `stat/readlink/open` on `/proc/<Executor PID>/fd/<n>`; stats Project Store roots and workspace; opens pinned FD | `CAP_SYS_PTRACE` for cross-UID Executor proc-FD inspection under `ProtectProc=invisible`; `CAP_DAC_READ_SEARCH` for Project Store `0700` path traversal and metadata reads. Workspace must be Project-Store-owned, `nexbridge-workspace`-group-owned, mode `0770`, no extended ACL. Pinned FD is passed onward; no path write. |
+| `_trusted_executable` (270–288) | Resolves/stats/checks execute permission for Python, systemd-run, systemctl, and requested command | No added capability: executable must be root-owned, non-group/world-writable regular file beneath the fixed trusted system directories and executable by root. Paths must remain visible/readable/executable under `ProtectSystem`/`ProtectHome`. |
+| `_build_scope` (290–338) | Validates argv/package root; constructs `/proc/<helper-pid>/fd/<n>` bind source; invokes `/usr/bin/systemd-run --system --wait --pipe` with fixed properties | `CAP_SYS_PTRACE` supports the proc-FD inspection boundary. transient service creation is performed by the system manager over the system bus; no `CAP_SYS_ADMIN` or direct cgroup write is required. Package root must be canonical root-owned non-writable directory. `/proc` must expose the helper's own FD; `AF_UNIX` remains allowed. |
+| `_registry_directory` / `_registry_path` (340–359) | `lstat` and ACL check on `/var/lib/nexbridge/executor-sandbox-scopes` | No DAC capability: registry must be pre-created root:root `0700`, no extended ACL. Unit must retain the exact `ReadWritePaths=/var/lib/nexbridge/executor-sandbox-scopes` exception beneath `ProtectSystem=strict`. |
+| `_process_start_time` / `_launcher_is_pending` (361–399) | Reads `/proc/<pid>/stat`, stats launcher PID and compares start time | `CAP_SYS_PTRACE` for proc metadata not visible under `ProtectProc=invisible`; proc must remain mounted with `ProcSubset=pid`. A vanished PID is treated as finished; unreadable live metadata fails closed. |
+| `_register_scope` (402–440) | Creates/writes/fsyncs a root-owned JSON registration and fsyncs registry directory | No DAC capability: helper EUID 0 owns registry; `ReadWritePaths` must make registry writable despite `ProtectSystem=strict`. Directory `0700`; new file `0600`; exclusive/no-follow creation. |
+| `_read_scope_registration` / `_read_registered_scope` (443–531) | Reads registration file, validates inode/owner/mode/link count/content | No DAC capability: root-owned registry `0700`, records root-owned `0600`, no symlink, one link, bounded size. |
+| `_scope_properties` (533–564) | Runs `systemctl show` to query unit load state and properties over system manager IPC | No Linux capability beyond retained root execution. `systemctl` must be root-owned/executable; system bus AF_UNIX access must remain available. System manager performs privileged unit inspection. |
+| `_verify_scope_cgroup` / `_scope_is_empty` (566–597) | Reads `/sys/fs/cgroup/system.slice/.../cgroup.events` and validates cgroup path components | No added capability: root may read the cgroup hierarchy. `ProtectControlGroups=yes` may keep it read-only; helper only reads. Keep `/sys/fs/cgroup` visible. No direct cgroup writes. |
+| `_remove_scope_registration` (600–610) | Unlinks registration and fsyncs registry directory | No DAC-bypass write capability: root owns registry; exact registry path must be writable via `ReadWritePaths`. Parent `0700`, file root-owned. |
+| `_systemctl_action` (613–628) | Calls `systemctl kill/stop` through system manager | No `CAP_KILL` or `CAP_SYS_ADMIN`: systemd PID 1 performs signal delivery and unit stop. Root helper only requests the operation over system manager IPC. |
+| `_scope_populated`, `_verify_registered_scope_properties` (630–660) | Combines systemctl metadata with cgroup read-only checks and NSS group lookup | No added capability; same system-bus and read-only cgroup requirements above. |
+| `_stop_registered_scope` / `_stop_scope` (662–758) | Queries scope; checks launcher `/proc`; reads cgroup events; requests TERM/KILL/stop via systemctl; removes registration | `CAP_SYS_PTRACE` only for pending launcher proc metadata. Registry removal requires the explicit writable registry path. Systemd manager performs signals and stop; no `CAP_KILL`, `CAP_SYS_ADMIN`, or DAC write bypass. |
+| `_reconcile_scopes` (760–787) | Enumerates registry; reads each JSON registration; may inspect launcher `/proc`, query/stop scopes, remove stale records | No Project Store DAC capability is needed on this branch: it does not open workspace or ownership-record paths. `CAP_SYS_PTRACE` is needed for recorded launcher `/proc/<pid>/stat`; root-owned `0700` registry must be readable and writable through the unit's registry exception. systemd manager handles scope actions. |
+| `main` dispatch (790–884) | `--workspace`: pin + ownership record + registry write + systemd-run/exec; `--stop`: pin without ownership-record read + registry/cgroup/systemd stop; `--reconcile`: registry scan + proc/systemd cleanup; `--verify`: creates a marker in Executor-private `/tmp` and runs a disposable scope | `--workspace` requires all listed workspace, record, proc, registry, systemd and package paths. `--stop` still stats Project Store roots and inspects the live Executor FD, so retains `CAP_DAC_READ_SEARCH` and `CAP_SYS_PTRACE`; it skips reading the ownership-record file. `--reconcile` needs registry/proc/systemd only, not Project Store access. `--verify` needs writable Executor-private `/tmp`, plus the child scope's `/workspace` and private `/tmp` writable paths. |
+
+The table distinguishes Linux capabilities from path permissions and system-manager authority. `CAP_DAC_READ_SEARCH` does not repair a missing mount or a systemd read-only/inaccessible path. `ReadWritePaths` is needed for registry writes; `CAP_DAC_READ_SEARCH` is needed for Project Store's `0700` read/search checks. `CAP_SYS_PTRACE` does not grant ordinary filesystem DAC access. The host reproduction directly established the first distinction for `workspace-records`; the remaining path/namespace combination still requires the exact-host functional test.
+
+The helper inherits the Executor service's mount and proc restrictions. Keep `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `ProtectControlGroups=yes`, `InaccessiblePaths=/srv/nexbridge/projects`, `ProtectProc=invisible`, and `ProcSubset=pid`. The helper does not need source-tree access. Its only persistent write is the scope registry, which must be explicitly writable through `ReadWritePaths`. Do not widen that path to all of `/var/lib`.
+
+### Read-only host inspection
+
+Run on the target host after installation; these commands do not edit service configuration:
+
+```bash
+sudo systemd-analyze verify \
+  /etc/systemd/system/nexbridge-agent.service \
+  /etc/systemd/system/nexbridge-executor.service \
+  /etc/systemd/system/nexbridge-project-store.service
+
+sudo systemctl show nexbridge-executor.service \
+  -p User -p Group -p SupplementaryGroups \
+  -p CapabilityBoundingSet -p AmbientCapabilities -p NoNewPrivileges \
+  -p ProtectSystem -p ProtectProc -p ProcSubset \
+  -p InaccessiblePaths -p ReadWritePaths
+
+sudo stat -c '%n uid=%u gid=%g mode=%a' \
+  /run/nexbridge-executor \
+  /var/lib/nexbridge-project-store \
+  /var/lib/nexbridge-project-store/workspaces \
+  /var/lib/nexbridge-project-store/workspace-records \
+  /var/lib/nexbridge/executor-sandbox-scopes
+sudo getfacl -cp \
+  /run/nexbridge-executor \
+  /var/lib/nexbridge-project-store \
+  /var/lib/nexbridge-project-store/workspaces \
+  /var/lib/nexbridge-project-store/workspace-records \
+  /var/lib/nexbridge/executor-sandbox-scopes
+
+sudo journalctl -u nexbridge-executor.service -b --no-pager
+```
+
+Expected: Executor runtime directory is service-owned, group `nexbridge-executor-rpc`, mode `0750`; Project Store root/workspaces/workspace-records are Project-Store-owned mode `0700`; scope registry is root-owned mode `0700`; unit reports exactly the four capabilities above, empty ambient capabilities, `ProtectSystem=strict`, `ProtectProc=invisible`, and `ProcSubset=pid`. `RuntimeDirectoryGroup=` must not appear.
+
+### Functional host acceptance (operator-triggered)
+
+Static checks and `systemd-analyze verify` do not prove sudo-rs can execute under the actual service capability bounding set, nor that the helper can write its registry and inspect a live Executor FD. After reviewing this PR and during an approved host test window:
+
+1. Start/restart the installed Executor through the normal service procedure. Confirm startup and the fixed-helper sudo policy preflight succeed in the Executor journal.
+2. Through the normal Owner Broker approval flow, run one harmless package script in an already allowlisted project and keep it running briefly.
+3. While it is running, inspect the new registration and scope:
+
+```bash
+sudo find /var/lib/nexbridge/executor-sandbox-scopes \
+  -maxdepth 1 -type f -name '*.json' -printf '%f\n'
+PROCESS_ID='<process-id>'
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.service" \
+  -p LoadState -p ActiveState -p ControlGroup -p User -p Group -p KillMode
+sudo journalctl -u nexbridge-executor.service -b --no-pager
+```
+
+4. Stop the approved process through the normal Broker flow. Confirm the scope becomes inactive/not-found and its registration file is removed:
+
+```bash
+test ! -e "/var/lib/nexbridge/executor-sandbox-scopes/$PROCESS_ID.json"
+sudo systemctl show "nexbridge-workspace-$PROCESS_ID.service" \
+  -p LoadState -p ActiveState -p ControlGroup
+```
+
+A successful real command start demonstrates sudo-rs crossed the unit's capability boundary, the helper accessed the live Executor `/proc` descriptor, read the Project Store ownership record despite its `0700` directory, and wrote the scope registry. A successful stop demonstrates proc/cgroup verification, system-manager termination, and registry cleanup. `--reconcile` must be reviewed as an operational cleanup action; do not invoke it as a diagnostic because it may stop registered scopes.
+
+### Why CI and previous host acceptance did not catch this
+
+- Unit tests checked the Executor socket's mode/GID when binding an already-created temporary directory; they did not create the systemd `RuntimeDirectory` or validate the installed unit's directive support.
+- CI did not run the installed `nexbridge-executor.service` under sudo-rs 0.2.13 with its exact `CapabilityBoundingSet=` or the Project Store's actual `0700` workspace-records directory.
+- The trusted host fixture launches disposable workers with test-specific systemd properties. Its fail-closed case explicitly substitutes fixture `sudo`, `systemd-run`, and helper executables; it does not invoke the installed production helper.
+- HOST-010 verifies fail-closed propagation when the sandbox probe is rejected, not successful production command execution. The existing host cases cover identities, IPC, descriptors, Landlock, process lifecycle, and restart recovery, but not the complete installed service → sudo-rs → root helper → DAC-protected Project Store record → registry write → `/proc` FD pin → system-manager transient service path.
+
+Consequently, a green CI/host-acceptance ledger is not evidence that this particular installed command path works. The exact-host functional test above remains mandatory.
+
 ## 13. Source ACL: code-derived contract and manual grant
 
 Code reviewed: `ProjectStore.__init__`, source traversal, and publication in `agent/nexbridge_agent/project_store.py`, plus `validate_project_root` in `service_runtime.py`.
@@ -374,6 +486,8 @@ chmod 0550 "$MIRROR"
 
 Create all project entries before finalizing the mirror root mode. Do not copy source files other than `package.json`. If `package.json` or marker presence changes, rebuild the relevant entry with Agent stopped; there is no automatic sync.
 
+**Git feature limitation:** the metadata mirror intentionally contains no `.git` directory, Git index, refs, objects, or project source files. Consequently, Agent Git Status and Git Manager actions (status, diff, log, branch/remote listing, fetch, pull, push, stage, commit, and checkout) are unavailable for projects represented only by this mirror. The current Agent Git Status path reports that the folder is not a local Git repository; production Git operations must not be redirected to the metadata mirror or silently treated as successful. This is a documented limitation, not a request to add mirror synchronization or Git functionality.
+
 Verify owner/group/mode and no extended ACL:
 
 ```bash
@@ -441,7 +555,7 @@ All three should be inactive. Before removing helper authorization, reconcile re
 
 ```bash
 sudo -u nexbridge-executor sudo -n /usr/local/libexec/nexbridge-executor-sandbox --reconcile
-systemctl list-units --all 'nexbridge-workspace-*.scope' --no-legend
+systemctl list-units --all 'nexbridge-workspace-*.service' --no-legend
 ```
 
 Do not continue if any workspace scope remains active or state is ambiguous. Preserve `/var/lib/nexbridge/executor-sandbox-scopes`.

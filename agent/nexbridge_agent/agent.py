@@ -1307,12 +1307,11 @@ class ProcessManager:
                 await self.send({"type": "projects_list", "request_id": request_id, "projects": projects})
             elif kind == "list_processes":
                 if self.execution_mode == "production":
-                    projects = sorted(self.broker_projects) if self.broker_projects else [
-                        item.name for item in self.root.iterdir()
-                        if item.is_dir() and not item.is_symlink()
-                        and (item / "package.json").is_file()
-                        and not (item / "package.json").is_symlink()
-                    ]
+                    if not self.broker_projects:
+                        raise PermissionError(
+                            "Production process listing requires an explicit Broker project allowlist."
+                        )
+                    projects = sorted(self.broker_projects)
                     collected: dict[str, RemoteManagedProcess] = {}
                     for project_name in projects:
                         result = await self._request_remote_process(
@@ -1466,7 +1465,6 @@ async def run() -> None:
         raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
     execution_mode = os.environ.get("NEXBRIDGE_EXECUTION_MODE", "production").strip().lower()
-    validate_execution_target(base_url, execution_mode)
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
     token = os.environ["NEXBRIDGE_AGENT_TOKEN"]
     access_client_id = os.environ.get("NEXBRIDGE_ACCESS_CLIENT_ID", "").strip()
@@ -1496,8 +1494,16 @@ async def run() -> None:
     else:
         root = allowed_directory("development")
         await verify_sandbox(root)
-    if not base_url.startswith("wss://") and not base_url.startswith("ws://localhost") and not base_url.startswith("ws://127.0.0.1"):
-        raise RuntimeError("NEXBRIDGE_WS_URL must use wss:// (ws:// is allowed only for localhost testing).")
+    validate_execution_target(
+        base_url,
+        execution_mode,
+        broker_socket_name=broker_socket_name,
+        broker_uid=broker_uid,
+        broker_projects=broker_projects,
+        agent_uid=agent_uid if execution_mode == "production" else None,
+        executor_uid=executor_uid if execution_mode == "production" else None,
+        approval_gid=approval_gid if execution_mode == "production" else None,
+    )
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,

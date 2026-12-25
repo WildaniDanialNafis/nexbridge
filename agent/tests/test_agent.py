@@ -222,6 +222,35 @@ class ProcessManagerTest(unittest.IsolatedAsyncioTestCase):
         manager.approval_gate.approve.assert_not_awaited()
         await manager.shutdown()
 
+    async def test_production_direct_launcher_stays_blocked_with_complete_broker_config(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects={"sample-app"},
+        )
+        with patch("nexbridge_agent.agent.asyncio.create_subprocess_exec", new=AsyncMock()) as launch:
+            with self.assertRaisesRegex(RuntimeError, "Direct Agent subprocess execution is disabled"):
+                await manager._launch(
+                    "sample-app", ["/usr/bin/true"], "/usr/bin/true",
+                    "terminal", "terminal", "command-console",
+                )
+            launch.assert_not_awaited()
+        await manager.shutdown()
+
+    async def test_production_process_listing_fails_closed_without_project_allowlist(self):
+        manager = ProcessManager(
+            self.root, require_local_approval=True, sandbox_required=False,
+            execution_mode="production", broker_socket_name="@nexbridge-owner-broker-test",
+            broker_uid=os.getuid(), broker_projects=set(),
+        )
+        websocket = RecordingWebSocket()
+        manager.set_websocket(websocket)
+        with patch("nexbridge_agent.agent.request_process_rpc", new=AsyncMock()) as request:
+            await manager.handle(json.dumps({"type": "list_processes", "request_id": "empty-allowlist-list"}))
+            request.assert_not_awaited()
+        self.assertTrue(any(item.get("type") == "error" for item in websocket.messages))
+        await manager.shutdown()
+
     async def test_production_package_script_uses_broker_rpc_and_streams_executor_output(self):
         manager = ProcessManager(
             self.root, require_local_approval=True, sandbox_required=False,

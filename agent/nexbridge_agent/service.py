@@ -132,6 +132,24 @@ def _workspace_executor_config(env: dict[str, str]) -> dict[str, int | str]:
     }
 
 
+def _prepare_executor_socket_parent(parent: Path, *, expected_gid: int) -> None:
+    """Set the service-created socket directory to the Broker IPC group."""
+    info = parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or parent.is_symlink() or info.st_uid != os.geteuid():
+        raise PermissionError("Executor socket runtime directory must be a real service-owned directory.")
+    reject_extended_acl(parent, "Executor socket runtime directory")
+    if info.st_gid != expected_gid:
+        os.chown(parent, -1, expected_gid, follow_symlinks=False)
+    os.chmod(parent, 0o750, follow_symlinks=False)
+    verified = parent.lstat()
+    if (
+        verified.st_uid != os.geteuid()
+        or verified.st_gid != expected_gid
+        or stat.S_IMODE(verified.st_mode) != 0o750
+    ):
+        raise PermissionError("Executor socket runtime directory ownership or mode is invalid.")
+
+
 def run_executor(env: dict[str, str] | None = None) -> None:
     values = dict(os.environ if env is None else env)
     config = _workspace_executor_config(values)
@@ -152,6 +170,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     _require_group(workspace_gid, "workspace")
 
     socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
+    _prepare_executor_socket_parent(socket_path.parent, expected_gid=executor_rpc_gid)
     project_store_socket = _absolute_path(values, "NEXBRIDGE_PROJECT_STORE_SOCKET")
     project_store_executor_socket = _absolute_path(values, "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET")
     replay_db = _absolute_path(values, "NEXBRIDGE_EXECUTOR_REPLAY_DB")

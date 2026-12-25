@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from nexbridge_agent.approval_protocol import HMACGrantAuthority
-from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution
+from nexbridge_agent.broker_service import OwnerBrokerServer, request_execution, request_process_rpc
 from nexbridge_agent.project_store_client import BoundWorkspace, SnapshotScript
 from nexbridge_agent.executor_service import ExecutorRequestHandler, ExecutorUnixServer
 
@@ -101,6 +101,8 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             self.assertNotIn("source script must not be displayed", prompt_command)
             self.assertIn("snapshot SHA-256: " + "a" * 64, prompt_command)
             self.assertIn("package.json SHA-256: " + "c" * 64, prompt_command)
+            self.assertIn("completed run publishes workspace changes to the project source", prompt_command)
+            self.assertIn("failed or stopped runs are not published", prompt_command)
             rpc = execute.await_args.kwargs["rpc"]
             self.assertEqual(rpc["operation"], "package_script")
             self.assertEqual(rpc["argv"], ["/usr/bin/npm", "run", "build"])
@@ -136,6 +138,39 @@ class BrokerExecutorFlowTest(unittest.TestCase):
                     "argv": ["/usr/bin/npm", "run", "build"],
                     "operator_email": None,
                 }))
+
+    def test_git_status_process_rpc_is_rejected_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "grants"
+            root.mkdir()
+            broker = OwnerBrokerServer(
+                socket_name="@nexbridge-git-status-rpc-test",
+                agent_uid=os.getuid(),
+                executor_socket_name="@nexbridge-executor-git-status-test",
+                executor_uid=os.getuid(),
+                granted_root=root,
+                granted_projects={"sample"},
+                prompt=AutoApprovePrompt(),
+                authority=HMACGrantAuthority(b"q" * 32, "git-status-rpc-test"),
+            )
+            with patch("nexbridge_agent.broker_service.execute_process_rpc", new=AsyncMock()) as execute:
+                with self.assertRaisesRegex(ValueError, "action tidak dikenal"):
+                    asyncio.run(broker._process_rpc({
+                        "action": "git_status", "request_id": "git-status-disabled-001",
+                        "project": "sample", "process_id": "process_identifier_123456",
+                    }))
+                execute.assert_not_awaited()
+
+    def test_process_client_rejects_git_status_action(self):
+        with self.assertRaisesRegex(ValueError, "action tidak dikenal"):
+            asyncio.run(request_process_rpc(
+                socket_name="@nexbridge-unused-broker",
+                broker_uid=os.getuid(),
+                action="git_status",
+                request_id="git-status-client-disabled",
+                project="sample",
+                process_id="process_identifier_123456",
+            ))
 
     def test_broker_accepts_only_absolute_non_symlink_executor_socket_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

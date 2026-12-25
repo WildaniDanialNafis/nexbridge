@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -199,10 +200,42 @@ class ProjectStorePublicationTests(unittest.TestCase):
 
     def test_pub_008_execution_and_publication_statuses_are_independently_reported(self):
         """TEST-ID: PUB-008"""
-        result = self._publish(status="failed")
-        self.assertEqual(result["execution_status"], "failed")
+        result = self._publish(status="completed")
+        self.assertEqual(result["execution_status"], "completed")
         self.assertEqual(result["publication_status"], "published")
         self.assertRegex(result["workspace_digest"], r"^[0-9a-f]{64}$")
+
+    def test_failed_and_stopped_execution_cannot_publish(self):
+        for status in ("failed", "stopped"):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(PermissionError, "successfully completed"):
+                    self._publish(status=status)
+                self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
+
+    def test_concurrent_publication_is_idempotent_for_one_workspace_process(self):
+        self._close_workspace_fd()
+        barrier = threading.Barrier(4)
+
+        def publish(_index):
+            barrier.wait(timeout=5)
+            return self.store.publish_workspace(
+                workspace_id=self.workspace.workspace_id,
+                project_id=self.workspace.project_id,
+                snapshot_id=self.workspace.snapshot_id,
+                digest=self.workspace.digest,
+                source_generation=self.workspace.source_generation,
+                process_id=self.process_id,
+                executor_uid=os.getuid(),
+                execution_status="completed",
+                transaction_id=self.transaction_id,
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(publish, range(4)))
+        self.assertTrue(all(item["publication_status"] in {"published", "committed"} for item in results))
+        self.assertEqual(len(list(self.store.transactions_root.glob("*.json"))), 1)
+        self.assertEqual((self.source_root / "demo" / "main.txt").read_text(encoding="utf-8"), "after\n")
+        self.assertTrue((self.store.workspaces_root / self.workspace.workspace_id).is_dir())
 
     def test_pub_009_publication_rejects_unsafe_workspace_entries(self):
         """TEST-ID: PUB-009"""

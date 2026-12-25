@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import os
 import re
@@ -356,8 +357,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
                 "process_id": process_id,
             })
             status_before = receive_json(connection)
-        self.assertTrue(status_before.get("ok"), status_before)
-        self.assertIn("?? README.md", status_before.get("output", ""))
+        self.assertFalse(status_before.get("ok"), status_before)
+        self.assertEqual(status_before.get("error"), "ValueError")
+        self.assertEqual(_TEST_WORKSPACE_GIT_SCOPE_STOPS, [])
 
         git_path = shutil.which("git")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -375,21 +377,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertTrue(mutation.get("ok"), mutation)
         self.assertEqual(mutation.get("exit_code"), 0, mutation)
 
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(10)
-            connection.connect(_abstract_address(self.broker_socket_name))
-            send_json(connection, {
-                "action": "git_status",
-                "request_id": "full-service-e2e-git-status-0002",
-                "project": "demo",
-                "process_id": process_id,
-            })
-            status_after = receive_json(connection)
-        self.assertTrue(status_after.get("ok"), status_after)
-        self.assertIn("A  README.md", status_after.get("output", ""))
-        self.assertEqual(len(_TEST_WORKSPACE_GIT_SCOPE_STOPS), 3)
+        self.assertEqual(len(_TEST_WORKSPACE_GIT_SCOPE_STOPS), 1)
         self.assertEqual(
-            len({entry[2] for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS}), 3
+            len({entry[2] for entry in _TEST_WORKSPACE_GIT_SCOPE_STOPS}), 1
         )
         expected_workspace_identity = (
             workspace_path.stat().st_dev,
@@ -410,8 +400,10 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             operator_email="e2e@example.test",
         ))
         self.assertTrue(stopped.get("ok"), stopped)
-        self.assertEqual(stopped.get("publication_status"), "published")
-        self.assertTrue((project / "README.md").is_file())
+        self.assertEqual(stopped.get("publication_status"), "not_published")
+        self.assertTrue(workspace_path.is_dir())
+        self.assertTrue((workspace_path / "README.md").is_file())
+        self.assertFalse((project / "README.md").exists())
 
     def test_e2e_009_malformed_and_replayed_requests_fail_closed_across_services(self):
         """TEST-ID: E2E-009"""
@@ -709,7 +701,7 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         """TEST-ID: E2E-005"""
         (self.source / "demo" / "package.json").write_text(
             json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
-                "long": "node -e \"setTimeout(() => console.log('long-process-finished'), 30000)\""
+                "long": "node -e \"require('fs').writeFileSync('stopped-marker','retained'); setTimeout(() => console.log('long-process-finished'), 30000)\""
             }}),
             encoding="utf-8",
         )
@@ -725,6 +717,12 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         ))
         self.assertTrue(started.get("ok"), started)
         process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        marker_deadline = time.monotonic() + 5
+        while time.monotonic() < marker_deadline and not (workspace_path / "stopped-marker").exists():
+            time.sleep(0.02)
+        self.assertTrue((workspace_path / "stopped-marker").is_file())
         stopped = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,
             broker_uid=os.getuid(),
@@ -736,6 +734,9 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         ))
         self.assertTrue(stopped.get("ok"), stopped)
         self.assertEqual(stopped.get("status"), "stopped")
+        self.assertEqual(stopped.get("publication_status"), "not_published")
+        self.assertTrue(workspace_path.is_dir())
+        self.assertFalse((self.source / "demo" / "stopped-marker").exists())
         final = asyncio.run(request_process_rpc(
             socket_name=self.broker_socket_name,
             broker_uid=os.getuid(),
@@ -746,6 +747,86 @@ class FullServiceGraphE2ETest(unittest.TestCase):
             after_sequence=0,
         ))
         self.assertEqual(final.get("status"), "stopped")
+
+    def test_failed_process_read_does_not_publish_and_retains_workspace(self):
+        (self.source / "demo" / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "fail": "node -e \"require('fs').writeFileSync('failed-marker','retained'); process.exit(7)\""
+            }}), encoding="utf-8",
+        )
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="start",
+            request_id="full-service-e2e-failed-start-001", project="demo",
+            argv=[str(self.npm_path), "run", "fail"], operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        deadline = time.monotonic() + 20
+        item = None
+        while time.monotonic() < deadline:
+            listed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="list",
+                request_id=f"full-service-e2e-failed-list-{int(time.monotonic() * 1000)}", project="demo",
+            ))
+            item = next((entry for entry in listed.get("processes", []) if entry.get("process_id") == process_id), None)
+            if item is not None and item.get("status") == "failed":
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(item)
+        self.assertEqual(item.get("status"), "failed")
+        result = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="read",
+            request_id="full-service-e2e-failed-read-001", project="demo",
+            process_id=process_id, after_sequence=0,
+        ))
+        self.assertEqual(result.get("publication_status"), "not_published")
+        self.assertTrue(result.get("workspace_retained"))
+        self.assertTrue((workspace_path / "failed-marker").is_file())
+        self.assertFalse((self.source / "demo" / "failed-marker").exists())
+        self.assertEqual(list(self.project_store.transactions_root.glob("*.json")), [])
+
+    def test_source_change_after_snapshot_rejects_read_publication(self):
+        (self.source / "demo" / "package.json").write_text(
+            json.dumps({"name": "nexbridge-e2e", "version": "1.0.0", "scripts": {
+                "write": "node -e \"require('fs').writeFileSync('workspace-marker','workspace')\""
+            }}), encoding="utf-8",
+        )
+        self._start_graph()
+        started = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="start",
+            request_id="full-service-e2e-stale-start-001", project="demo",
+            argv=[str(self.npm_path), "run", "write"], operator_email="e2e@example.test",
+        ))
+        self.assertTrue(started.get("ok"), started)
+        process_id = started["process_id"]
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        workspace_path = self.store_root / "workspaces" / workspace.workspace_id
+        (self.source / "demo" / "README.md").write_text("owner-changed-after-snapshot\\n", encoding="utf-8")
+        deadline = time.monotonic() + 20
+        item = None
+        while time.monotonic() < deadline:
+            listed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="list",
+                request_id=f"full-service-e2e-stale-list-{int(time.monotonic() * 1000)}", project="demo",
+            ))
+            item = next((entry for entry in listed.get("processes", []) if entry.get("process_id") == process_id), None)
+            if item is not None and item.get("status") != "running":
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(item)
+        self.assertEqual(item.get("status"), "completed")
+        result = asyncio.run(request_process_rpc(
+            socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="read",
+            request_id="full-service-e2e-stale-read-001", project="demo",
+            process_id=process_id, after_sequence=0,
+        ))
+        self.assertEqual(result.get("publication_status"), "conflict")
+        self.assertEqual((self.source / "demo" / "README.md").read_text(encoding="utf-8"), "owner-changed-after-snapshot\\n")
+        self.assertTrue((workspace_path / "workspace-marker").is_file())
+        self.assertFalse((self.source / "demo" / "workspace-marker").exists())
 
     def test_auth_008_agent_never_receives_signing_key_or_raw_grant(self):
         """TEST-ID: AUTH-008"""
@@ -802,26 +883,37 @@ class FullServiceGraphE2ETest(unittest.TestCase):
         self.assertIsInstance(process_id, str)
 
         deadline = time.monotonic() + 20
-        observed = None
+        listed = None
+        item = None
         while time.monotonic() < deadline:
-            observed = asyncio.run(request_process_rpc(
-                socket_name=self.broker_socket_name,
-                broker_uid=os.getuid(),
-                action="read",
-                request_id=f"full-service-e2e-read-{int(time.monotonic() * 1000)}",
-                project="demo",
-                process_id=process_id,
-                after_sequence=0,
+            listed = asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="list",
+                request_id=f"full-service-e2e-list-{int(time.monotonic() * 1000)}", project="demo",
             ))
-            if observed.get("status") != "running":
+            item = next((entry for entry in listed.get("processes", []) if entry.get("process_id") == process_id), None)
+            if item is not None and item.get("status") != "running":
                 break
             time.sleep(0.05)
+        self.assertIsInstance(listed, dict)
+        self.assertEqual(item.get("status"), "completed", item)
 
-        self.assertIsInstance(observed, dict)
-        self.assertEqual(observed.get("status"), "completed", observed)
-        output = "\n".join(item["line"] for item in observed.get("lines", []))
-        self.assertIn("full-service-graph-e2e-ok", output)
-        self.assertEqual(observed.get("exit_code"), 0)
+        def read_completed(index):
+            return asyncio.run(request_process_rpc(
+                socket_name=self.broker_socket_name, broker_uid=os.getuid(), action="read",
+                request_id=f"full-service-e2e-concurrent-read-{index:02d}", project="demo",
+                process_id=process_id, after_sequence=0,
+            ))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            observed_results = list(pool.map(read_completed, range(2)))
+        for observed in observed_results:
+            self.assertEqual(observed.get("status"), "completed", observed)
+            self.assertIn(observed.get("publication_status"), {"published", "committed"}, observed)
+            output = "\\n".join(entry["line"] for entry in observed.get("lines", []))
+            self.assertIn("full-service-graph-e2e-ok", output)
+            self.assertEqual(observed.get("exit_code"), 0)
+        self.assertEqual(len(list(self.project_store.transactions_root.glob("*.json"))), 1)
+        workspace = self.broker_server._workspace_by_process_id[process_id]
+        self.assertTrue((self.store_root / "workspaces" / workspace.workspace_id).is_dir())
 
 
     def test_run_004_executor_consumes_project_store_descriptor_in_active_runtime(self):

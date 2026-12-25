@@ -2027,8 +2027,8 @@ class ProjectStore:
             raise ValueError("Publication process identity is invalid.")
         if type(executor_uid) is not int or executor_uid <= 0:
             raise ValueError("Publication Executor identity is invalid.")
-        if execution_status not in {"completed", "failed", "stopped"}:
-            raise PermissionError("Workspace publication requires a terminal Executor process state.")
+        if execution_status != "completed":
+            raise PermissionError("Workspace publication requires a successfully completed Executor process.")
         if not re.fullmatch(r"[0-9a-f]{64}", digest) or (workspace_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", workspace_digest)):
             raise ValueError("Publication digest is invalid.")
         with self._publication_lock:

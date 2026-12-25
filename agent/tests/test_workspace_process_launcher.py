@@ -67,7 +67,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
     def test_workspace_unit_name_matches_systemd_scope_suffix(self) -> None:
         self.assertEqual(
             workspace_process_launcher.workspace_unit_name("workspace_process_123456"),
-            "nexbridge-workspace-workspace_process_123456.scope",
+            "nexbridge-workspace-workspace_process_123456.service",
         )
     def test_startup_reconciliation_uses_only_the_fixed_root_helper(self) -> None:
         with patch(
@@ -296,7 +296,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             "executor_uid": 993,
             "workspace_dev": 1,
             "workspace_ino": 2,
-            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+            "unit_name": f"nexbridge-workspace-{process_id}.service",
             "launcher_pid": 1234,
             "launcher_start_time": 9876,
         }
@@ -325,7 +325,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             "executor_uid": 993,
             "workspace_dev": 1,
             "workspace_ino": 2,
-            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+            "unit_name": f"nexbridge-workspace-{process_id}.service",
             "launcher_pid": 1234,
             "launcher_start_time": 9876,
         }
@@ -355,7 +355,7 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
             "executor_uid": 993,
             "workspace_dev": 1,
             "workspace_ino": 2,
-            "unit_name": f"nexbridge-workspace-{process_id}.scope",
+            "unit_name": f"nexbridge-workspace-{process_id}.service",
         }
         missing = ("not-found", "", "", "", "", "", "")
         remove = MagicMock()
@@ -376,6 +376,60 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
         start_time = namespace["_process_start_time"](os.getpid())
         self.assertIs(type(start_time), int)
         self.assertGreaterEqual(start_time, 0)
+
+    def _load_helper(self):
+        helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"
+        namespace = {"__name__": "nexbridge_executor_sandbox_test"}
+        exec(compile(helper.read_text(encoding="utf-8"), str(helper), "exec"), namespace)
+        namespace["_trusted_executable"] = lambda raw, _label: Path(raw)
+        return namespace
+
+    def test_helper_launches_a_transient_service_not_a_scope(self) -> None:
+        namespace = self._load_helper()
+        package_root = MagicMock()
+        package_root.is_absolute.return_value = True
+        package_root.is_symlink.return_value = False
+        package_root.resolve.return_value = package_root
+        package_root.stat.return_value = MagicMock(st_mode=0o040755, st_uid=0)
+        namespace["Path"] = lambda _raw: package_root
+        command = namespace["_build_scope"](
+            993, 2001, 9, "/usr/bin/python3", "/opt/x", [], ["/usr/bin/true"],
+            process_id="workspace_process_123456",
+        )
+        self.assertNotIn("--scope", command)
+        for required in ("--wait", "--pipe", "--property=Type=exec",
+                         "--unit=nexbridge-workspace-workspace_process_123456.service"):
+            self.assertIn(required, command)
+
+    def test_helper_parses_unit_properties_by_name(self) -> None:
+        namespace = self._load_helper()
+        output = (b"KillMode=control-group\nUser=993\nGroup=2001\nLoadState=loaded\n"
+                  b"ActiveState=active\nSubState=running\nControlGroup=/system.slice/a.service\n")
+        with patch.object(namespace["subprocess"], "run",
+                          return_value=MagicMock(returncode=0, stdout=output)):
+            values = namespace["_scope_properties"]("a.service")
+        self.assertEqual(values, ("loaded", "/system.slice/a.service", "993", "2001",
+                                  "control-group", "active", "running"))
+
+    def test_helper_stop_action_tolerates_only_an_already_collected_unit(self) -> None:
+        namespace = self._load_helper()
+        for load_state, should_fail in (("not-found", False), ("loaded", True)):
+            namespace["_scope_properties"] = lambda _unit: (load_state,) + ("",) * 6
+            with patch.object(namespace["subprocess"], "run", return_value=MagicMock(returncode=5)):
+                call = lambda: namespace["_systemctl_action"](["stop", "a.service"], timeout=5, failure="x")
+                if should_fail:
+                    with self.assertRaises(SystemExit):
+                        call()
+                else:
+                    call()
+
+    def test_helper_always_hides_service_sockets_and_probes_by_opening(self) -> None:
+        namespace = self._load_helper()
+        for path in ("/run/nexbridge-executor", "/run/nexbridge-project-store",
+                     "/run/nexbridge-project-store-executor"):
+            self.assertIn(path, namespace["_ALWAYS_HIDDEN"])
+        self.assertIn("os.open(name, os.O_RDONLY | os.O_DIRECTORY)", namespace["_PROBE"])
+        self.assertNotIn("os.stat(name)", namespace["_PROBE"])
 
     def test_privileged_helper_compiles_and_uses_system_manager_policy(self) -> None:
         helper = Path(__file__).parents[1] / "packaging" / "nexbridge-executor-sandbox"

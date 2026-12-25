@@ -233,7 +233,7 @@ class OwnerBrokerServer:
 
     async def _process_rpc(self, payload: dict[str, Any]) -> dict[str, Any]:
         action = payload.get("action")
-        if action not in {"start", "read", "list", "stop", "git_status", "git_mutation"}:
+        if action not in {"start", "read", "list", "stop", "git_mutation"}:
             raise ValueError("Broker process RPC action tidak dikenal.")
         if self.project_store_client is None:
             raise PermissionError("Workspace process lifecycle requires the authenticated Project Store.")
@@ -310,36 +310,6 @@ class OwnerBrokerServer:
                 self._persist_workspace_mapping(process_id, workspace)
                 self._workspace_by_process_id[process_id] = workspace
             return result
-
-        if action == "git_status":
-            required = {"action", "request_id", "project", "process_id"}
-            if set(payload) != required:
-                raise ValueError("Skema broker Git status tidak valid.")
-            process_id = payload["process_id"]
-            if not isinstance(process_id, str) or not _PROCESS_ID.fullmatch(process_id):
-                raise ValueError("Process ID broker tidak valid.")
-            self._validate_project_id(payload["project"])
-            self._claim_request_id(payload["request_id"])
-            with self._workspace_lock:
-                workspace = self._workspace_by_process_id.get(process_id)
-            if workspace is None or workspace.project_id != payload["project"]:
-                raise PermissionError("Git status workspace is not registered to this project.")
-            rpc = {
-                "action": "git_status",
-                "request_id": payload["request_id"],
-                "process_id": process_id,
-                "workspace_id": workspace.workspace_id,
-                "project_id": workspace.project_id,
-                "snapshot_id": workspace.snapshot_id,
-                "snapshot_digest": workspace.digest,
-                "source_generation": workspace.source_generation,
-                "executor_uid": workspace.executor_uid,
-            }
-            return await execute_process_rpc(
-                socket_path=Path(self.executor_socket_name),
-                executor_uid=self.executor_uid,
-                rpc=rpc,
-            )
 
         if action == "git_mutation":
             required = {"action", "request_id", "project", "process_id", "argv", "operator_email"}

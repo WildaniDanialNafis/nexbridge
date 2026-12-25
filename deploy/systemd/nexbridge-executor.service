@@ -22,7 +22,6 @@ Restart=on-failure
 RestartSec=2
 RuntimeDirectory=nexbridge-executor
 RuntimeDirectoryMode=0750
-RuntimeDirectoryGroup=nexbridge-executor-rpc
 StateDirectory=nexbridge-executor
 StateDirectoryMode=0700
 CacheDirectory=nexbridge-executor
@@ -42,10 +41,16 @@ LockPersonality=yes
 RestrictRealtime=yes
 ProtectProc=invisible
 ProcSubset=pid
-CapabilityBoundingSet=
+# sudo-rs needs SETUID/SETGID to cross and restore its saved identities.
+# SYS_PTRACE permits broad process inspection in this PID namespace; helper use is limited to Executor proc-FD/stat checks.
+# DAC_READ_SEARCH is required to read/search Project-Store-owned 0700 workspace
+# and workspace-records directories; it does not grant writes or chmod/chown.
+# Do not add DAC_OVERRIDE, SYS_ADMIN, or ambient capabilities.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
 AmbientCapabilities=
 InaccessiblePaths=/srv/nexbridge/projects
-ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor
+# The root helper persists its validated scope registrations here.
+ReadWritePaths=/var/lib/nexbridge-executor /var/cache/nexbridge-executor /run/nexbridge-executor /var/lib/nexbridge/executor-sandbox-scopes
 RestrictAddressFamilies=AF_UNIX
 UMask=0077
 

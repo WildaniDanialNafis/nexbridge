@@ -1,5 +1,7 @@
 import unittest
+from pathlib import Path
 
+from nexbridge_agent.agent import ProcessManager
 from nexbridge_agent.runtime_guard import validate_execution_target
 
 
@@ -38,6 +40,33 @@ class ExecutionTargetGuardTest(unittest.TestCase):
                     "wss://user:secret@relay.example.com", "wss://@relay.example.com"):
             with self.subTest(url=url), self.assertRaises(RuntimeError):
                 validate_execution_target(url, "production", **self.broker_config)
+
+    def test_staging_requires_exact_allowlisted_wss_relay_host(self):
+        validate_execution_target(
+            "wss://relay-staging.example.com", "staging",
+            staging_relay_host="relay-staging.example.com",
+        )
+        validate_execution_target(
+            "wss://relay-staging.example.com:443/", "staging",
+            staging_relay_host="relay-staging.example.com",
+        )
+        for url, host in (
+            ("ws://relay-staging.example.com", "relay-staging.example.com"),
+            ("wss://other.example.com", "relay-staging.example.com"),
+            ("wss://relay-staging.example.com.evil.test", "relay-staging.example.com"),
+            ("wss://user:secret@relay-staging.example.com", "relay-staging.example.com"),
+            ("wss://relay-staging.example.com:8443", "relay-staging.example.com"),
+            ("wss://relay-staging.example.com/path", "relay-staging.example.com"),
+            ("wss://relay-staging.example.com?role=agent", "relay-staging.example.com"),
+        ):
+            with self.subTest(url=url), self.assertRaises(RuntimeError):
+                validate_execution_target(url, "staging", staging_relay_host=host)
+        with self.assertRaisesRegex(RuntimeError, "NEXBRIDGE_STAGING_RELAY_HOST"):
+            validate_execution_target("wss://relay-staging.example.com", "staging")
+
+    def test_staging_process_manager_uses_local_sandboxed_execution_path(self):
+        manager = ProcessManager(Path("/tmp"), execution_mode="staging")
+        manager._assert_direct_execution_allowed()
 
     def test_development_remains_loopback_only(self):
         for url in ("wss://relay.example.com", "ws://192.168.1.10:8787",

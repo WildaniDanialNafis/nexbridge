@@ -17,12 +17,13 @@ def validate_execution_target(
     agent_uid: int | None = None,
     executor_uid: int | None = None,
     approval_gid: int | None = None,
+    staging_relay_host: str | None = None,
 ) -> None:
-    """Enforce loopback-only development and Broker-only remote production."""
+    """Enforce loopback-only development, allowlisted staging, and Broker-only production."""
     if not isinstance(websocket_url, str) or not isinstance(execution_mode, str):
         raise ValueError("WebSocket URL and execution mode must be strings.")
-    if execution_mode not in {"development", "production"}:
-        raise ValueError("NEXBRIDGE_EXECUTION_MODE must be 'development' or 'production'.")
+    if execution_mode not in {"development", "staging", "production"}:
+        raise ValueError("NEXBRIDGE_EXECUTION_MODE must be 'development', 'staging', or 'production'.")
     try:
         parsed = urlsplit(websocket_url)
         hostname = parsed.hostname
@@ -33,6 +34,23 @@ def validate_execution_target(
         raise ValueError("NEXBRIDGE_WS_URL must be a valid ws:// or wss:// URL.")
     if parsed.username is not None or parsed.password is not None:
         raise RuntimeError("NEXBRIDGE_WS_URL must not contain userinfo credentials.")
+
+    if execution_mode == "staging":
+        if (
+            parsed.scheme != "wss"
+            or not isinstance(staging_relay_host, str)
+            or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", staging_relay_host.lower())
+            or hostname != staging_relay_host.lower()
+            or parsed.port not in (None, 443)
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise RuntimeError(
+                "Staging Agent requires credential-free wss:// to the exact "
+                "NEXBRIDGE_STAGING_RELAY_HOST, on port 443, without URL path, query, or fragment."
+            )
+        return
 
     if execution_mode == "production":
         if parsed.scheme != "wss":

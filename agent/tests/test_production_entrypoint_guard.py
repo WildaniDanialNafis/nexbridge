@@ -29,6 +29,11 @@ class ProductionEntryPointGuardTest(unittest.TestCase):
         self.assertLess(guard_call, manager_creation)
         self.assertLess(guard_call, relay_connect)
 
+    def test_staging_entrypoint_uses_the_brokered_service_graph(self):
+        self.assertIn('if execution_mode in {"production", "staging"}:', AGENT_SOURCE)
+        self.assertIn('root = allowed_directory(execution_mode)', AGENT_SOURCE)
+        self.assertIn('self.execution_mode in {"production", "staging"}', AGENT_SOURCE)
+
     def test_only_the_explicit_mode_variable_controls_execution_mode(self):
         self.assertEqual(
             AGENT_SOURCE.count("NEXBRIDGE_EXECUTION_MODE"),

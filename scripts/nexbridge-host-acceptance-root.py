@@ -462,6 +462,7 @@ def run_worker(
     extra_env: dict[str, str] | None = None,
     path_override: str | None = None,
     no_new_privileges: bool = True,
+    allow_sandbox_helper: bool = False,
 ) -> str:
     user = account(user_name)
     env = base_environment(workspace, root, ids)
@@ -470,6 +471,18 @@ def run_worker(
     if path_override:
         env["PATH"] = path_override
     properties = systemd_properties(user, root, workspace, env, no_new_privileges=no_new_privileges)
+    if allow_sandbox_helper:
+        if user_name != "nexbridge-executor" or no_new_privileges:
+            fail("The production sandbox helper is available only to the Executor acceptance worker without NoNewPrivileges.")
+        properties = [
+            item for item in properties
+            if not item.startswith("--property=InaccessiblePaths=")
+            and item != "--property=RestrictSUIDSGID=yes"
+        ]
+        # Match the real Executor's narrowly permitted sudo-to-root-helper path.
+        properties.append("--property=ReadWritePaths=/var/lib/nexbridge/executor-sandbox-scopes")
+    if user_name == RUNNER_NAME and case == "process-tree-prepare":
+        properties.append("--property=SupplementaryGroups=nexbridge-approval nexbridge-executor-rpc")
     for key, value in env.items():
         if key not in {"PATH", "PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "NEXBRIDGE_EXPECTED_AGENT_UID", "NEXBRIDGE_EXPECTED_EXECUTOR_UID", "NEXBRIDGE_EXPECTED_PROJECT_STORE_UID", "NEXBRIDGE_WORKSPACE_GID", "NEXBRIDGE_PROJECT_WRITE_GID", "NEXBRIDGE_WORKER", "NEXBRIDGE_FIXTURE_ROOT"}:
             properties.append(f"--property=Environment={key}={value}")
@@ -557,7 +570,7 @@ HOST_ASSERTIONS = {
     "HOST-005": ["landlock-abi-recorded", "landlock-ruleset-applied-before-child-launch", "child-inherited-landlock-restrictions", "child-source-read-denied-by-kernel", "child-authorized-workspace-write-allowed"],
     "HOST-006": ["source-read-denied", "source-write-denied", "sibling-workspace-access-denied", "broker-signing-key-denied", "authorized-executor-ipc-connect", "workspace-read-write"],
     "HOST-007": ["project-store-rejected-symlink", "project-store-rejected-hardlink", "project-store-statx-rejected-bind-mount"],
-    "HOST-008": ["executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped"],
+    "HOST-008": ["workspace-opened-through-authenticated-project-store-fd", "workspace-process-table-started-sandboxed-child-tree", "systemd-scope-stop-terminated-parent-and-grandchild", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped", "scope-cgroup-verified-empty", "workspace-released-after-scope-stop"],
     "HOST-009": ["executor-systemd-restart-recovered-durable-process-history", "broker-systemd-restart-rejected-replayed-request-id"],
     "HOST-010": ["actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled"],
 }
@@ -575,11 +588,21 @@ def case_result(test_id: str, fn, environment: dict) -> dict:
             "stdout_bytes": len(encoded),
             "exit_code": 0,
         }
-        if test_id in {"HOST-001", "HOST-005", "HOST-009"}:
+        if test_id in {"HOST-001", "HOST-005", "HOST-008", "HOST-009"}:
             payload_lines = [line for line in output.splitlines() if line.strip()]
+            if not payload_lines:
+                fail(f"{test_id} worker emitted no structured evidence.")
             payload = json.loads(payload_lines[-1])
         if test_id == "HOST-001":
             evidence["identity"] = payload
+        if test_id == "HOST-008":
+            actual_assertions = payload.get("assertions")
+            if actual_assertions != HOST_ASSERTIONS[test_id]:
+                fail("HOST-008 worker assertions do not match the declared acceptance contract.")
+            if payload.get("uid") != environment["service_uids"]["executor"]:
+                fail("HOST-008 worker did not execute under the configured Executor UID.")
+            evidence["assertions"] = actual_assertions
+            evidence["executor_uid"] = payload["uid"]
         if test_id == "HOST-005":
             abi_assertion = next((item for item in payload.get("assertions", []) if item.startswith("landlock-abi=")), None)
             if abi_assertion is None:
@@ -751,7 +774,63 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         return run_worker(workspace, root, ids, "nexbridge-project-store", "project-store-links") + "\n" + mount_crossing()
     cases.append(case_result("HOST-007", unsafe_links, env_details))
 
-    cases.append(case_result("HOST-008", lambda: run_worker(workspace, root, ids, "nexbridge-executor", "process-tree", timeout=60), env_details))
+    def process_tree_acceptance():
+        policy_path = Path("/etc/nexbridge/executor-sandbox.json")
+        try:
+            policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            fail(f"HOST-008 could not read the installed root-owned Executor policy: {exc}")
+        projects = policy.get("projects") if isinstance(policy, dict) else None
+        if not isinstance(projects, list) or not projects or not isinstance(projects[0], str):
+            fail("HOST-008 requires at least one project in the installed Executor policy allowlist.")
+        project_id = projects[0]
+
+        prepared_output = run_worker(
+            workspace,
+            root,
+            ids,
+            RUNNER_NAME,
+            "process-tree-prepare",
+            extra_env={"NEXBRIDGE_HOST008_PROJECT_ID": project_id},
+            timeout=45,
+        )
+        prepared_lines = [line for line in prepared_output.splitlines() if line.strip()]
+        if not prepared_lines:
+            fail("HOST-008 Broker worker emitted no workspace identity.")
+        prepared = json.loads(prepared_lines[-1])
+        if prepared.get("uid") != ids["broker_uid"]:
+            fail("HOST-008 workspace creation did not run under the configured Broker UID.")
+        bound = prepared.get("workspace")
+        expected_workspace_fields = {
+            "workspace_id", "project_id", "snapshot_id", "digest",
+            "source_generation", "executor_uid",
+        }
+        if not isinstance(bound, dict) or set(bound) != expected_workspace_fields:
+            fail("HOST-008 Broker worker returned invalid Project Store workspace metadata.")
+        if bound["project_id"] != project_id or bound["executor_uid"] != ids["executor_uid"]:
+            fail("HOST-008 Project Store workspace is not bound to the allowlisted project and Executor UID.")
+
+        executor_environment = {
+            "NEXBRIDGE_HOST008_WORKSPACE_ID": bound["workspace_id"],
+            "NEXBRIDGE_HOST008_PROJECT_ID": bound["project_id"],
+            "NEXBRIDGE_HOST008_SNAPSHOT_ID": bound["snapshot_id"],
+            "NEXBRIDGE_HOST008_DIGEST": bound["digest"],
+            "NEXBRIDGE_HOST008_SOURCE_GENERATION": bound["source_generation"],
+            "NEXBRIDGE_HOST008_EXECUTOR_UID": str(bound["executor_uid"]),
+        }
+        return run_worker(
+            workspace,
+            root,
+            ids,
+            "nexbridge-executor",
+            "process-tree",
+            extra_env=executor_environment,
+            timeout=90,
+            no_new_privileges=False,
+            allow_sandbox_helper=True,
+        )
+
+    cases.append(case_result("HOST-008", process_tree_acceptance, env_details))
 
     def systemd_recovery():
         executor_unit = start_worker_unit(workspace, root, ids, "nexbridge-executor", "executor-restart")

@@ -71,8 +71,7 @@ class ExecutionTargetGuardTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "NEXBRIDGE_STAGING_RELAY_HOST"):
             validate_execution_target(
                 "wss://relay-staging.example.com", "staging",
-                staging_relay_host="relay-staging.example.com",
-            )
+                )
 
     def test_staging_process_manager_rejects_direct_agent_execution(self):
         manager = ProcessManager(

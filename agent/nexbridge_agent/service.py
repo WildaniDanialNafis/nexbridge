@@ -171,7 +171,6 @@ def run_executor(env: dict[str, str] | None = None) -> None:
 
     socket_path = _absolute_path(values, "NEXBRIDGE_EXECUTOR_SOCKET")
     _prepare_executor_socket_parent(socket_path.parent, expected_gid=executor_rpc_gid)
-    project_store_socket = _absolute_path(values, "NEXBRIDGE_PROJECT_STORE_SOCKET")
     project_store_executor_socket = _absolute_path(values, "NEXBRIDGE_PROJECT_STORE_EXECUTOR_SOCKET")
     replay_db = _absolute_path(values, "NEXBRIDGE_EXECUTOR_REPLAY_DB")
     state_dir = replay_db.parent
@@ -192,8 +191,7 @@ def run_executor(env: dict[str, str] | None = None) -> None:
     reconcile_workspace_scopes()
 
     project_store_client = ProjectStoreClient(
-        socket_path=project_store_socket,
-        workspace_socket_path=project_store_executor_socket,
+        socket_path=project_store_executor_socket,
         expected_uid=project_store_uid,
     )
     process_table = WorkspaceProcessTable(

@@ -76,13 +76,15 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                     mock.patch.object(ROOT_CONTROLLER.os, "open", side_effect=[10, 11]),
                     mock.patch.object(ROOT_CONTROLLER.os, "fstat", side_effect=[directory_info, invalid_info]),
                     mock.patch.object(ROOT_CONTROLLER.os, "close"),
-                ), self.assertRaises(RuntimeError):
+                    self.assertRaises(RuntimeError),
+                ):
                     ROOT_CONTROLLER.read_executor_policy(Path("/etc/nexbridge/executor-sandbox.json"))
         with (
             mock.patch.object(ROOT_CONTROLLER.os, "open", side_effect=[10, OSError("symlink rejected")]) as open_file,
             mock.patch.object(ROOT_CONTROLLER.os, "fstat", return_value=directory_info),
             mock.patch.object(ROOT_CONTROLLER.os, "close"),
-        ), self.assertRaises(RuntimeError):
+            self.assertRaises(RuntimeError),
+        ):
             ROOT_CONTROLLER.read_executor_policy(Path("/etc/nexbridge/executor-sandbox.json"))
         self.assertTrue(open_file.call_args_list[1].args[1] & os.O_NOFOLLOW)
 

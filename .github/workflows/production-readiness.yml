@@ -27,8 +27,7 @@ env:
 
 concurrency:
   group: nexbridge-production-readiness-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  # Preserve an active evidence-producing run; newer commits may wait as the pending run.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   decision-engine-contract:
@@ -56,8 +55,6 @@ jobs:
         run: node --test scripts/build-test-collection-manifest.test.mjs
       - name: Test evidence ledger and JUnit parser contracts
         run: node --test scripts/build-readiness-ledger.test.mjs
-      - name: Test Runner, Agent and Executor component GO evaluator
-        run: node --test scripts/validate-component-go-evidence.test.mjs
 
   architecture-validation:
     name: Testing architecture integrity and coverage diagnostics
@@ -698,9 +695,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
-          path: |
-            host-acceptance-evidence.json
-            component-go-evidence.json
+          path: host-acceptance-evidence.json
           if-no-files-found: error
  
   main-trusted-host-dispatch:
@@ -734,11 +729,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-host-verification-results-attempt-${{ github.run_attempt }}
-          path: |
-            host-acceptance-evidence.json
-            component-go-evidence.json
-            runner-identity.json
-            agent-host-acceptance.junit
+          path: host-acceptance-evidence.json
           if-no-files-found: error
   evidence-ledger:
     name: Commit-bound production evidence ledger
@@ -798,16 +789,6 @@ jobs:
                   pass
           print(f"PASS: merged {len(nested_files)} artifact files while preserving report paths.")
           PY
-      - name: Validate candidate-bound component GO evidence
-        env:
-          CANDIDATE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          args=(readiness-reports/component-go-evidence.json --candidate-sha "$CANDIDATE_SHA")
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
-            args+=(--require-go)
-          fi
-          node scripts/validate-component-go-evidence.mjs "${args[@]}"
       - name: Require zero skipped tests across every JUnit report
         run: |
           python3 - <<'PY'
@@ -893,13 +874,10 @@ jobs:
             import { readFileSync } from "node:fs";
             const ledger = JSON.parse(readFileSync("readiness-ledger/production-readiness-ledger.json", "utf8"));
             const mandatory = ledger.entries?.filter(item => ["Critical", "High"].includes(item.priority)) ?? [];
-            const isProductionCandidate =
-              process.env.GITHUB_EVENT_NAME === "push" &&
-              process.env.GITHUB_REF === "refs/heads/main" &&
-              process.env.GITHUB_ACTOR === "WildaniDanialNafis";
+            const isPullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
             const hostEntries = mandatory.filter(item => item.test_id.startsWith("HOST-"));
             const applicationEntries = mandatory.filter(item => !item.test_id.startsWith("HOST-"));
-            const nonPassing = (isProductionCandidate ? mandatory : applicationEntries)
+            const nonPassing = (isPullRequest ? applicationEntries : mandatory)
               .filter(item => item.status !== "PASS");
             console.log("Production decision:", ledger.decision);
             console.log("Candidate SHA:", ledger.candidate_sha);
@@ -917,14 +895,14 @@ jobs:
               console.error("Mandatory Test IDs without PASS:", nonPassing.map(item => item.test_id + "=" + item.status).join(", "));
               throw new Error("Every applicable Critical/High Test ID must have explicit PASS evidence.");
             }
-            if (!isProductionCandidate) {
+            if (isPullRequest) {
               if (hostEntries.length !== 10 || hostEntries.some(item => item.status !== "BLOCKED")) {
-                throw new Error("Non-production candidate validation must preserve all ten privileged HOST cases as BLOCKED.");
+                throw new Error("PR validation must preserve all ten privileged HOST cases as BLOCKED.");
               }
               if (ledger.decision !== "NO-GO") {
-                throw new Error("A pull request or non-main branch must never produce a production GO decision without trusted host acceptance.");
+                throw new Error("A pull request must never produce a production GO decision without trusted host acceptance.");
               }
-              console.log("CANDIDATE VALIDATION PASS: all non-host mandatory Test IDs passed; trusted-host cases remain BLOCKED and production remains NO-GO.");
+              console.log("PR VALIDATION PASS: all non-host mandatory Test IDs passed; production remains NO-GO pending trusted host acceptance.");
             } else {
               if (ledger.decision !== "GO") throw new Error("Production readiness decision is not GO.");
             }

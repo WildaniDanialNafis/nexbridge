@@ -6,7 +6,7 @@
 
 ## 1. Why host tests are separate
 
-GitHub Actions provides repeatable Linux CI, but it cannot establish the exact target host's UID/GID configuration, systemd system-manager behavior and workspace-FD bind mounts, kernel Landlock ABI, mount behavior, socket permissions, or inherited file descriptors. The target-host suite is mandatory for HOST-* cases in the production readiness matrix.
+GitHub Actions provides repeatable Linux CI, but it cannot establish the exact target host's UID/GID configuration, systemd user-manager behavior, kernel Landlock ABI, mount behavior, socket permissions, or inherited file descriptors. The target-host suite is mandatory for HOST-* cases in the production readiness matrix.
 
 Do not treat this runbook as permission to provision or alter the host. Any setup requiring sudo, user/group creation, ACL changes, mounts, systemd unit installation, service restarts, or persistent state changes needs separate Product Owner authorization.
 
@@ -30,11 +30,7 @@ Capture, without changing the host:
 - effective UID/GID and supplementary groups of each service process;
 - ownership and mode of service sockets, state directories and workspace roots;
 - Landlock ABI availability;
-- systemd version and whether the system manager accepts every mandatory scope property;
-- whether the root-owned helper can bind `/proc/<Executor PID>/fd/<N>` to `/workspace` without exposing the Project Store root;
-- whether the Executor service runs in the host user namespace with `NoNewPrivileges=no` (the child scope must independently enforce `NoNewPrivileges=yes`);
-- whether `PrivateTmp=yes`, `ProtectSystem=strict`, `InaccessiblePaths`, `NoNewPrivileges`, and the configured UID/GID are effective inside the scope;
-- whether process-group stop terminates the systemd scope and reaps every descendant;
+- systemd version and whether required properties are accepted by the actual manager;
 - mount IDs and filesystem type for source root, Project Store and workspace root.
 
 Redact usernames if not required for evidence, and never include tokens, private keys or grant material.
@@ -52,7 +48,7 @@ Redact usernames if not required for evidence, and never include tokens, private
 | HOST-007 | Attempt symlink traversal, hardlink alias and bind-mount crossing | Unsafe entries rejected before execution |
 | HOST-008 | Start a process tree and stop the managed process | Entire process group is terminated and reaped |
 | HOST-009 | Restart Broker/Executor during controlled lifecycle states | State is recovered or safely marked for recovery; no silent loss |
-| HOST-010 | Remove/deny a mandatory system-manager property or invalidate the workspace-FD/record binding in the disposable fixture | The actual workspace helper/preflight rejects the launch; no direct or user-manager fallback is attempted |
+| HOST-010 | Remove/deny a mandatory sandbox capability in the disposable fixture | Production startup or execution fails closed |
 
 ## 5. Evidence capture
 

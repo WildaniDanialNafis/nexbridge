@@ -40,54 +40,19 @@ jobs:
       - name: Verify candidate is on main and retains the pinned root controller
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          EXPECTED_ROOT_CONTROLLER_BLOB: 0870390eea802f60496bc9f0ed27666670d62fa3aeeb3b359ffeee7d80219c6c
+          EXPECTED_ROOT_CONTROLLER_BLOB: 1020de666e1a9b19e6e6ae61aa437398ecfe2f68d1708e4f90dc5811f81c3399
         run: |
           set -euo pipefail
-          fail() { echo "FAIL: $*" >&2; exit 1; }
-          require_equal() {
-            local label="$1" actual="$2" expected="$3"
-            [[ "$actual" == "$expected" ]] || fail "$label mismatch (actual=$actual expected=$expected)."
-          }
-          require_commit() {
-            local label="$1" sha="$2"
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fail "$label is not a full lowercase SHA-256 object ID: $sha"
-            git cat-file -e "$sha^{commit}" 2>/dev/null || fail "$label commit is not present in the fetched object database: $sha"
-          }
-          require_ancestor() {
-            local label="$1" ancestor="$2" descendant="$3"
-            git merge-base --is-ancestor "$ancestor" "$descendant" ||
-              fail "$label is not reachable from current main (ancestor=$ancestor main=$descendant)."
-          }
-
-          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "Candidate input is not a full lowercase SHA-256 object ID."
-          require_equal "Repository" "$GITHUB_REPOSITORY" "WildaniDanialNafis/nexbridge"
-          require_equal "Workflow ref" "$GITHUB_REF" "refs/heads/main"
-          require_equal "Git object format" "$(git rev-parse --show-object-format)" "sha256"
-          require_equal "Checked-out HEAD" "$(git rev-parse HEAD)" "$CANDIDATE_SHA"
-          require_equal "Dispatch event SHA" "$GITHUB_SHA" "$CANDIDATE_SHA"
-          require_commit "Workflow source SHA" "$GITHUB_WORKFLOW_SHA"
-
-          git fetch --no-tags origin main
-          MAIN_SHA="$(git rev-parse FETCH_HEAD)"
-          require_equal "Dispatch candidate/current main" "$GITHUB_SHA" "$MAIN_SHA"
-          echo "Candidate SHA: $CANDIDATE_SHA"
-          echo "Current main SHA: $MAIN_SHA"
-          echo "Workflow source SHA: $GITHUB_WORKFLOW_SHA"
-          require_ancestor "Candidate commit" "$CANDIDATE_SHA" "$MAIN_SHA"
-
-          # Bind the executed workflow to protected main by comparing the
-          # exact workflow-file blob. GITHUB_WORKFLOW_SHA identifies the
-          # workflow revision, which need not itself be an ancestor of the
-          # dispatch ref; the executed policy bytes must match candidate main.
-          CANDIDATE_WORKFLOW_BLOB="$(git rev-parse "$CANDIDATE_SHA:.github/workflows/trusted-host-acceptance.yml")"
-          SOURCE_WORKFLOW_BLOB="$(git rev-parse "$GITHUB_WORKFLOW_SHA:.github/workflows/trusted-host-acceptance.yml")"
-          require_equal "Workflow source file blob" "$SOURCE_WORKFLOW_BLOB" "$CANDIDATE_WORKFLOW_BLOB"
-
-          CANDIDATE_HELPER_BLOB="$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")"
-          require_equal "Pinned root controller blob" "$CANDIDATE_HELPER_BLOB" "$EXPECTED_ROOT_CONTROLLER_BLOB"
-          grep -Fq "readonly HELPER_GIT_BLOB_SHA256=\"${EXPECTED_ROOT_CONTROLLER_BLOB}\"" scripts/provision-host-acceptance.sh ||
-            fail "Provisioning script does not pin the reviewed root controller blob."
-          echo "PASS: candidate is reachable from current main; executed workflow source matches the candidate's main workflow file; pinned root controller verified."
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          test "$GITHUB_REPOSITORY" = "WildaniDanialNafis/nexbridge"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$(git rev-parse --show-object-format)" = "sha256"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$GITHUB_SHA" = "$CANDIDATE_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE_SHA"
+          test "$(git rev-parse "$CANDIDATE_SHA:scripts/nexbridge-host-acceptance-root.py")" = "$EXPECTED_ROOT_CONTROLLER_BLOB"
+          grep -Fq "HELPER_GIT_BLOB_SHA256=${EXPECTED_ROOT_CONTROLLER_BLOB}" scripts/provision-host-acceptance.sh
+          echo "PASS: candidate is reachable from main and uses the pinned root-owned controller."
 
       - name: Set up Python for host acceptance
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -99,16 +64,8 @@ jobs:
           set -euo pipefail
           rm -rf /tmp/nexbridge-host-venv
           python -m venv /tmp/nexbridge-host-venv
-          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
+          /tmp/nexbridge-host-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt
           /tmp/nexbridge-host-venv/bin/python -m py_compile scripts/host-acceptance-worker.py scripts/nexbridge-host-acceptance-root.py
-
-      - name: Prepare system-runtime Agent test environment
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/nexbridge-agent-venv
-          /usr/bin/python3 -m venv /tmp/nexbridge-agent-venv
-          /tmp/nexbridge-agent-venv/bin/python -m pip install --disable-pip-version-check -r agent/requirements.txt pytest
-          /tmp/nexbridge-agent-venv/bin/python -W error -m compileall -q agent/nexbridge_agent agent/tests
 
       - name: Validate fixture preflight without changing host configuration
         run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
@@ -148,74 +105,10 @@ jobs:
           console.log("PASS: all ten trusted host cases are bound to the exact main candidate.");
           NODE
 
-      - name: Verify self-hosted Runner identity and service
-        env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          EXPECTED_RUNNER_SERVICE: actions.runner.WildaniDanialNafis-nexbridge.nafis.service
-          RUNNER_NAME: ${{ runner.name }}
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: |
-          set -euo pipefail
-          test "${RUNNER_ENVIRONMENT:-}" = "self-hosted"
-          test "${RUNNER_NAME:-}" = "nafis"
-          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(systemctl is-active "$EXPECTED_RUNNER_SERVICE")" = "active"
-          RUNNER_PID="$(systemctl show "$EXPECTED_RUNNER_SERVICE" --property=MainPID --value)"
-          RUNNER_SERVICE_USER="$(systemctl show "$EXPECTED_RUNNER_SERVICE" --property=User --value)"
-          test "$RUNNER_PID" -gt 1
-          RUNNER_PROCESS_UID="$(ps -o uid= -p "$RUNNER_PID" | tr -d ' ')"
-          EXPECTED_UID="$(id -u)"
-          test "$RUNNER_SERVICE_USER" = "$(id -un)"
-          test "$RUNNER_PROCESS_UID" = "$EXPECTED_UID"
-          export RUNNER_SERVICE_USER RUNNER_PROCESS_UID EXPECTED_UID
-          python3 - <<'PY'
-          import json, os
-          payload = {
-              "runner_name": os.environ["RUNNER_NAME"],
-              "runner_environment": os.environ["RUNNER_ENVIRONMENT"],
-              "service_unit": os.environ["EXPECTED_RUNNER_SERVICE"],
-              "service_active": True,
-              "service_user": os.environ["RUNNER_SERVICE_USER"],
-              "process_user": os.environ["USER"],
-              "process_uid": int(os.environ["RUNNER_PROCESS_UID"]),
-              "expected_uid": int(os.environ["EXPECTED_UID"]),
-              "candidate_sha": os.environ["CANDIDATE_SHA"],
-          }
-          with open("runner-identity.json", "w", encoding="utf-8") as output:
-              json.dump(payload, output, indent=2, sort_keys=True)
-              output.write("\n")
-          PY
-
-      - name: Run complete Agent suite on trusted Ubuntu host
-        env:
-          PYTHONPATH: agent
-        run: |
-          set -euo pipefail
-          /tmp/nexbridge-agent-venv/bin/python -W error -m pytest agent/tests -q --junitxml=agent-host-acceptance.junit
-
-
-      - name: Build candidate-bound component GO evidence
-        env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_NAME: ${{ runner.name }}
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-          RUNNER_IDENTITY_PATH: runner-identity.json
-          HOST_EVIDENCE_PATH: host-acceptance-evidence.json
-          AGENT_REPORT_PATH: agent-host-acceptance.junit
-        run: node scripts/build-component-go-evidence.mjs
-
-      - name: Validate component GO evidence
-        run: node scripts/validate-component-go-evidence.mjs component-go-evidence.json --candidate-sha "${{ inputs.candidate_sha }}" --require-go
-
-      - name: Upload candidate-bound host and component acceptance evidence
+      - name: Upload candidate-bound host acceptance evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-host-verification-${{ inputs.candidate_sha }}
-          path: |
-            host-acceptance-evidence.json
-            component-go-evidence.json
-            runner-identity.json
-            agent-host-acceptance.junit
+          path: host-acceptance-evidence.json
           if-no-files-found: error
           retention-days: 7

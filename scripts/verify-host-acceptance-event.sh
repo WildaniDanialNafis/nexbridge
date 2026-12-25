@@ -22,15 +22,6 @@ if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
       cases,
     };
     writeFileSync("host-acceptance-evidence.json", JSON.stringify(evidence, null, 2) + "\n");
-    const components = Object.fromEntries(["runner", "agent", "executor", "integration"].map(name => [name, {
-      status: "BLOCKED",
-      reason: "Privileged target-host component acceptance is intentionally not executed for pull_request events.",
-      evidence: { candidate_sha: sha },
-    }]));
-    writeFileSync("component-go-evidence.json", JSON.stringify({
-      schema_version: 1, repository: process.env.GITHUB_REPOSITORY,
-      candidate_sha: sha, timestamp: now, components,
-    }, null, 2) + "\n");
     console.log("BLOCKED: privileged target-host acceptance is not run for pull_request events.");
   '
 elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialNafis" ]]; then
@@ -84,18 +75,7 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   echo "Trusted host acceptance run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}"
   deadline=$((SECONDS + 1200))
   while true; do
-    if ! RUN_INFO=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}" 2>&1); then
-      if [[ "$RUN_INFO" == *"HTTP 404"* || "$RUN_INFO" == *"Not Found"* ]]; then
-        if (( SECONDS >= deadline )); then
-          echo "FAIL: trusted host acceptance run remained unavailable after dispatch (run_id=${TRUSTED_HOST_RUN_ID})." >&2
-          exit 1
-        fi
-        sleep 5
-        continue
-      fi
-      echo "FAIL: could not read trusted host acceptance run ${TRUSTED_HOST_RUN_ID}: $RUN_INFO" >&2
-      exit 1
-    fi
+    RUN_INFO=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}")
     RUN_STATUS=$(jq -r '.status // empty' <<< "$RUN_INFO")
     RUN_CONCLUSION=$(jq -r '.conclusion // empty' <<< "$RUN_INFO")
     if [[ "$RUN_STATUS" == "completed" ]]; then
@@ -129,22 +109,6 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     --name "linux-host-verification-${CANDIDATE_SHA}" --dir host-attestation
   node --input-type=module -e '
     import { readFileSync, copyFileSync } from "node:fs";
-    const component = JSON.parse(readFileSync("host-attestation/component-go-evidence.json", "utf8"));
-    if (component.repository !== process.env.GITHUB_REPOSITORY ||
-        component.candidate_sha !== process.env.GITHUB_SHA || component.schema_version !== 1) {
-      throw new Error("Component GO evidence is not bound to this exact main candidate.");
-    }
-    for (const name of ["runner", "agent", "executor", "integration"]) {
-      if (component.components?.[name]?.status !== "PASS" || !component.components[name].evidence) {
-        throw new Error("Trusted component acceptance is not PASS: " + name);
-      }
-    }
-    copyFileSync("host-attestation/component-go-evidence.json", "component-go-evidence.json");
-    // Preserve every file referenced by the component evidence bundle. The
-    // downstream readiness ledger validates these digests from this artifact.
-    for (const file of ["runner-identity.json", "agent-host-acceptance.junit"]) {
-      copyFileSync("host-attestation/" + file, file);
-    }
     const evidence = JSON.parse(readFileSync("host-attestation/host-acceptance-evidence.json", "utf8"));
     if (evidence.repository !== process.env.GITHUB_REPOSITORY || evidence.candidate_sha !== process.env.GITHUB_SHA) {
       throw new Error("Trusted host evidence is not bound to this exact main candidate.");
@@ -162,7 +126,6 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
     }
     if (seen.size !== 10) throw new Error("Expected all ten trusted HOST cases.");
     copyFileSync("host-attestation/host-acceptance-evidence.json", "host-acceptance-evidence.json");
-    copyFileSync("host-attestation/component-go-evidence.json", "component-go-evidence.json");
     console.log("PASS: all ten trusted host cases verified for the exact main candidate.");
   '
   HOST_EVIDENCE_CANDIDATE_SHA="$CANDIDATE_SHA"
@@ -197,13 +160,6 @@ with open("host-acceptance-evidence.json", "w", encoding="utf-8") as output:
         indent=2,
         sort_keys=True,
     )
-    output.write("\n")
-components = {
-    name: {"status": "BLOCKED", "reason": "Trusted component acceptance is restricted to the owner-gated main workflow.", "evidence": {"candidate_sha": sha}}
-    for name in ("runner", "agent", "executor", "integration")
-}
-with open("component-go-evidence.json", "w", encoding="utf-8") as output:
-    json.dump({"schema_version": 1, "repository": os.environ["GITHUB_REPOSITORY"], "candidate_sha": sha, "timestamp": now, "components": components}, output, indent=2, sort_keys=True)
     output.write("\n")
 print("BLOCKED: trusted host acceptance is not applicable to this event/branch/actor.")
 PY

@@ -108,7 +108,10 @@ test("Worker replaces a forged internal identity header with verified Access ema
     const request = new Request("https://relay.example/ws/device-b?role=dashboard&token=shared-dashboard-token", {
       headers: {
         Upgrade: "websocket",
-        "Cf-Access-Jwt-Assertion": makeToken(),
+        "Cf-Access-Jwt-Assertion": makeToken({
+          exp: Math.floor(Date.now() / 1000) + 300,
+          nbf: Math.floor(Date.now() / 1000) - 30,
+        }),
         "X-NexBridge-Verified-Operator": "forged@example.com",
       },
     });

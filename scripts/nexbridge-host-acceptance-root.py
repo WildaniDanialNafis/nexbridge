@@ -55,6 +55,15 @@ def fail(message: str) -> None:
     raise RuntimeError(message)
 
 
+def validate_project_identifier(project_id: object) -> None:
+    if (
+        not isinstance(project_id, str)
+        or not _PROJECT_IDENTIFIER.fullmatch(project_id)
+        or project_id in {".", ".."}
+    ):
+        fail("HOST-008 project_id must be a non-path project identifier.")
+
+
 def validate_workspace_identity(bound: dict) -> None:
     """Apply WorkspaceProcessIdentity's exact path-free field constraints."""
     for value, label in (
@@ -63,13 +72,7 @@ def validate_workspace_identity(bound: dict) -> None:
     ):
         if not isinstance(value, str) or not _OPAQUE_WORKSPACE_ID.fullmatch(value):
             fail(f"HOST-008 {label} must be a valid opaque identifier.")
-    project_id = bound.get("project_id")
-    if (
-        not isinstance(project_id, str)
-        or not _PROJECT_IDENTIFIER.fullmatch(project_id)
-        or project_id in {".", ".."}
-    ):
-        fail("HOST-008 project_id must be a non-path project identifier.")
+    validate_project_identifier(bound.get("project_id"))
     for value, label in (
         (bound.get("digest"), "digest"),
         (bound.get("source_generation"), "source_generation"),
@@ -554,6 +557,8 @@ def run_worker(
     if allow_sandbox_helper:
         if user_name != "nexbridge-executor" or case != "process-tree" or no_new_privileges:
             fail("The production sandbox helper is available only to the Executor process-tree acceptance worker without NoNewPrivileges.")
+        # systemd-run --system and systemctl --system use the system D-Bus socket.
+        # Keep the per-user bus and systemd private socket inaccessible.
         properties = [
             (
                 "--property=InaccessiblePaths=-/run/user/1000 -/run/systemd/private"
@@ -871,6 +876,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         if not isinstance(projects, list) or not projects or not isinstance(projects[0], str):
             fail("HOST-008 requires at least one project in the installed Executor policy allowlist.")
         project_id = projects[0]
+        validate_project_identifier(project_id)
 
         prepared_output = run_worker(
             workspace,

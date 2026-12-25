@@ -106,7 +106,7 @@ def read_executor_policy(policy_path: Path) -> dict:
         if (
             not stat.S_ISREG(policy_info.st_mode)
             or policy_info.st_uid != 0
-            or stat.S_IMODE(policy_info.st_mode) & 0o022
+            or stat.S_IMODE(policy_info.st_mode) != 0o600
         ):
             fail("HOST-008 Executor policy must be a root-owned, non-group/world-writable regular file.")
         raw = bytearray()

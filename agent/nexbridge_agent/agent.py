@@ -58,7 +58,7 @@ def allowed_directory(execution_mode: str = "development") -> Path:
     if execution_mode in {"production", "staging"}:
         configured = os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip()
         if not configured:
-            raise RuntimeError("Production Agent requires an explicit NEXBRIDGE_PROJECT_ROOT outside the owner home.")
+            raise RuntimeError("Brokered Agent requires an explicit NEXBRIDGE_PROJECT_ROOT outside the owner home.")
         path = Path(configured)
         if not path.is_absolute() or path.is_symlink():
             raise RuntimeError("NEXBRIDGE_PROJECT_ROOT must be an absolute, non-symlink path.")
@@ -1487,7 +1487,7 @@ async def run() -> None:
             forbidden_groups={"nexbridge-approval", "nexbridge-project-read", "nexbridge-project-write"},
         )
         if not broker_socket_name or not broker_socket_name.startswith("@nexbridge-"):
-            raise RuntimeError("Production Agent requires an abstract NEXBRIDGE_BROKER_SOCKET.")
+            raise RuntimeError("Brokered Agent requires an abstract NEXBRIDGE_BROKER_SOCKET.")
         broker_projects = set(parse_project_names(os.environ.get("NEXBRIDGE_BROKER_PROJECTS", "")))
         root = validate_agent_project_root(Path(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "")), broker_projects)
         validate_agent_metadata_mount(root, Path("/var/lib/nexbridge-project-metadata"))

@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nexbridge_agent.approval import LocalApprovalGate
+from nexbridge_agent.approval import LocalApprovalGate, OwnerBrokerApprovalGate
 
 
 class FakeTTY:
@@ -79,6 +79,27 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("\\u001b", rendered)
         self.assertIn("\\u202e", rendered)
         self.assertNotIn("\x1b", rendered)
+
+
+    async def test_owner_broker_approval_runs_on_calling_terminal_thread(self):
+        import threading
+
+        gate = OwnerBrokerApprovalGate()
+        calling_thread = threading.get_ident()
+        with patch.object(
+            LocalApprovalGate,
+            "_approve_sync",
+            return_value=True,
+        ) as approve_sync:
+            approved = await gate.approve(
+                project="sample-app",
+                operation="package_script",
+                command='["/usr/bin/npm", "run", "build"]',
+            )
+        self.assertTrue(approved)
+        self.assertEqual(approve_sync.call_count, 1)
+        self.assertEqual(approve_sync.call_args.kwargs["project"], "sample-app")
+        self.assertEqual(threading.get_ident(), calling_thread)
 
 
     def test_lan_bootstrap_uses_development_mode_without_overriding_production(self):

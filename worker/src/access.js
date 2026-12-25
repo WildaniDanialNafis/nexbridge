@@ -27,9 +27,9 @@ function normalizeTeamDomain(value) {
   return url.origin;
 }
 
-async function loadJwks(teamDomain, fetcher, now) {
+async function loadJwks(teamDomain, fetcher, now, forceRefresh = false) {
   const cached = JWKS_CACHE.get(teamDomain);
-  if (cached && cached.expiresAt > now) return cached.keys;
+  if (!forceRefresh && cached && cached.expiresAt > now) return cached.keys;
 
   const response = await fetcher(`${teamDomain}/cdn-cgi/access/certs`, {
     headers: { Accept: "application/json" },
@@ -72,8 +72,14 @@ export async function verifyCloudflareAccessJwt(token, env, fetcher = fetch, now
     throw new Error("Cloudflare Access email claim is missing or invalid.");
   }
 
-  const keys = await loadJwks(teamDomain, fetcher, nowSeconds * 1000);
-  const jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && (!key.alg || key.alg === "RS256"));
+  let keys = await loadJwks(teamDomain, fetcher, nowSeconds * 1000);
+  let jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && (!key.alg || key.alg === "RS256"));
+  // Refresh once on an unknown kid so Cloudflare key rotation does not cause
+  // a false rejection until the normal five-minute JWKS cache expires.
+  if (!jwk) {
+    keys = await loadJwks(teamDomain, fetcher, nowSeconds * 1000, true);
+    jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && (!key.alg || key.alg === "RS256"));
+  }
   if (!jwk) throw new Error("Cloudflare Access signing key was not found.");
 
   const publicKey = await crypto.subtle.importKey(

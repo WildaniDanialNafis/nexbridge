@@ -457,57 +457,173 @@ def project_store_mount(root: Path) -> None:
     report("project-store-statx-mount-id-detected-bind-mount", "project-store-rejected-mount-crossing")
 
 
-def process_tree(root: Path) -> None:
-    from nexbridge_agent.executor_processes import ExecutorProcessTable
+def process_tree_prepare(_root: Path) -> None:
+    """Create a real Project Store workspace as the authenticated Broker identity."""
+    from nexbridge_agent.project_store_client import ProjectStoreClient
 
-    workspace = fixture_path(root, "executor-workspace")
+    project_id = os.environ.get("NEXBRIDGE_HOST008_PROJECT_ID", "")
+    require(bool(project_id), "HOST-008 project ID was not supplied by the root controller.")
+    client = ProjectStoreClient(
+        socket_path=Path("/run/nexbridge-project-store/broker.sock"),
+        workspace_socket_path=Path("/run/nexbridge-project-store-executor/executor.sock"),
+        expected_uid=int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"]),
+    )
+    snapshot = client.create_snapshot(project_id=project_id)
+    workspace = client.create_workspace(
+        snapshot,
+        executor_uid=int(os.environ["NEXBRIDGE_EXPECTED_EXECUTOR_UID"]),
+    )
+    print(json.dumps({
+        "uid": os.getuid(),
+        "workspace": {
+            "workspace_id": workspace.workspace_id,
+            "project_id": workspace.project_id,
+            "snapshot_id": workspace.snapshot_id,
+            "digest": workspace.digest,
+            "source_generation": workspace.source_generation,
+            "executor_uid": workspace.executor_uid,
+        },
+    }, sort_keys=True, separators=(",", ":")))
+
+
+def process_tree(root: Path) -> None:
+    """Exercise the production WorkspaceProcessTable and root-owned systemd scope."""
+    from nexbridge_agent.project_store_client import BoundWorkspace, ProjectStoreClient
+    from nexbridge_agent.workspace_process_identity import WorkspaceProcessIdentity
+    from nexbridge_agent.workspace_process_table import WorkspaceProcessTable
+
+    sandbox_python = Path("/usr/bin/python3").resolve(strict=True)
+    sandbox_python_info = sandbox_python.stat()
+    require(
+        sandbox_python.is_file()
+        and sandbox_python_info.st_uid == 0
+        and not sandbox_python_info.st_mode & 0o022
+        and os.access(sandbox_python, os.X_OK),
+        "HOST-008 requires a root-owned system Python executable accepted by the sandbox helper.",
+    )
+    # The root helper only permits trusted system interpreters. The worker
+    # itself remains on the pinned Actions Python runtime.
+    sys.executable = str(sandbox_python)
+
+    workspace = BoundWorkspace(
+        workspace_id=os.environ["NEXBRIDGE_HOST008_WORKSPACE_ID"],
+        project_id=os.environ["NEXBRIDGE_HOST008_PROJECT_ID"],
+        snapshot_id=os.environ["NEXBRIDGE_HOST008_SNAPSHOT_ID"],
+        digest=os.environ["NEXBRIDGE_HOST008_DIGEST"],
+        source_generation=os.environ["NEXBRIDGE_HOST008_SOURCE_GENERATION"],
+        executor_uid=int(os.environ["NEXBRIDGE_HOST008_EXECUTOR_UID"]),
+    )
+    require(workspace.executor_uid == os.geteuid(), "HOST-008 workspace is not bound to the real Executor UID.")
+
+    client = ProjectStoreClient(
+        socket_path=Path("/run/nexbridge-project-store/broker.sock"),
+        workspace_socket_path=Path("/run/nexbridge-project-store-executor/executor.sock"),
+        expected_uid=int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"]),
+    )
+    try:
+        descriptor = client.open_workspace(workspace)
+    except Exception:
+        client.release_workspace(workspace_id=workspace.workspace_id)
+        raise
+
+    identity = WorkspaceProcessIdentity.from_workspace(workspace)
     state = fixture_path(root, "executor-state")
-    pid_file = fixture_path(root, "executor-run") / "grandchild.pid"
-    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3", command_builder=_fixture_command_builder)
-    child_code = (
-        "import os,subprocess,sys,time; "
-        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
-        "temporary=sys.argv[1]+'.tmp'; "
-        "open(temporary,'w',encoding='utf-8').write(str(child.pid)); "
-        "os.replace(temporary,sys.argv[1]); time.sleep(60)"
-    )
-    started = table.start(
-        project=workspace,
-        argv=["/usr/bin/python3", "-c", child_code, str(pid_file)],
-        environment={"PATH": "/usr/bin:/bin", "HOME": str(fixture_path(root, "home-executor"))},
-        script="host-process-tree",
-        package_manager="python",
-    )
-    deadline = time.monotonic() + 5
-    grandchild_pid = None
-    while time.monotonic() < deadline:
+    table = WorkspaceProcessTable(history_path=state / "process-history.sqlite3")
+    started = None
+    scope_verified_empty = False
+    workspace_path = Path(f"/proc/self/fd/{descriptor}")
+    parent_pid_file = workspace_path / "host-008-parent.pid"
+    grandchild_pid_file = workspace_path / "host-008-grandchild.pid"
+
+    try:
+        child_code = (
+            "import os,subprocess,sys,time; "
+            "open('/workspace/host-008-parent.pid','w',encoding='ascii').write(str(os.getpid())); "
+            "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+            "open('/workspace/host-008-grandchild.pid','w',encoding='ascii').write(str(child.pid)); "
+            "time.sleep(60)"
+        )
+        started = table.start(
+            identity=identity,
+            workspace_fd=descriptor,
+            argv=[sys.executable, "-c", child_code],
+            environment={
+                "PATH": "/usr/bin:/bin",
+                "HOME": "/workspace",
+                "LANG": "C.UTF-8",
+                "PYTHONNOUSERSITE": "1",
+            },
+            script="host-process-tree",
+            package_manager="python",
+        )
+
+        def read_pid(path: Path, label: str) -> int:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    value = path.read_text(encoding="ascii").strip()
+                except FileNotFoundError:
+                    value = ""
+                if value.isdecimal():
+                    return int(value)
+                time.sleep(0.05)
+            raise AssertionError(f"Workspace child did not publish {label} PID.")
+
+        parent_pid = read_pid(parent_pid_file, "parent")
+        grandchild_pid = read_pid(grandchild_pid_file, "grandchild")
+        stopped = table.stop(
+            process_id=str(started["process_id"]),
+            identity=identity,
+            grace_seconds=0.2,
+        )
+        require(stopped["status"] == "stopped", "Workspace process table did not record a verified stopped state.")
+        require(
+            not table.has_unverified_scope(identity=identity),
+            "Workspace process table retained a systemd scope that was not verified empty.",
+        )
+        scope_verified_empty = True
+        table.shutdown()
+
+        def wait_reaped(pid: int, label: str) -> None:
+            proc_stat = Path(f"/proc/{pid}/stat")
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and proc_stat.exists():
+                time.sleep(0.05)
+            require(not proc_stat.exists(), f"Workspace {label} process PID {pid} was not reaped.")
+
+        wait_reaped(parent_pid, "parent")
+        wait_reaped(grandchild_pid, "grandchild")
+    except Exception:
+        if started is not None and not scope_verified_empty:
+            try:
+                table.stop(
+                    process_id=str(started["process_id"]),
+                    identity=identity,
+                    grace_seconds=0.2,
+                )
+            except Exception:
+                pass
         try:
-            pid_value = pid_file.read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            pid_value = ""
-        if pid_value.isdecimal():
-            grandchild_pid = int(pid_value)
-            break
-        time.sleep(0.02)
-    require(grandchild_pid is not None, "Executor child process did not publish a valid grandchild PID.")
-    parent_pid = int(started["pid"])
-    stopped = table.stop(process_id=started["process_id"], project=workspace, grace_seconds=0.2)
-    require(stopped["status"] == "stopped", "Executor process controller did not record stopped state.")
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        proc_stat = Path(f"/proc/{grandchild_pid}/stat")
-        if not proc_stat.exists():
-            break
-        try:
-            state_value = proc_stat.read_text(encoding="utf-8").split()[2]
-        except (OSError, IndexError):
-            break
-        time.sleep(0.05)
-    require(not proc_stat.exists(), "Executor left an unreaped descendant after process-group stop.")
-    parent_proc = Path(f"/proc/{parent_pid}")
-    require(not parent_proc.exists(), "Executor left its managed process unreaped after process-group stop.")
-    table.shutdown()
-    report("actual-executor-process-table-started-child-tree", "process-group-stop-terminated-parent-and-grandchild", "parent-and-descendant-pids-reaped", "process-table-recorded-stopped")
+            table.shutdown()
+        except Exception:
+            pass
+        raise
+    finally:
+        os.close(descriptor)
+
+    require(
+        client.release_workspace(workspace_id=workspace.workspace_id),
+        "Project Store did not release the HOST-008 workspace after the scope was empty.",
+    )
+    report(
+        "workspace-opened-through-authenticated-project-store-fd",
+        "workspace-process-table-started-sandboxed-child-tree",
+        "systemd-scope-stop-terminated-parent-and-grandchild",
+        "parent-and-descendant-pids-reaped",
+        "process-table-recorded-stopped",
+        "scope-cgroup-verified-empty",
+        "workspace-released-after-scope-stop",
+    )
 
 
 def executor_restart(root: Path) -> None:
@@ -659,7 +775,7 @@ def main() -> int:
     parser.add_argument("case", choices=[
         "access-agent", "approved-ipc", "access-executor", "fd-server", "fd-client", "source-fd",
         "landlock", "project-store-links", "project-store-mount", "process-tree",
-        "executor-restart", "broker-restart", "fail-closed",
+        "executor-restart", "broker-restart", "fail-closed", "process-tree-prepare",
     ])
     parser.add_argument("fixture", type=Path)
     args = parser.parse_args()
@@ -677,6 +793,7 @@ def main() -> int:
         "project-store-links": project_store_links,
         "project-store-mount": project_store_mount,
         "process-tree": process_tree,
+        "process-tree-prepare": process_tree_prepare,
         "executor-restart": executor_restart,
         "broker-restart": broker_restart,
     }

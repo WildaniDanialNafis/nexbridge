@@ -528,10 +528,7 @@ def process_tree(root: Path) -> None:
 
     identity = WorkspaceProcessIdentity.from_workspace(workspace)
     state = fixture_path(root, "executor-state")
-    table = WorkspaceProcessTable(
-        history_path=state / "process-history.sqlite3",
-        scopes_reconciled=True,
-    )
+    table = WorkspaceProcessTable(history_path=state / "process-history.sqlite3")
     started = None
     scope_verified_empty = False
     workspace_path = Path(f"/proc/self/fd/{descriptor}")

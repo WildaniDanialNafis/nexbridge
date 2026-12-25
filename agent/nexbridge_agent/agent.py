@@ -1272,6 +1272,9 @@ class ProcessManager:
                 raise ValueError("Operasi tidak didukung.")
             request_id = message.get("request_id")
             kind = message["type"]
+            # This marker is set only by the authenticated relay Durable Object.
+            # The Worker verifies the Cloudflare Access JWT and overwrites any
+            # browser-supplied identity fields before forwarding this message.
             candidate_email = message.get("operator_email")
             operator_email = (
                 candidate_email.strip().lower()

@@ -1,3 +1,7 @@
+import { verifyCloudflareAccessJwt } from "./access.js";
+
+const VERIFIED_OPERATOR_HEADER = "X-NexBridge-Verified-Operator";
+
 const DASHBOARD_REQUESTS = new Set([
   "get_status",
   "list_folders",
@@ -40,12 +44,15 @@ export class DeviceRoom {
     if (role !== "agent" && role !== "dashboard") {
       return new Response("Invalid role", { status: 400 });
     }
+    const operatorEmail = role === "dashboard"
+      ? request.headers.get(VERIFIED_OPERATOR_HEADER)
+      : null;
 
     // Replace a stale Agent session instead of rejecting the new one forever.
     // The dashboard observes the new Agent as online without an offline flap.
     if (role === "agent") {
-      for (const [peer, peerRole] of this.sockets) {
-        if (peerRole !== "agent") continue;
+      for (const [peer, peerInfo] of this.sockets) {
+        if (peerInfo.role !== "agent") continue;
         this.sockets.delete(peer);
         try { peer.close(1012, "Agent session replaced by a newer connection"); } catch { /* stale socket */ }
       }
@@ -55,7 +62,7 @@ export class DeviceRoom {
     const client = pair[0];
     const server = pair[1];
     server.accept();
-    this.sockets.set(server, role);
+    this.sockets.set(server, { role, operatorEmail });
 
     const send = (peer, payload) => {
       try {
@@ -66,12 +73,12 @@ export class DeviceRoom {
     };
 
     if (role === "agent") {
-      for (const [peer, peerRole] of this.sockets) {
-        if (peerRole === "dashboard") send(peer, { type: "agent_status", message: "online" });
+      for (const [peer, peerInfo] of this.sockets) {
+        if (peerInfo.role === "dashboard") send(peer, { type: "agent_status", message: "online" });
       }
       send(server, { type: "connected", role: "agent" });
     } else {
-      const agentOnline = [...this.sockets.values()].includes("agent");
+      const agentOnline = [...this.sockets.values()].some(info => info.role === "agent");
       send(server, { type: "agent_status", message: agentOnline ? "online" : "offline" });
     }
 
@@ -91,7 +98,7 @@ export class DeviceRoom {
       }
 
       if (role === "dashboard" && message?.type === "get_status") {
-        const agentOnline = [...this.sockets.values()].includes("agent");
+        const agentOnline = [...this.sockets.values()].some(info => info.role === "agent");
         send(server, {
           type: "agent_status",
           message: agentOnline ? "online" : "offline",
@@ -106,13 +113,29 @@ export class DeviceRoom {
         return;
       }
 
+      // Never accept operator identity metadata from the browser. The Worker
+      // overwrites it using the email claim from a verified Access JWT.
+      let forwarded = raw;
+      if (role === "dashboard") {
+        const trustedMessage = { ...message };
+        delete trustedMessage.operator_email;
+        delete trustedMessage.operator_authentication;
+        if (operatorEmail) {
+          trustedMessage.operator_email = operatorEmail;
+          trustedMessage.operator_authentication = "cloudflare_access";
+        }
+        forwarded = JSON.stringify(trustedMessage);
+      }
+
       // Route dashboard commands only to the Agent. Route Agent output to dashboards.
-      for (const [peer, peerRole] of this.sockets) {
+      for (const [peer, peerInfo] of this.sockets) {
         if (peer === server) continue;
-        const shouldForward = role === "dashboard" ? peerRole === "agent" : peerRole === "dashboard";
+        const shouldForward = role === "dashboard"
+          ? peerInfo.role === "agent"
+          : peerInfo.role === "dashboard";
         if (!shouldForward) continue;
         try {
-          peer.send(raw);
+          peer.send(forwarded);
         } catch {
           this.sockets.delete(peer);
         }
@@ -120,11 +143,11 @@ export class DeviceRoom {
     });
 
     server.addEventListener("close", () => {
-      const wasCurrentAgent = role === "agent" && this.sockets.get(server) === "agent";
+      const wasCurrentAgent = role === "agent" && this.sockets.get(server)?.role === "agent";
       this.sockets.delete(server);
-      if (wasCurrentAgent && ![...this.sockets.values()].includes("agent")) {
-        for (const [peer, peerRole] of this.sockets) {
-          if (peerRole === "dashboard") send(peer, { type: "agent_status", message: "offline" });
+      if (wasCurrentAgent && ![...this.sockets.values()].some(info => info.role === "agent")) {
+        for (const [peer, peerInfo] of this.sockets) {
+          if (peerInfo.role === "dashboard") send(peer, { type: "agent_status", message: "offline" });
         }
       }
     });
@@ -137,7 +160,7 @@ export class DeviceRoom {
 const worker = {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const match = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{1,64})$/);
+    const match = url.pathname.match(/^\\/ws\\/([a-zA-Z0-9_-]{1,64})$/);
     if (!match) {
       return new Response("NexBridge relay is running. Connect via /ws/{deviceId}.", { status: 200 });
     }
@@ -147,11 +170,10 @@ const worker = {
 
     const role = url.searchParams.get("role");
     const authorization = request.headers.get("Authorization") ?? "";
-    const bearer = authorization.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
+    const bearer = authorization.match(/^Bearer ([^\\s]+)$/i)?.[1] ?? "";
     const queryToken = url.searchParams.get("token") ?? "";
-    // Agent credentials are sent in the Authorization header to avoid putting
-    // long-lived secrets in URLs and access logs. Keep query-token compatibility
-    // for existing Agent deployments while Dashboard auth remains unchanged.
+    // Agent credentials remain bearer-authenticated. Dashboard's shared token
+    // is an additional device gate, not proof of the human operator's identity.
     const token = role === "agent" ? (bearer || queryToken) : role === "dashboard" ? queryToken : "";
     const expected = role === "agent" ? env.AGENT_TOKEN : role === "dashboard" ? env.DASHBOARD_TOKEN : "";
     if (!expected || token.length !== expected.length || token !== expected) {
@@ -159,9 +181,34 @@ const worker = {
       return new Response("Unauthorized", { status: 401 });
     }
 
+    let operatorEmail = null;
+    if (role === "dashboard") {
+      const localHost = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+      const localDevelopmentAllowed = env.ALLOW_LOCAL_DASHBOARD_AUTH === "true" && localHost;
+      if (!localDevelopmentAllowed) {
+        try {
+          operatorEmail = await verifyCloudflareAccessJwt(
+            request.headers.get("Cf-Access-Jwt-Assertion") ?? "",
+            env,
+          );
+        } catch (error) {
+          console.warn(`[NexBridge] Dashboard Access verification rejected: device=${match[1]}, reason=${error instanceof Error ? error.message : "invalid assertion"}`);
+          return new Response("Cloudflare Access authentication required", { status: 401 });
+        }
+      }
+    }
+
+    // Strip any client-supplied internal identity header, then set it only after
+    // successful JWT verification. The Durable Object uses this trusted value
+    // to replace browser-supplied operator metadata before forwarding commands.
+    const headers = new Headers(request.headers);
+    headers.delete(VERIFIED_OPERATOR_HEADER);
+    if (operatorEmail) headers.set(VERIFIED_OPERATOR_HEADER, operatorEmail);
+    const trustedRequest = new Request(request, { headers });
+
     console.log(`[NexBridge] WebSocket accepted: role=${role}, device=${match[1]}`);
     const id = env.BRIDGE_ROOMS.idFromName(match[1]);
-    return env.BRIDGE_ROOMS.get(id).fetch(request);
+    return env.BRIDGE_ROOMS.get(id).fetch(trustedRequest);
   },
 };
 

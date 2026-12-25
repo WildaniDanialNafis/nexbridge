@@ -1,0 +1,10 @@
+ID=ubuntu
+VERSION_ID=26.04
+PRETTY_NAME=Ubuntu 26.04.1 LTS
+KERNEL_RELEASE=7.0.0-56-generic
+KERNEL_BASE=7.0.0
+SYSTEMD_PACKAGE=259.9-0ubuntu0.1
+SUDO_RS_PACKAGE=0.2.13-0ubuntu1.3
+SUDO_REALPATH=/usr/lib/cargo/bin/sudo
+CGROUP_FS=cgroup2fs
+CGROUP_MOUNT=/sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot,memory_hugetlb_accounting

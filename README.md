@@ -17,6 +17,21 @@ Buka URL LAN yang dicetak launcher dari HP dan laptop pada Wi-Fi yang sama. Biar
 
 Panduan lengkap: [`MULAI_DI_UBUNTU.md`](MULAI_DI_UBUNTU.md).
 
+## Local Staging Agent (Ubuntu)
+
+Untuk menghubungkan Agent lokal ke Dashboard/Relay Staging:
+
+```bash
+cd agent
+./run.sh
+```
+
+Pemakaian pertama otomatis membuat `agent/.env` dengan permission privat dan berhenti agar kamu mengisi `NEXBRIDGE_AGENT_TOKEN`. Setelah token Staging diisi, jalankan kembali `./run.sh`. Tidak perlu menyalin `.env.example` secara manual.
+
+Launcher memvalidasi mode dan hostname Relay Staging, mencegah sesi Agent duplikat untuk device ID yang sama, menyiapkan virtualenv/dependencies, dan menjalankan Agent dengan Landlock preflight. Panduan lengkap: [agent/STAGING-QUICKSTART.md](agent/STAGING-QUICKSTART.md).
+
+**Batas arsitektur:** Staging memakai eksekusi lokal Agent yang dibatasi Landlock. Staging tidak memerlukan Project Store, Broker, atau Executor systemd Production. Jangan mengaktifkan layanan Production untuk memperbaiki Staging.
+
 ## Fitur v0.3.4
 
 - Dashboard melakukan status handshake eksplisit dan polling status Agent setiap 3 detik selama WebSocket aktif (dan melanjutkan polling saat Agent offline).
@@ -57,7 +72,7 @@ Command Console v0.3.4 menjalankan Bash non-interaktif (`bash -c`) dengan stdin 
 - Rilis ini ditujukan untuk satu pengguna pada Wi-Fi pribadi tepercaya. Jangan mengekspos port 3001/8787 ke internet.
 - Dashboard prototype menggunakan bearer token yang tersedia di browser, dan koneksi LAN memakai HTTP/`ws://` tanpa TLS.
 - Agent menemukan proyek satu tingkat di bawah `~/Downloads`; proyek harus berupa folder non-symlink dengan `package.json` reguler.
-- Bash berjalan dengan seluruh permission akun Ubuntu. Working directory proyek bukan sandbox: command dapat `cd` ke luar proyek dan membaca, mengubah, atau menghapus file lain yang bisa diakses user. Setiap blok meminta konfirmasi, tetapi konfirmasi bukan isolasi OS.
+- Agent lokal Staging menjalankan package scripts, terminal commands, dan Bash blocks melalui Landlock. Operasi tulis/perubahan filesystem dibatasi ke root proyek terpilih dan cache privat NexBridge; penulisan di luar keduanya ditolak oleh kernel. Pembacaan file di luar proyek masih mengikuti permission akun Ubuntu, jadi jangan jalankan script atau repository yang tidak dipercaya. Persetujuan operator tetap wajib dan bukan pengganti pemeriksaan kode.
 - Jalankan hanya command dan repository yang kamu percaya. Periksa isi script sebelum menekan Run.
 - Git menggunakan konfigurasi, credential helper, dan SSH agent milik Ubuntu. Siapkan kredensial dari terminal laptop terlebih dahulu.
 - Proses dan output yang disimpan Agent bersifat sementara dan hilang saat Agent restart.

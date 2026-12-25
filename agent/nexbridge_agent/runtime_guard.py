@@ -50,6 +50,25 @@ def validate_execution_target(
                 "Staging Agent requires credential-free wss:// to the exact "
                 "NEXBRIDGE_STAGING_RELAY_HOST, on port 443, without URL path, query, or fragment."
             )
+        if (
+            not isinstance(broker_socket_name, str)
+            or not _BROKER_SOCKET.fullmatch(broker_socket_name)
+            or type(broker_uid) is not int or broker_uid <= 0
+            or not isinstance(broker_projects, set) or not broker_projects
+            or any(
+                not isinstance(name, str) or not _PROJECT_NAME.fullmatch(name)
+                or name in {".", ".."} or "/" in name or "\\" in name or "\\x00" in name
+                for name in broker_projects
+            )
+            or type(agent_uid) is not int or agent_uid <= 0
+            or type(executor_uid) is not int or executor_uid <= 0
+            or len({agent_uid, broker_uid, executor_uid}) != 3
+            or type(approval_gid) is not int or approval_gid <= 0
+        ):
+            raise RuntimeError(
+                "Staging Agent requires the same complete Broker socket, Broker UID, "
+                "non-empty project allowlist, distinct service UIDs, and approval GID as production."
+            )
         return
 
     if execution_mode == "production":

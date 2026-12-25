@@ -50,7 +50,7 @@ The workflow downloads that exact commit, runs the complete `npm run qa:local` s
 
 The host-side staging Agent must use the same immutable checkout as Project Store and Executor at `/opt/nexbridge/agent`. Do not install or start an Agent from `/opt/nexbridge-staging`, a user home directory, a shell launcher, or a separate local `.env` file.
 
-Install the repository unit `deploy/systemd/nexbridge-agent-staging.service` as `/etc/systemd/system/nexbridge-agent-staging.service`. It reads the existing root-managed `/etc/nexbridge/agent-staging.env`, runs the Python module directly from the shared virtual environment, and requires the systemd Executor (which in turn requires Project Store). The staging Agent uses the Broker/Project Store/Executor execution boundary; it does not launch project commands itself.
+Install the repository unit with `sudo install -o root -g root -m 0644 deploy/systemd/nexbridge-agent-staging.service /etc/systemd/system/nexbridge-agent-staging.service`. It reads the existing root-managed `/etc/nexbridge/agent-staging.env`, runs the Python module directly from the shared virtual environment, and requires the systemd Executor (which in turn requires Project Store). The staging Agent uses the Broker/Project Store/Executor execution boundary; it does not launch project commands itself.
 
 Populate `/etc/nexbridge/agent-staging.env` from `deploy/systemd/agent-staging.env.example`. Use staging-only relay credentials and the exact staging relay hostname. Keep this file root-owned and mode 0600. Its project root, project allowlist, service UIDs, Broker socket, and approval GID must match the Broker and Project Store configuration. The Agent's `NEXBRIDGE_PROJECT_ROOT` is the read-only metadata bind mount at `/srv/nexbridge/projects`, not the writable source tree.
 
@@ -59,7 +59,6 @@ After deploying the same reviewed commit to `/opt/nexbridge` and installing the 
 ```bash
 sudo systemd-analyze verify /etc/systemd/system/nexbridge-agent-staging.service
 sudo systemctl daemon-reload
-sudo systemctl disable --now nexbridge-agent.service 2>/dev/null || true
 sudo systemctl enable --now nexbridge-agent-staging.service
 sudo systemctl status nexbridge-project-store.service nexbridge-executor.service nexbridge-agent-staging.service --no-pager
 ```

@@ -53,31 +53,31 @@ class LocalApprovalGate:
                     )
                 challenge = secrets.token_hex(3).upper()
                 stage = "writing approval heading"
-                tty.write("\\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\\n")
+                tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
                 stage = "writing project details"
-                tty.write(f"Proyek   : {project}\\n")
+                tty.write(f"Proyek   : {project}\n")
                 stage = "writing operation details"
-                tty.write(f"Operasi  : {operation}\\n")
+                tty.write(f"Operasi  : {operation}\n")
                 stage = "writing requester details"
-                tty.write(f"Peminta  : {operator or 'identitas remote tidak terverifikasi'}\\n")
+                tty.write(f"Peminta  : {operator or 'identitas remote tidak terverifikasi'}\n")
                 stage = "writing command heading"
-                tty.write("Perintah yang akan dijalankan (control characters escaped):\\n")
+                tty.write("Perintah yang akan dijalankan (control characters escaped):\n")
                 for line in command.splitlines() or [""]:
                     safe_line = "".join(
-                        f"\\\\u{ord(char):04x}" if unicodedata.category(char) in {"Cc", "Cf", "Cs"} else char
+                        f"\\u{ord(char):04x}" if unicodedata.category(char) in {"Cc", "Cf", "Cs"} else char
                         for char in line
                     )
                     stage = "writing command"
-                    tty.write(f"  | {safe_line}\\n")
+                    tty.write(f"  | {safe_line}\n")
                 stage = "writing approval challenge"
-                tty.write(f"Untuk menyetujui, ketik tepat: APPROVE {challenge}\\n")
+                tty.write(f"Untuk menyetujui, ketik tepat: APPROVE {challenge}\n")
                 stage = "writing input prompt"
                 tty.write("Input: ")
                 stage = "reading approval response"
                 response = tty.readline(128).strip()
                 approved = secrets.compare_digest(response, f"APPROVE {challenge}")
                 stage = "writing approval result"
-                tty.write("Persetujuan diterima.\\n" if approved else "Persetujuan ditolak.\\n")
+                tty.write("Persetujuan diterima.\n" if approved else "Persetujuan ditolak.\n")
                 return approved
         except OSError as exc:
             raise RuntimeError(

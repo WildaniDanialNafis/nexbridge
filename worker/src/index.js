@@ -160,7 +160,7 @@ export class DeviceRoom {
 const worker = {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const match = url.pathname.match(/^\\/ws\\/([a-zA-Z0-9_-]{1,64})$/);
+    const match = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{1,64})$/);
     if (!match) {
       return new Response("NexBridge relay is running. Connect via /ws/{deviceId}.", { status: 200 });
     }
@@ -170,7 +170,7 @@ const worker = {
 
     const role = url.searchParams.get("role");
     const authorization = request.headers.get("Authorization") ?? "";
-    const bearer = authorization.match(/^Bearer ([^\\s]+)$/i)?.[1] ?? "";
+    const bearer = authorization.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
     const queryToken = url.searchParams.get("token") ?? "";
     // Agent credentials remain bearer-authenticated. Dashboard's shared token
     // is an additional device gate, not proof of the human operator's identity.

@@ -19,7 +19,16 @@ for file in "${CONFIGS[@]}"; do
 done
 
 if [[ "$EXISTING" -eq 3 ]]; then
-  printf '[NexBridge] Konfigurasi lokal sudah lengkap. Tidak ada secret yang diubah.\n'
+  if [[ -L "$ROOT/worker/.dev.vars" ]]; then
+    printf '[NexBridge] ERROR: worker/.dev.vars tidak boleh berupa symbolic link.\n' >&2
+    exit 1
+  fi
+  if ! grep -q '^ALLOW_LOCAL_DASHBOARD_AUTH=' "$ROOT/worker/.dev.vars"; then
+    printf '\nALLOW_LOCAL_DASHBOARD_AUTH=true\n' >> "$ROOT/worker/.dev.vars"
+    chmod 600 "$ROOT/worker/.dev.vars"
+    printf '[NexBridge] Local-only Dashboard auth mode ditambahkan ke worker/.dev.vars.\n'
+  fi
+  printf '[NexBridge] Konfigurasi lokal sudah lengkap. Secret tidak diubah.\n'
   printf '[NexBridge] Jalankan: npm run start:lan\n'
   exit 0
 fi

@@ -467,10 +467,10 @@ class ProcessManager:
         self.approval_gate = LocalApprovalGate()
 
     def _assert_direct_execution_allowed(self) -> None:
-        if self.execution_mode not in {"development", "staging"}:
+        if self.execution_mode != "development":
             raise RuntimeError(
-                "Direct Agent subprocess execution is disabled outside development/staging. "
-                "Production commands must be routed through the isolated Broker/Executor."
+                "Direct Agent subprocess execution is disabled outside development. "
+                "Staging and production commands must be routed through the isolated Broker/Executor."
             )
 
     def _audit(self, event: str, **fields) -> None:

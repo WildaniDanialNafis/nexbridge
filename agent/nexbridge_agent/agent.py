@@ -55,7 +55,7 @@ GIT_MUTATING = {"fetch", "pull", "push", "add", "commit", "switch"}
 
 
 def allowed_directory(execution_mode: str = "development") -> Path:
-    if execution_mode == "production":
+    if execution_mode in {"production", "staging"}:
         configured = os.environ.get("NEXBRIDGE_PROJECT_ROOT", "").strip()
         if not configured:
             raise RuntimeError("Production Agent requires an explicit NEXBRIDGE_PROJECT_ROOT outside the owner home.")
@@ -821,7 +821,7 @@ class ProcessManager:
             raise ValueError("Script tidak ditemukan pada package.json proyek ini.")
         manager = detect_package_manager(path, package)
         argv = build_script_command(manager, script)
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             return await self._start_remote_script(project, script, argv, manager, request_id, operator_email)
         if require_local_approval:
             script_body = scripts[script]
@@ -852,7 +852,7 @@ class ProcessManager:
         if mutating and not approved:
             raise ValueError("Perintah ini mengubah repository atau dependency. Konfirmasi persetujuan diperlukan.")
         executable = Path(argv[0]).name
-        if self.execution_mode == "production" and executable == "git" and mutating:
+        if self.execution_mode in {"production", "staging"} and executable == "git" and mutating:
             raise ValueError("Git mutation production harus melalui Git Manager agar target dan argv divalidasi oleh Broker.")
         is_package_script = executable in {"npm", "pnpm", "yarn", "bun"} and len(argv) == 3 and argv[1] == "run"
         if is_package_script:
@@ -860,7 +860,7 @@ class ProcessManager:
             scripts = package.get("scripts", {})
             if not isinstance(scripts, dict) or argv[2] not in scripts or not isinstance(scripts[argv[2]], str):
                 raise ValueError("Script tersebut tidak ditemukan pada package.json proyek.")
-            if self.execution_mode == "production":
+            if self.execution_mode in {"production", "staging"}:
                 return await self._start_remote_script(
                     project, argv[2], argv, executable, request_id, operator_email,
                 )
@@ -868,7 +868,7 @@ class ProcessManager:
         else:
             approval_command = display_command
 
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             return await self._run_remote_one_shot(
                 project=project, operation="command_console", argv=argv,
                 command=display_command, kind="terminal", script="terminal",
@@ -904,7 +904,7 @@ class ProcessManager:
         first_line = next((line.strip() for line in clean_script.splitlines() if line.strip()), "Bash script")
         label = first_line[:100] + (f" … (+{line_count - 1} baris)" if line_count > 1 else "")
         argv = [bash, "--noprofile", "--norc", "-c", clean_script]
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             return await self._run_remote_one_shot(
                 project=project, operation="bash_script", argv=argv,
                 command=label, kind="shell", script="shell-script",
@@ -924,12 +924,12 @@ class ProcessManager:
         if not is_git_repository(path):
             await self.send({"type": "git_status", "request_id": request_id, "project": project, "is_git": False, "message": "Folder ini belum memiliki repository Git lokal."})
             return
-        if self.execution_mode == "production" and not (path / ".git").is_dir():
+        if self.execution_mode in {"production", "staging"} and not (path / ".git").is_dir():
             raise ValueError("Repository Git produksi harus memiliki metadata .git directory di dalam proyek.")
         git = shutil.which("git")
         if not git:
             raise ValueError("Git belum terpasang di laptop.")
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             self._audit("git_status_requested", request_id=request_id, project=project)
             result = await self._request_remote_execution(
                 project=project,
@@ -1021,19 +1021,19 @@ class ProcessManager:
         request_id: str | None = None,
         operator_email: str | None = None,
     ) -> None:
-        if self.execution_mode != "production":
+        if self.execution_mode not in {"production", "staging"}:
             self._assert_direct_execution_allowed()
         path = project_directory(self.root, project)
         if not is_git_repository(path):
             raise ValueError("Proyek ini belum memiliki repository Git lokal.")
-        if self.execution_mode == "production" and not (path / ".git").is_dir():
+        if self.execution_mode in {"production", "staging"} and not (path / ".git").is_dir():
             raise ValueError("Repository Git produksi harus memiliki metadata .git directory di dalam proyek.")
         git = shutil.which("git")
         if not git:
             raise ValueError("Git belum terpasang di laptop.")
         if branch and (not isinstance(branch, str) or branch.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) or ".." in branch.split("/")):
             raise ValueError("Nama branch tidak valid.")
-        if self.execution_mode == "production" and action in {"pull", "push"} and not branch:
+        if self.execution_mode in {"production", "staging"} and action in {"pull", "push"} and not branch:
             raise ValueError("Operasi Git pull/push wajib menyebutkan branch tujuan secara eksplisit.")
         actions: dict[str, list[str]] = {
             "fetch": ["fetch", "--prune", "origin"],
@@ -1063,7 +1063,7 @@ class ProcessManager:
         mutating = action in {"fetch", "pull", "push", "stage_all", "commit", "checkout"}
         if mutating and not approved:
             raise ValueError("Operasi Git ini membutuhkan konfirmasi pengguna.")
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             self._audit("git_action_requested", request_id=request_id, project=project, action=action, operator_email=operator_email)
             operation = {
                 "fetch": "git_fetch",
@@ -1161,7 +1161,7 @@ class ProcessManager:
         require_local_approval: bool = True,
         operator_email: str | None = None,
     ) -> None:
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             record = self.remote_processes.get(process_id)
             if record is None:
                 raise ValueError("Proses terisolasi tidak ditemukan atau belum dimuat.")
@@ -1213,7 +1213,7 @@ class ProcessManager:
         approved: bool = False,
         operator_email: str | None = None,
     ) -> ManagedProcess | RemoteManagedProcess:
-        if self.execution_mode == "production":
+        if self.execution_mode in {"production", "staging"}:
             record = self.remote_processes.get(process_id)
             if record is None:
                 raise ValueError("Proses terisolasi tidak ditemukan atau belum dimuat.")
@@ -1292,21 +1292,21 @@ class ProcessManager:
                     self._audit("client_approval_flag_received", request_id=request_id, operation=kind, operator_email=operator_email)
             if kind == "list_folders":
                 folders = list_folders(self.root)
-                if self.execution_mode == "production":
+                if self.execution_mode in {"production", "staging"}:
                     folders = [item for item in folders if item["name"] in self.broker_projects]
                 await self.send({"type": "folder_list", "request_id": request_id, "folders": folders})
             elif kind == "create_folder":
-                if self.execution_mode == "production":
+                if self.execution_mode in {"production", "staging"}:
                     raise PermissionError("Production Agent project roots are read-only; create and grant projects through the owner workflow.")
                 target = create_folder(self.root, message.get("name"))
                 await self.send({"type": "folder_created", "request_id": request_id, "name": target.name, "path": f"~/Downloads/{target.name}"})
             elif kind == "list_projects":
                 projects = list_projects(self.root)
-                if self.execution_mode == "production":
+                if self.execution_mode in {"production", "staging"}:
                     projects = [item for item in projects if item["name"] in self.broker_projects]
                 await self.send({"type": "projects_list", "request_id": request_id, "projects": projects})
             elif kind == "list_processes":
-                if self.execution_mode == "production":
+                if self.execution_mode in {"production", "staging"}:
                     if not self.broker_projects:
                         raise PermissionError(
                             "Production process listing requires an explicit Broker project allowlist."
@@ -1462,7 +1462,7 @@ class ProcessManager:
 
 async def run() -> None:
     if connect is None:
-        raise RuntimeError("Dependency 'websockets' belum terpasang. Jalankan agent/run.sh untuk menyiapkannya.")
+        raise RuntimeError("Dependency 'websockets' is missing from the systemd Agent virtual environment.")
     base_url = os.environ["NEXBRIDGE_WS_URL"].rstrip("/")
     execution_mode = os.environ.get("NEXBRIDGE_EXECUTION_MODE", "production").strip().lower()
     device_id = os.environ.get("NEXBRIDGE_DEVICE_ID", "ubuntu-main")
@@ -1474,7 +1474,7 @@ async def run() -> None:
     broker_socket_name = os.environ.get("NEXBRIDGE_BROKER_SOCKET", "").strip() or None
     broker_uid = None
     broker_projects: set[str] = set()
-    if execution_mode == "production":
+    if execution_mode in {"production", "staging"}:
         agent_uid = parse_uid("NEXBRIDGE_AGENT_UID", os.environ.get("NEXBRIDGE_AGENT_UID", ""))
         broker_uid = parse_uid("NEXBRIDGE_BROKER_UID", os.environ.get("NEXBRIDGE_BROKER_UID", ""))
         executor_uid = parse_uid("NEXBRIDGE_EXECUTOR_UID", os.environ.get("NEXBRIDGE_EXECUTOR_UID", ""))
@@ -1492,7 +1492,7 @@ async def run() -> None:
         root = validate_agent_project_root(Path(os.environ.get("NEXBRIDGE_PROJECT_ROOT", "")), broker_projects)
         validate_agent_metadata_mount(root, Path("/var/lib/nexbridge-project-metadata"))
     else:
-        root = allowed_directory("development")
+        root = allowed_directory(execution_mode)
         await verify_sandbox(root)
     validate_execution_target(
         base_url,
@@ -1500,9 +1500,9 @@ async def run() -> None:
         broker_socket_name=broker_socket_name,
         broker_uid=broker_uid,
         broker_projects=broker_projects,
-        agent_uid=agent_uid if execution_mode == "production" else None,
-        executor_uid=executor_uid if execution_mode == "production" else None,
-        approval_gid=approval_gid if execution_mode == "production" else None,
+        agent_uid=agent_uid if execution_mode in {"production", "staging"} else None,
+        executor_uid=executor_uid if execution_mode in {"production", "staging"} else None,
+        approval_gid=approval_gid if execution_mode in {"production", "staging"} else None,
         staging_relay_host=(os.environ.get("NEXBRIDGE_STAGING_RELAY_HOST", "").strip() or None)
         if execution_mode == "staging" else None,
     )

@@ -9,8 +9,6 @@ on:
       - "package.json"
       - ".github/workflows/worker-security.yml"
   push:
-    branches:
-      - main
     paths:
       - "worker/**"
       - "scripts/**"

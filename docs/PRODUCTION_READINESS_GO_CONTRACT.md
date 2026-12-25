@@ -219,3 +219,11 @@ A passing JUnit testcase is not sufficient proof that the canonical selector was
 
 Host-only mappings use kind host_procedure and evidence_format host-attestation. They identify a controlled procedure, require_target_host=true, target environment, and a stable mapping ID. The result references an attestation JSON by relative path and SHA-256 digest. The attestation binds repository, candidate SHA, canonical scope, workflow run/attempt, environment, Test ID, mapping ID, procedure, status, target-host hostname/OS/architecture, and start/completion timestamps. PASS and FAIL attestations must include one or more separately digest-verified evidence files. BLOCKED and NOT RUN require an explicit reason. Missing, stale, malformed, or mismatched attestation/evidence is INVALID; a valid BLOCKED or NOT RUN remains NO-GO. Host mappings do not pretend to be GitHub-hosted CI jobs and cannot be satisfied by a simulated runner.
 
+
+## 15. Independent Runner, Agent and Executor GO
+
+Production GO now additionally requires four independently evidenced component outcomes: Runner, Agent, Executor and their target-host integration. The target-host report is produced only by the owner-gated trusted workflow on protected `main`.
+
+Runner GO proves the self-hosted runner service is active and that its service account, live process UID, runner identity and exact candidate checkout agree. Agent GO requires the complete Python Agent suite on the target Ubuntu host with zero skipped tests, plus HOST-001/HOST-002. Executor GO requires HOST-003 through HOST-010 from the pinned root-owned host acceptance controller. Integration GO requires all ten host cases and the target-host Agent suite to pass together.
+
+The separate `component-go-evidence.json` is SHA-bound and contains evidence digests. The Production Readiness ledger validates the report and requires all four component results to be PASS for an owner-gated main candidate. PR and non-owner runs remain BLOCKED; GitHub-hosted test success cannot be substituted for target-host component GO.

@@ -149,6 +149,13 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_invalid_project_and_snapshot_identifiers"))
         self._run_existing_case(ProjectStoreSnapshotTest("test_rejects_non_normalized_unicode_path_names"))
 
+    def test_iso_007_mount_crossings_are_rejected(self) -> None:
+        """TEST-ID: ISO-007"""
+        from test_project_store import ProjectStoreSnapshotTest
+        self._run_existing_case(
+            ProjectStoreSnapshotTest("test_rejects_bind_mount_crossing_inside_source_project")
+        )
+
     def test_iso_008_snapshot_resource_limits_are_enforced(self) -> None:
         """TEST-ID: ISO-008"""
         from test_project_store import ProjectStoreSnapshotTest
@@ -446,15 +453,15 @@ class ReadinessRequirementMappingTests(unittest.TestCase):
     def test_os_009_systemd_properties_are_applied_from_supported_contract(self) -> None:
         """TEST-ID: OS-009"""
         self._run_case(
-            "test_service_runtime",
-            "ServiceRuntimeConfigTest",
-            "test_systemd_scope_applies_required_properties",
+            "test_workspace_process_launcher",
+            "WorkspaceLauncherCommandTests",
+            "test_privileged_helper_compiles_and_uses_system_manager_policy",
         )
 
     def test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability(self) -> None:
         """TEST-ID: OS-010"""
         self._run_case(
-            "test_service_runtime",
-            "ServiceRuntimeConfigTest",
-            "test_systemd_sandbox_fails_closed_when_host_rejects_required_property",
+            "test_workspace_process_launcher",
+            "WorkspaceLauncherCommandTests",
+            "test_fixed_preflight_uses_authenticated_workspace_fd_and_fails_closed",
         )

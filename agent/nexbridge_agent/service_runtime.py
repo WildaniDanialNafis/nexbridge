@@ -481,7 +481,10 @@ class ExecutorCommandSandbox:
         )
 
     def verify(self, project_path: Path, *, timeout_seconds: int = 20) -> None:
-        project = Path(project_path).resolve(strict=True)
+        project_input = Path(project_path)
+        if project_input.is_symlink():
+            raise PermissionError("Executor project path must not be a symlink.")
+        project = project_input.resolve(strict=True)
         cache = self.cache_for(project)
         hidden = self._hidden_paths_for(project)
         markers: list[Path] = []

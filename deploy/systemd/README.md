@@ -1,6 +1,6 @@
 # Ubuntu Isolated Services — Runtime Templates
 
-Status: **FUTURE TEMPLATES — DO NOT INSTALL OR ACTIVATE**. The Executor unit now depends on the Project Store readiness marker and has no source-project group membership or writable source path. The Project Store service template and runtime entrypoint provide separate Broker/Executor sockets, snapshot-bound workspaces, publication operations, and a readiness marker, but the host identity, source grants, runtime configuration, keys, and target-host acceptance evidence are not complete. These templates are not a production installation or GO decision.
+Status: **reviewed runtime templates; production remains NO-GO until installed and functionally verified on the target production host**. The owner reports the 151/151 ledger and HOST-001–HOST-010 acceptance for the PR #99 baseline, including PrivateUsers scope validation. That evidence does not establish that production is installed, configured, or operational. Follow the production installation runbook; do not infer GO from CI or host-fixture acceptance alone.
 
 ## Identity bootstrap helper
 
@@ -17,7 +17,7 @@ sudo bash scripts/provision-project-store-identities.sh --apply --owner <owner-l
 bash scripts/provision-project-store-identities.sh --check --owner <owner-login>
 ```
 
-The old helper remains check-only. The replacement creates only the missing Project Store service account and narrow workspace/RPC groups, corrects Agent/Executor memberships, and grants the owner Broker RPC membership. It does not grant any real project path, populate the metadata mirror, generate keys, create environment files, or install/enable/start a NexBridge unit. The owner must start a fresh login session after membership changes. A successful bootstrap is not a production readiness result.
+The identity bootstrap creates only the missing Project Store service account and narrow workspace/RPC groups, corrects Agent/Executor memberships, and grants the owner Broker RPC membership. It does not grant any real project path, populate the metadata mirror, generate keys, create environment files, or install/enable/start a NexBridge unit. The owner must start a fresh login session after membership changes. A successful bootstrap is not a production readiness result.
 
 ## Intended identities
 
@@ -45,7 +45,7 @@ The Agent must never be a member of nexbridge-approval, nexbridge-project-read, 
 - Executor socket: `/run/nexbridge-executor/executor.sock`, mode `0660`, group `nexbridge-executor-rpc`, in a `0750` RuntimeDirectory owned by Executor and grouped to `nexbridge-executor-rpc`.
 - Agent-facing Broker socket: Linux abstract socket @nexbridge-agent-broker; every connection is authenticated with SO_PEERCRED and the exact Agent UID.
 
-The service templates assume NexBridge code and its virtual environment are installed read-only under /opt/nexbridge. They do not include an installer or root helper.
+The service templates assume NexBridge code and its virtual environment are installed read-only under /opt/nexbridge. A first-install root helper installer exists at agent/packaging/install-executor-sandbox.sh; it requires a reviewed root-owned policy file first. There is no end-to-end installer.
 
 ## Per-project grant model
 
@@ -56,7 +56,7 @@ The real project grant remains separate:
 - Executor: no source-project access; only a unique writable workspace created from an approved immutable snapshot.
 - Owner: existing owner access.
 
-Use a dedicated bind-mounted grant directory under /srv/nexbridge/projects and apply ACLs only to the one project the owner explicitly grants. Never recursively change ownership or permissions of the user's entire Downloads directory. This repository does not yet include a grant/revoke command or automated ACL provisioning. Review each ACL and mount manually before testing.
+Apply the Project Store UID read/search ACL only to each explicitly allowlisted project, and set the dedicated project-write group on the source root as documented in docs/PRODUCTION-INSTALLATION-RUNBOOK.md. Back up ACLs with getfacl first and restore with setfacl --restore if uninstalling before source generations change. Never grant source ACLs to Agent or Executor or recursively change a home/Downloads tree. No grant/revoke automation is included.
 
 Project names in NEXBRIDGE_PROJECTS must be unique, comma-separated, and match [A-Za-z0-9._-]{1,64}. The exact same project set and project root must be configured in Agent, Broker, and Executor.
 
@@ -76,7 +76,7 @@ The owner retains normal access to the source project root. The legacy `nexbridg
 - Owner Broker: uses the owner's normal owner permissions.
 - Agent: sees only the separate read-only metadata mirror.
 
-Do not recursively chown or chmod a user's home or Downloads directory. Do not create source-project ACLs for Executor. The Project Store's explicit grant/revoke workflow will own any narrowly scoped source access.
+Do not recursively chown or chmod a user's home or Downloads directory. Do not create source-project ACLs for Executor. The current manual Project Store ACL grant and backup/restore procedure is documented in docs/PRODUCTION-INSTALLATION-RUNBOOK.md; no automated grant/revoke command exists.
 
 ## Agent metadata mirror
 
@@ -89,7 +89,7 @@ BindReadOnlyPaths=/var/lib/nexbridge-project-metadata:/srv/nexbridge/projects
 
 The metadata mirror must be created before starting the unit and must be root-owned and read-only to nexbridge-agent. Its root is mode 0550 and group-readable/traversable by nexbridge-agent; each project directory is mode 0510 (non-listable to the Agent); package.json is mode 0440; lockfile markers may be mode 000; an empty node_modules directory may be included to report dependency presence. The directory names must exactly match NEXBRIDGE_PROJECTS. The real project root remains visible to Broker/Executor outside the Agent mount namespace.
 
-The metadata mirror may become stale after package.json or lockfile changes. That can make the Agent UI metadata stale, but it cannot authorize execution: Broker and Executor validate the real manifest, and the owner approval prompt displays the actual script body. No metadata synchronization command is included yet.
+The metadata mirror may become stale after package.json or lockfile changes. That can make the Agent UI metadata stale, but it cannot authorize execution: Broker and Executor validate the real manifest, and the owner approval prompt displays the actual script body. No metadata synchronization command is included; the runbook documents the current manual creation/verification procedure and requires a rebuild when package.json changes.
 
 ## Runtime model
 
@@ -114,29 +114,29 @@ The launcher passes the protected `/etc/nexbridge/broker.env` to a transient sys
 
 ## What remains unproven
 
-The templates and entrypoints are repository code, not host evidence. No real Linux accounts, groups, ACLs, mounts, units, keys, or service processes have been created by this change. Immutable snapshot, workspace, publication, and crash-recovery code is present but has not yet passed real multi-UID target-host acceptance. The Executor command scope is not a container/VM and retains network access. Adversarial multi-UID Ubuntu tests, failure injection, credential rotation, tamper-evident audit, independent security review, and rollback evidence remain mandatory.
+The owner reports the PR #99 baseline passed the 151/151 readiness ledger and HOST-001–HOST-010 host acceptance, including PrivateUsers scope validation. Those fixture results do not prove the production host has been provisioned with source ACLs, metadata mirror, policy, helper, keys, env files, and systemd units, or that end-to-end production workflows have passed. The Executor command scope is not a container/VM and retains network access. Production installation, functional checks, failure-path verification, monitoring, and an uninstall rehearsal remain mandatory.
 
-**Production remains NO-GO. Do not install, enable, start, deploy, or expose remote execution based only on these templates or passing CI.**
+**Production remains NO-GO until the target host has been installed and the functional installation gate in docs/PRODUCTION-INSTALLATION-RUNBOOK.md has passed. Passing CI or HOST acceptance alone is not production GO.**
 
 
 ## Superseded Executor source access model
 
-The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the old provisioning helper with `--apply`, install these unit files, or create project ACLs from these instructions.
+The previous template and provisioning helper intentionally granted `nexbridge-executor` membership in `nexbridge-project-read` and `nexbridge-project-write`, and mounted `/srv/nexbridge/projects` as writable in the Executor unit. That design is **superseded and unsafe for the approved production boundary**. Do not run the legacy provisioning helper with `--apply` or use the superseded Executor source-group permissions. The current Project Store source ACL procedure is documented in the production installation runbook.
 
-The replacement implementation must introduce a separately isolated trusted Project Store / Snapshot Publisher. Only that component may read/mutate owner-managed source generations and immutable snapshots. Executor receives a distinct writable workspace derived from the approved immutable snapshot; it receives no source-project path or group membership. The current files remain blocked until the replacement service, IPC, workspace lifecycle, atomic publication, conflict recovery, and host tests are implemented.
+The separately isolated Project Store / Snapshot Publisher implementation is present: only Project Store reads the allowlisted source projects and publishes generations; Executor receives a distinct workspace derived from an approved immutable snapshot and no source-project path or source ACL. Production remains NO-GO until the host installation and end-to-end functional verification are complete.
 
 
-## Project Store runtime entrypoint — inactive template
+## Project Store runtime entrypoint
 
-The repository includes a dedicated `project-store` runtime entrypoint and the following **future templates only**:
+The repository includes a dedicated `project-store` runtime entrypoint and the following systemd runtime template:
 
 - `nexbridge-project-store.service`
 - `project-store.env.example`
 
-They are not installed, enabled, or started. The unit has no `[Install]` section and must not be copied to the host during this phase. No Project Store account, source ACL, storage directory, or runtime directory has been provisioned.
+The Project Store unit intentionally has no `[Install]` section and is started explicitly as an Executor dependency. Host provisioning is operator-controlled; this document does not assert that the production host has been configured.
 
 The entrypoint validates a dedicated non-root Project Store UID distinct from Agent, Broker, and Executor, verifies the Project Store's explicit source/workspace groups and the Broker's approval membership, and requires an explicit project allowlist plus separate existing source/storage roots. The Project Store implementation enforces service ownership and mode 0700 on its storage root; its two socket endpoints use separate service-owned, ACL-free mode-0710 parents and mode-0660 sockets.
 
-The service enables snapshot creation/script inspection, workspace create/open/release/abort, publication, and publication-status operations with peer-UID authorization. It recovers publication journals at startup. It publishes `/run/nexbridge-project-store/project-store-ready` only after both Broker and Executor sockets are ready, and removes that marker during shutdown. The Executor unit requires the Project Store unit and this marker. Executor still receives no source path or source-group membership. These code paths are not yet proven by real multi-UID host acceptance. The Broker and Executor require both configured Project Store socket paths.
+The service enables snapshot creation/script inspection, workspace create/open/release/abort, publication, and publication-status operations with peer-UID authorization. It recovers publication journals at startup. It publishes `/run/nexbridge-project-store/project-store-ready` only after both Broker and Executor sockets are ready, and removes that marker during shutdown. The Executor unit requires the Project Store unit and this marker. Executor still receives no source path or source-group membership. The owner reports HOST-001–HOST-010 acceptance on the PR #99 baseline. This fixture evidence does not replace installation and functional verification on the production host. The Broker and Executor require both configured Project Store socket paths.
 
-The Project Store source root must be group-writable only through the dedicated `nexbridge-project-write` group and explicit allowlist; Executor must not belong to that group. The identity bootstrap creates group membership only and does not grant any real source path. The template and example configuration remain documentation artifacts, not operator instructions to activate services.
+The Project Store source root must be group-writable only through the dedicated `nexbridge-project-write` group and explicit allowlist; Executor must not belong to that group. The identity bootstrap creates group membership only and does not grant any real source path. Use docs/PRODUCTION-INSTALLATION-RUNBOOK.md for the manual host prerequisites and activation gate. The existence of these runtime files does not authorize production activation.

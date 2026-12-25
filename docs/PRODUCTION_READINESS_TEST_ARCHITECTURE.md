@@ -149,3 +149,14 @@ CI execution health is recorded separately under `ci_job_summary`. Each required
 ## 14. Local execution entrypoint
 
 The supported local regression entrypoint is `npm run test:readiness:local`. Its preparation steps, suite order, exit codes, host-only limitations and required result bundle are documented in [LOCAL_READINESS_TESTING.md](./LOCAL_READINESS_TESTING.md). The runner deliberately reports missing full-service-graph and target-host harnesses as BLOCKED; it does not convert those gaps into a pass or claim Production GO.
+
+## 7. Independent component GO gates
+
+Runner, Agent and Executor must each produce an independent PASS/FAIL/BLOCKED/NOT RUN result. The system integration result is a fourth mandatory gate. See [Component GO Acceptance](COMPONENT_GO_ACCEPTANCE.md).
+
+- Runner GO is target-host-only: the owner-gated trusted workflow verifies the self-hosted runner service, live process UID, service account, runner identity and exact candidate checkout.
+- Agent GO requires the complete Python Agent suite to pass on the trusted Ubuntu host with zero skipped tests, plus HOST-001 and HOST-002.
+- Executor GO requires HOST-003 through HOST-010 to pass using the pinned root-owned host acceptance controller.
+- Integration GO requires the complete target-host host suite and Agent test report to pass for the same candidate SHA.
+
+The trusted workflow uploads a separate `component-go-evidence.json` report. The Production Readiness evidence-ledger job validates its schema, candidate SHA, referenced file digests and component statuses. The owner-gated main candidate path requires all four gates to PASS. PR and non-owner events remain BLOCKED for target-host component GO and never execute checked-out code on the self-hosted runner.

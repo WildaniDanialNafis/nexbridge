@@ -23,6 +23,11 @@ import time
 from pathlib import Path
 
 
+def _fixture_command_builder(argv, _project, _environment):
+    """Unconfined launcher for non-sandbox protocol/process fixtures only."""
+    return argv
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -272,7 +277,7 @@ def source_fd(root: Path) -> None:
     )
     authority = HMACGrantAuthority(b"h" * 32, "host-fd-boundary")
     grant = authority.issue(request)
-    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority)
+    handler = ExecutorRequestHandler(granted_root=granted_root, broker_uid=os.getuid(), authority=authority, command_builder=_fixture_command_builder)
     client, server = socket.socketpair()
     try:
         send_json(client, {
@@ -458,7 +463,7 @@ def process_tree(root: Path) -> None:
     workspace = fixture_path(root, "executor-workspace")
     state = fixture_path(root, "executor-state")
     pid_file = fixture_path(root, "executor-run") / "grandchild.pid"
-    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3")
+    table = ExecutorProcessTable(history_path=state / "process-history.sqlite3", command_builder=_fixture_command_builder)
     child_code = (
         "import os,subprocess,sys,time; "
         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
@@ -516,7 +521,7 @@ def executor_restart(root: Path) -> None:
     history = state / "process-history.sqlite3"
 
     if not started_file.exists():
-        table = ExecutorProcessTable(history_path=history)
+        table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
         started = table.start(
             project=workspace,
             argv=["/usr/bin/sleep", "120"],
@@ -530,7 +535,7 @@ def executor_restart(root: Path) -> None:
         return
 
     previous = json.loads(started_file.read_text(encoding="utf-8"))
-    table = ExecutorProcessTable(history_path=history)
+    table = ExecutorProcessTable(history_path=history, command_builder=_fixture_command_builder)
     recovered = table.read(process_id=previous["process_id"], project=workspace, after_sequence=0)
     require(recovered["status"] == "failed" and recovered["exit_code"] == 255, f"Executor restart did not recover interrupted process history: {recovered}")
     require(any("Executor restarted" in item["line"] for item in recovered["lines"]), "Executor restart recovery event was not persisted.")
@@ -594,17 +599,59 @@ def broker_restart(root: Path) -> None:
 
 
 async def fail_closed(root: Path) -> None:
-    from nexbridge_agent.sandbox import verify_sandbox
+    import subprocess
+    from nexbridge_agent import workspace_process_launcher as launcher
 
     project = fixture_path(root, "fail-closed-project")
+    # HOST-010 is a controlled fail-closed contract test, not a production
+    # installation test. Use root-owned disposable executable fixtures so
+    # this acceptance suite never depends on (or mutates) /usr/bin/sudo or the
+    # production Executor helper being installed on the host.
+    fixture_tools = root / "fail-closed-tools"
+    launcher_paths = {
+        "_SUDO": str(fixture_tools / "sudo"),
+        "_SYSTEMD_RUN": str(fixture_tools / "systemd-run"),
+        "_HELPER": str(fixture_tools / "nexbridge-executor-sandbox"),
+    }
+    original_paths = {name: getattr(launcher, name) for name in launcher_paths}
+    original_run = subprocess.run
+    for name, value in launcher_paths.items():
+        setattr(launcher, name, value)
+
+    def reject_mandatory_private_users(command, *args, **kwargs):
+        argv = [str(part) for part in command]
+        if "-l" in argv:
+            require(argv[:2] == [launcher_paths["_SUDO"], "-n"] and argv[-1] == launcher_paths["_HELPER"],
+                    "Sudo policy probe did not use the fixed fixture executable paths.")
+            return subprocess.CompletedProcess(command, 0, stdout=b"fixture policy accepted", stderr=b"")
+        require(launcher_paths["_HELPER"] in argv and "--verify" in argv,
+                "Fail-closed probe did not invoke the fixture sandbox helper in verification mode.")
+        return subprocess.CompletedProcess(command, 126, stdout=b"", stderr=b"PrivateUsers unavailable")
+
+    descriptor = -1
     try:
-        await verify_sandbox(project)
-    except RuntimeError as exc:
-        require("Eksekusi Agent dinonaktifkan" in str(exc), f"Sandbox failure did not fail closed: {exc}")
-        require("PrivateUsers" in str(exc), "The controlled sandbox failure did not deny the mandatory PrivateUsers property.")
-    else:
-        raise AssertionError("Sandbox preflight accepted an unavailable systemd security property.")
-    report("actual-sandbox-preflight-executed", "mandatory-private-users-unavailable", "fail-closed-execution-disabled")
+        subprocess.run = reject_mandatory_private_users
+        launcher.validate_workspace_sandbox_helper()
+        descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            launcher.verify_workspace_sandbox(descriptor)
+        except RuntimeError as exc:
+            diagnostic = str(exc)
+            require("PrivateUsers unavailable" in diagnostic,
+                    f"Executor did not preserve the mandatory sandbox rejection: {diagnostic}")
+        else:
+            raise AssertionError("Executor accepted an unavailable mandatory PrivateUsers sandbox property.")
+    finally:
+        subprocess.run = original_run
+        for name, value in original_paths.items():
+            setattr(launcher, name, value)
+        if descriptor >= 0:
+            os.close(descriptor)
+    report(
+        "root-owned-sandbox-executable-metadata-validated-in-disposable-fixture",
+        "sudo-policy-probe-and-private-users-rejection-propagated-by-executor-preflight",
+        "no-user-manager-or-direct-execution-fallback",
+    )
 
 
 def main() -> int:

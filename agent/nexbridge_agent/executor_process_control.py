@@ -54,6 +54,10 @@ class ExecutorProcessController:
         self.granted_projects = frozenset(granted_projects)
         self.authority = authority
         self.process_table = process_table or ExecutorProcessTable()
+        if self.process_table.command_builder is None:
+            raise RuntimeError(
+                "Executor process controller requires a configured command sandbox."
+            )
 
     def _project(self, project_path: str) -> Path:
         if not isinstance(project_path, str) or not project_path:

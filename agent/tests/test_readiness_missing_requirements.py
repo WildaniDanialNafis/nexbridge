@@ -80,15 +80,29 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="nexbridge-iso-fd-") as root:
             workspace_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                with patch.object(workspace_process_launcher.subprocess, "Popen") as popen:
+                with (
+                    patch.object(workspace_process_launcher.subprocess, "Popen") as popen,
+                    patch.object(
+                        workspace_process_launcher,
+                        "_read_startup_acknowledgement",
+                        return_value=workspace_process_launcher._READY,
+                    ) as read_ack,
+                ):
                     workspace_process_launcher.start_workspace_process(
                         workspace_fd=workspace_fd,
                         argv=["/usr/bin/true"],
                         environment={"PATH": "/usr/bin"},
                     )
+                command = popen.call_args.args[0]
                 _, kwargs = popen.call_args
-                self.assertEqual(kwargs["pass_fds"], (workspace_fd,))
+                self.assertIn("/usr/local/libexec/nexbridge-executor-sandbox", command)
+                self.assertIn("--workspace-fd", command)
+                self.assertNotIn("pass_fds", kwargs)
                 self.assertTrue(kwargs["close_fds"])
+                read_ack.assert_called_once_with(
+                    popen.return_value.stdout,
+                    timeout_seconds=workspace_process_launcher._STARTUP_ACK_TIMEOUT_SECONDS,
+                )
             finally:
                 os.close(workspace_fd)
 
@@ -106,6 +120,7 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
             environment = dict(os.environ)
             environment["PYTHONPATH"] = str(repository_root / "agent")
             environment["PYTHONNOUSERSITE"] = "1"
+            base_python = getattr(sys, "_base_executable", sys.executable)
             try:
                 result = subprocess.run(
                     [
@@ -114,7 +129,7 @@ class ExecutorIsolationReadinessTests(unittest.TestCase):
                         "nexbridge_agent.workspace_exec",
                         str(workspace_fd),
                         "--",
-                        sys.executable,
+                        base_python,
                         "-c",
                         "import os; print(os.geteuid())",
                     ],

@@ -69,21 +69,30 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends nodejs npm
 
-          SYSTEM_NODE="$(command -v node)"
-          SYSTEM_NPM="$(command -v npm)"
-          case "$(readlink -f "$SYSTEM_NODE")" in
+          # setup-node prepends its /opt tool-cache runtime to PATH. The
+          # Executor's Landlock policy intentionally permits system runtimes
+          # under /usr only, so validate and invoke the distro binaries by
+          # their explicit paths instead of resolving the tool-cache entries.
+          SYSTEM_NODE="/usr/bin/node"
+          SYSTEM_NPM="/usr/bin/npm"
+          [ -x "$SYSTEM_NODE" ] || { echo "::error::System Node.js is missing at $SYSTEM_NODE."; exit 1; }
+          [ -x "$SYSTEM_NPM" ] || { echo "::error::System npm is missing at $SYSTEM_NPM."; exit 1; }
+
+          SYSTEM_NODE_REAL="$(readlink -f "$SYSTEM_NODE")"
+          SYSTEM_NPM_REAL="$(readlink -f "$SYSTEM_NPM")"
+          case "$SYSTEM_NODE_REAL" in
             /usr/*) ;;
-            *) echo "::error::System Node.js must resolve inside /usr."; exit 1 ;;
+            *) echo "::error::System Node.js must resolve inside /usr (resolved: $SYSTEM_NODE_REAL)."; exit 1 ;;
           esac
-          case "$(readlink -f "$SYSTEM_NPM")" in
+          case "$SYSTEM_NPM_REAL" in
             /usr/*) ;;
-            *) echo "::error::System npm must resolve inside /usr."; exit 1 ;;
+            *) echo "::error::System npm must resolve inside /usr (resolved: $SYSTEM_NPM_REAL)."; exit 1 ;;
           esac
 
-          SYSTEM_NODE_VERSION="$(node --version)"
-          node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major < 20 || (major === 20 && minor < 9)) { throw new Error("System Node.js must be >=20.9.0"); }'
-          npm --version
-          echo "PASS: system Node.js $SYSTEM_NODE_VERSION and npm are installed under /usr."
+          SYSTEM_NODE_VERSION="$("$SYSTEM_NODE" --version)"
+          "$SYSTEM_NODE" -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major < 20 || (major === 20 && minor < 9)) { throw new Error("System Node.js must be >=20.9.0"); }'
+          "$SYSTEM_NPM" --version
+          echo "PASS: system Node.js $SYSTEM_NODE_VERSION ($SYSTEM_NODE_REAL) and npm ($SYSTEM_NPM_REAL) are installed under /usr."
 
       - name: Install locked dependencies
         run: npm ci --strict-allow-scripts

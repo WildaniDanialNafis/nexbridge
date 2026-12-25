@@ -75,6 +75,13 @@ class ExecutorRequestHandler:
                 raise ValueError("Executor handler and process controller must share one grant authority.")
             if process_controller.granted_root != resolved_root:
                 raise ValueError("Executor handler and process controller must share one grant root.")
+            if (
+                command_builder is None
+                or process_controller.process_table.command_builder is not command_builder
+            ):
+                raise ValueError(
+                    "Executor handler and process controller must share one configured command sandbox."
+                )
         self.granted_root = resolved_root
         self.broker_uid = broker_uid
         self.authority = authority
@@ -221,10 +228,11 @@ class ExecutorRequestHandler:
                 value = os.environ.get(name)
                 if value:
                     environment[name] = value
-        execution_argv = (
-            self.command_builder(argv, project, environment)
-            if self.command_builder is not None else argv
-        )
+        if self.command_builder is None:
+            raise RuntimeError(
+                "Executor command sandbox is not configured; one-shot execution is disabled."
+            )
+        execution_argv = self.command_builder(argv, project, environment)
         if not isinstance(execution_argv, list) or not execution_argv:
             raise RuntimeError("Executor command sandbox returned invalid argv.")
         with self._lock, tempfile.TemporaryFile() as output_file:
@@ -366,16 +374,20 @@ class ExecutorUnixServer:
                         except (OSError, ValueError):
                             pass
         finally:
-            server.close()
-            self._server = None
-            self.handler.shutdown()
-            if not self._abstract:
+            try:
+                server.close()
+            finally:
+                self._server = None
                 try:
-                    info = self.socket_path.lstat()
-                    if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
-                        self.socket_path.unlink()
-                except FileNotFoundError:
-                    pass
+                    self.handler.shutdown()
+                finally:
+                    if not self._abstract:
+                        try:
+                            info = self.socket_path.lstat()
+                            if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid():
+                                self.socket_path.unlink()
+                        except FileNotFoundError:
+                            pass
 
     def stop(self) -> None:
         self._stop.set()

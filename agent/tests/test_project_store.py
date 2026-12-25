@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -330,32 +331,24 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
 
 
     def test_rejects_bind_mount_crossing_inside_source_project(self):
-        """TEST-ID: ISO-007"""
-        bind_source = self.root / "bind-source"
+        """TEST-ID: ISO-007
+
+        The real kernel bind-mount integration is exercised by trusted HOST-007.
+        Keep this Agent unit test unprivileged by injecting a distinct statx
+        mount ID for a child entry and verifying the snapshot traversal rejects it.
+        """
         mountpoint = self.project / "mounted"
-        bind_source.mkdir()
         mountpoint.mkdir()
-        (bind_source / "outside.txt").write_text("outside", encoding="utf-8")
-        mounted = subprocess.run(
-            ["sudo", "mount", "--bind", str(bind_source), str(mountpoint)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        self.assertEqual(mounted.returncode, 0, mounted.stderr)
-        try:
-            with self.assertRaises(ProjectStoreError):
+
+        def mount_id_for_entry(_parent_fd, name):
+            return 2 if name == "mounted" else 1
+
+        with (
+            patch.object(ProjectStore, "_mount_id_for_fd", return_value=1),
+            patch.object(ProjectStore, "_mount_id_at", side_effect=mount_id_for_entry),
+        ):
+            with self.assertRaisesRegex(ProjectStoreError, "bind mounts and mount crossings"):
                 self.store.create_snapshot("demo")
-        finally:
-            unmounted = subprocess.run(
-                ["sudo", "umount", str(mountpoint)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            self.assertEqual(unmounted.returncode, 0, unmounted.stderr)
 
     def test_workspace_cannot_be_released_while_a_process_is_active(self):
         """TEST-ID: ISO-015"""
@@ -387,6 +380,53 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_opened_workspace_is_retained_while_executor_process_survives_store_restart(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        descriptor = self.store.open_bound_workspace_fd(
+            workspace_id=workspace.workspace_id,
+            project_id=workspace.project_id,
+            snapshot_id=workspace.snapshot_id,
+            digest=workspace.digest,
+            source_generation=workspace.source_generation,
+            executor_uid=os.geteuid(),
+        )
+        process = subprocess.Popen(
+            [
+                os.sys.executable,
+                "-c",
+                "import os,sys,time; fd=int(sys.argv[1]); f=os.open('package.json',os.O_RDONLY,dir_fd=fd); print(os.read(f,4096).decode(),flush=True); time.sleep(30)",
+                str(descriptor),
+            ],
+            pass_fds=(descriptor,),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        try:
+            self.assertIn("scripts", process.stdout.readline())
+            restarted = ProjectStore(source_root=self.source, store_root=self.store_root)
+            released = restarted.release_bound_workspace(
+                workspace_id=workspace.workspace_id,
+                executor_uid=os.geteuid(),
+            )
+            self.assertFalse(released)
+            self.assertIsNone(process.poll())
+            self.assertTrue((restarted.workspaces_root / workspace.workspace_id).is_dir())
+            self.assertEqual(os.fstat(descriptor).st_ino, (restarted.workspaces_root / workspace.workspace_id).stat().st_ino)
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+            if process.stdout is not None:
+                process.stdout.close()
+            os.close(descriptor)
+
     def test_cleanup_refuses_active_process_and_pending_transaction(self):
         """TEST-ID: REC-010"""
         snapshot = self.store.create_snapshot("demo")
@@ -400,6 +440,7 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         workspace_path = self.store.workspaces_root / record.workspace_id
         pending_transaction = self.store.workspace_records_root / f"{record.workspace_id}.pending-transaction"
         pending_transaction.write_text("pending", encoding="utf-8")
+        pending_transaction.chmod(0o600)
         process = subprocess.Popen(
             [os.sys.executable, "-c", "import time; time.sleep(30)"],
             cwd=workspace_path,
@@ -451,6 +492,205 @@ class ProjectStoreSnapshotTest(unittest.TestCase):
         self.assertFalse(any(worker.is_alive() for worker in workers))
         self.assertEqual(failures, [])
         self.assertCountEqual(results, [True, False])
+
+    def test_startup_fails_closed_and_retains_workspace_when_ownership_record_is_missing(self):
+        snapshot = self.store.create_snapshot("demo")
+        orphan = self.store.create_workspace(snapshot.snapshot_id)
+        workspace_fd = os.open(orphan, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self.assertRaisesRegex(ProjectStoreError, "ownership record is missing"):
+                ProjectStore(source_root=self.source, store_root=self.store_root)
+            self.assertTrue(orphan.is_dir())
+            self.assertTrue(os.fstat(workspace_fd).st_ino == orphan.stat().st_ino)
+        finally:
+            os.close(workspace_fd)
+
+    def test_startup_fails_closed_and_retains_record_when_workspace_path_is_missing(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        self.store._remove_staging(self.store.workspaces_root / workspace.workspace_id)
+
+        with self.assertRaisesRegex(ProjectStoreError, "directory is missing"):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue(record_path.is_file())
+
+    def test_startup_fails_closed_on_legacy_workspace_record_version(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        record_path.chmod(0o600)
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["version"] = 0
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        record_path.chmod(0o400)
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
+
+    def test_startup_fails_closed_when_workspace_record_read_fails(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        original_open = os.open
+
+        def fail_record_open(path, *args, **kwargs):
+            if Path(path) == record_path:
+                raise OSError("simulated record I/O failure")
+            return original_open(path, *args, **kwargs)
+
+        with patch("nexbridge_agent.project_store.os.open", side_effect=fail_record_open):
+            with self.assertRaises(ProjectStoreError):
+                ProjectStore(source_root=self.source, store_root=self.store_root)
+        self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
+
+    def test_safe_removal_rejects_symlink_and_preserves_external_target(self):
+        target = self.root / "outside"
+        target.mkdir()
+        (target / "keep.txt").write_text("keep", encoding="utf-8")
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        (staging / "link").symlink_to(target, target_is_directory=True)
+
+        with self.assertRaises(ProjectStoreError):
+            self.store._remove_staging(staging)
+        self.assertTrue((target / "keep.txt").is_file())
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_hardlink_and_preserves_external_link(self):
+        outside = self.root / "outside.txt"
+        outside.write_text("keep", encoding="utf-8")
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        os.link(outside, staging / "linked.txt")
+
+        with self.assertRaisesRegex(ProjectStoreError, "hard-linked"):
+            self.store._remove_staging(staging)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_mount_crossing(self):
+        staging = self.store.staging_root / "workspace-1234567890123456"
+        staging.mkdir()
+        (staging / "nested").mkdir()
+        original = ProjectStore._mount_id_at
+
+        def fake_mount_id(parent_fd, name):
+            if name == "nested":
+                return 999999
+            return original(parent_fd, name)
+
+        with patch.object(ProjectStore, "_mount_id_at", side_effect=fake_mount_id):
+            with self.assertRaisesRegex(ProjectStoreError, "mount boundary"):
+                self.store._remove_staging(staging)
+        self.assertTrue(staging.is_dir())
+
+    def test_safe_removal_rejects_paths_outside_configured_roots(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        with self.assertRaisesRegex(ProjectStoreError, "outside a configured"):
+            self.store._remove_staging(outside)
+        self.assertTrue(outside.is_dir())
+
+    def test_startup_removes_committed_publication_pending_marker(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        transaction_id = "abcdef0123456789abcdef0123456789"
+        marker = self.store.workspace_records_root / f"{workspace.workspace_id}.pending-transaction"
+        marker.write_text(transaction_id, encoding="ascii")
+        marker.chmod(0o600)
+        self.store._write_publication_journal(
+            transaction_id,
+            {
+                "transaction_id": transaction_id,
+                "workspace_id": workspace.workspace_id,
+                "project_id": workspace.project_id,
+                "snapshot_id": workspace.snapshot_id,
+                "digest": workspace.digest,
+                "source_generation": workspace.source_generation,
+                "process_id": "0123456789abcdef0123456789abcdef",
+                "executor_uid": os.getuid(),
+                "execution_status": "completed",
+                "state": "committed",
+                "stage_name": f".nexbridge-stage-{transaction_id}",
+                "original_inode": [1, 1],
+                "created_at_ns": 1,
+                "stage_inode": [1, 1],
+                "source_inode": [1, 1],
+                "retained_name": f"old-{transaction_id}",
+            },
+        )
+
+        ProjectStore(source_root=self.source, store_root=self.store_root)
+
+        self.assertFalse(marker.exists())
+        self.assertTrue((self.store.workspaces_root / workspace.workspace_id).is_dir())
+
+    def test_startup_fails_closed_on_corrupt_stale_workspace_record(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        workspace_path = self.store.workspaces_root / workspace.workspace_id
+        self.store._remove_staging(workspace_path)
+        record_path = self.store.workspace_records_root / f"{workspace.workspace_id}.json"
+        record_path.chmod(0o600)
+        record_path.write_text("{invalid", encoding="ascii")
+        record_path.chmod(0o400)
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+
+    def test_startup_fails_closed_on_symlink_pending_publication_marker(self):
+        snapshot = self.store.create_snapshot("demo")
+        workspace = self.store.create_bound_workspace(
+            project_id="demo",
+            snapshot_id=snapshot.snapshot_id,
+            digest=snapshot.digest,
+            source_generation=snapshot.source_generation,
+            executor_uid=993,
+        )
+        marker = self.store.workspace_records_root / f"{workspace.workspace_id}.pending-transaction"
+        marker.symlink_to(self.store.workspace_records_root / f"{workspace.workspace_id}.json")
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
+
+    def test_startup_fails_closed_on_untrusted_workspace_entry(self):
+        target = self.store.workspaces_root / "workspace_untrusted_entry"
+        target.symlink_to(self.project, target_is_directory=True)
+
+        with self.assertRaises(ProjectStoreError):
+            ProjectStore(source_root=self.source, store_root=self.store_root)
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,12 +24,19 @@ from nexbridge_agent.workspace_package_controller import WorkspacePackageScriptC
 class _RecordingProcessTable:
     def __init__(self) -> None:
         self.started: dict[str, object] | None = None
+        self.unverified_scope = False
+
+    def has_unverified_scope(self, *, identity) -> bool:
+        return self.unverified_scope
 
     def start(self, **kwargs: object) -> dict[str, object]:
         descriptor = kwargs["workspace_fd"]
         os.fstat(descriptor)
         self.started = dict(kwargs)
         return {"process_id": "process_1234567890123456", "status": "running"}
+
+    def read(self, **kwargs: object) -> dict[str, object]:
+        return {"status": "completed"}
 
     def shutdown(self) -> None:
         return None
@@ -66,6 +74,9 @@ class WorkspacePackageControllerTests(unittest.TestCase):
             authority=self.authority,
             process_table=self.table,  # type: ignore[arg-type]
         )
+        # Most controller unit tests isolate grant/workspace behavior; the
+        # dedicated launcher tests cover the external system-manager preflight.
+        self.controller._sandbox_verified = True
 
     def _approved_request(self, manifest: bytes | None = None) -> WorkspaceApprovalRequest:
         return WorkspaceApprovalRequest.create(
@@ -115,6 +126,57 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
 
+    def test_start_failure_retains_workspace_when_scope_cleanup_is_unverified(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        self.table.unverified_scope = True
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_bytes(self.raw_manifest)
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", return_value=os.dup(original_fd)),
+                    patch.object(self.table, "start", side_effect=RuntimeError("scope stop failed")),
+                    patch.object(self.client, "release_workspace") as release_workspace,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "workspace retained"):
+                        self.controller.start(
+                            workspace=self.workspace,
+                            request=request,
+                            grant=grant,
+                            argv=self.argv,
+                        )
+                release_workspace.assert_not_called()
+            finally:
+                os.close(original_fd)
+
+    def test_sandbox_preflight_failure_does_not_consume_approval_grant(self) -> None:
+        request = self._approved_request()
+        grant = self.signer.issue(request)
+        self.controller._sandbox_verified = False
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_bytes(self.raw_manifest)
+            original_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", return_value=os.dup(original_fd)),
+                    patch(
+                        "nexbridge_agent.workspace_package_controller.verify_workspace_sandbox",
+                        side_effect=RuntimeError("system-manager policy rejected"),
+                    ),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "policy rejected"):
+                        self.controller.start(
+                            workspace=self.workspace,
+                            request=request,
+                            grant=grant,
+                            argv=self.argv,
+                        )
+            finally:
+                os.close(original_fd)
+        self.assertTrue(self.authority.consume(grant, request))
+        self.assertIsNone(self.table.started)
+
     def test_workspace_descriptor_owner_is_project_store_not_executor(self) -> None:
         request = self._approved_request()
         grant = self.signer.issue(request)
@@ -160,6 +222,40 @@ class WorkspacePackageControllerTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened_fd[0])
 
+    def test_one_shot_git_verifies_scope_empty_before_returning(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stopped_workspace_identity: list[tuple[int, int]] = []
+
+            def stop_scope(workspace_fd: int, *, process_id: str, grace_seconds: float) -> None:
+                info = os.fstat(workspace_fd)
+                stopped_workspace_identity.append((info.st_dev, info.st_ino))
+                self.assertNotEqual(process_id, "operation_1234567890")
+                self.assertEqual(grace_seconds, 0)
+
+            try:
+                with (
+                    patch.object(self.client, "open_workspace", side_effect=lambda _workspace: os.dup(descriptor)),
+                    patch("nexbridge_agent.workspace_package_controller.shutil.which", return_value="/usr/bin/git"),
+                    patch("nexbridge_agent.workspace_package_controller.workspace_launcher_argv", return_value=["/usr/bin/sudo", "-n", "/helper"]),
+                    patch("nexbridge_agent.workspace_package_controller.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"git output", b"")),
+                    patch("nexbridge_agent.workspace_package_controller.stop_workspace_scope", side_effect=stop_scope) as stop_scope_mock,
+                ):
+                    result = self.controller._run_workspace_git(
+                        workspace=self.workspace,
+                        process_id="operation_1234567890",
+                        argv=["status", "--short"],
+                    )
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(result["output"], "git output")
+                stop_scope_mock.assert_called_once()
+                self.assertEqual(len(stopped_workspace_identity), 1)
+                self.assertEqual(
+                    stopped_workspace_identity[0],
+                    (os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino),
+                )
+            finally:
+                os.close(descriptor)
     def test_manifest_change_rejects_before_consuming_grant(self) -> None:
         request = self._approved_request()
         grant = self.signer.issue(request)

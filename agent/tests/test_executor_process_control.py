@@ -7,6 +7,11 @@ from nexbridge_agent.executor_process_control import ExecutorProcessController
 from nexbridge_agent.executor_processes import ExecutorProcessTable
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated unit tests only."""
+    return argv
+
+
 class ExecutorProcessControllerTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -28,7 +33,7 @@ class ExecutorProcessControllerTest(unittest.TestCase):
         self.npm.chmod(0o755)
         self.argv = [str(self.npm), "run", "dev"]
         self.authority = HMACGrantAuthority(b"c" * 32, "process-control-test-instance")
-        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10, command_builder=_test_command_builder)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
@@ -53,6 +58,19 @@ class ExecutorProcessControllerTest(unittest.TestCase):
             source_generation="b" * 64 if operation == "package_script" else None,
         )
         return request, self.authority.issue(request)
+
+    def test_controller_rejects_process_table_without_sandbox(self):
+        unsafe_table = ExecutorProcessTable(max_active=2, max_runtime_seconds=10)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "requires a configured command sandbox"):
+                ExecutorProcessController(
+                    granted_root=self.root,
+                    granted_projects={"demo"},
+                    authority=self.authority,
+                    process_table=unsafe_table,
+                )
+        finally:
+            unsafe_table.shutdown()
 
     def test_start_requires_exact_signed_approval_request(self):
         with self.assertRaises(PermissionError):

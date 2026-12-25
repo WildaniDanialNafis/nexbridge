@@ -4,8 +4,55 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from nexbridge_agent.landlock import LandlockUnavailable, apply_workspace_landlock, landlock_abi
+from nexbridge_agent.workspace_exec import _verify_system_manager_scope
+
+
+class SystemManagerScopeVerificationTest(unittest.TestCase):
+    def _mock_proc(self, *, no_new_privs: str = "1", uid_map: str = "0 1002 1\n"):
+        mountinfo = (
+            "1 0 0:1 / / ro,relatime - ext4 /dev/root ro\n"
+            "2 1 0:2 / /workspace rw,relatime - ext4 /dev/root rw\n"
+            "3 1 0:3 / /tmp rw,nosuid - tmpfs tmpfs rw\n"
+        )
+        content = {
+            Path("/proc/self/status"): f"NoNewPrivs:\t{no_new_privs}\n",
+            Path("/proc/self/uid_map"): uid_map,
+            Path("/proc/self/mountinfo"): mountinfo,
+        }
+
+        def read_text(path, *args, **kwargs):
+            return content[Path(path)]
+
+        return patch("nexbridge_agent.workspace_exec.Path.read_text", autospec=True, side_effect=read_text)
+
+    def test_accepts_required_system_manager_effects_before_landlock(self):
+        with self._mock_proc():
+            with patch("nexbridge_agent.workspace_exec.os.open", side_effect=PermissionError):
+                _verify_system_manager_scope(["/etc/nexbridge", "/var/lib/nexbridge-project-store"])
+
+    def test_rejects_missing_no_new_privileges(self):
+        with self._mock_proc(no_new_privs="0"):
+            with patch("nexbridge_agent.workspace_exec.os.open", side_effect=PermissionError):
+                with self.assertRaisesRegex(PermissionError, "NoNewPrivileges"):
+                    _verify_system_manager_scope([])
+
+    def test_rejects_host_user_namespace(self):
+        with self._mock_proc(uid_map="0 0 4294967295\n"):
+            with patch("nexbridge_agent.workspace_exec.os.open", side_effect=PermissionError):
+                with self.assertRaisesRegex(PermissionError, "PrivateUsers"):
+                    _verify_system_manager_scope([])
+
+    def test_rejects_accessible_protected_directory(self):
+        with self._mock_proc():
+            with (
+                patch("nexbridge_agent.workspace_exec.os.open", return_value=99),
+                patch("nexbridge_agent.workspace_exec.os.close"),
+            ):
+                with self.assertRaisesRegex(PermissionError, "protected host directory"):
+                    _verify_system_manager_scope(["/etc/nexbridge"])
 
 
 class LandlockTest(unittest.TestCase):

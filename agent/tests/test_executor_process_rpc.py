@@ -13,6 +13,11 @@ from nexbridge_agent.executor_service import ExecutorRequestHandler
 from nexbridge_agent.unix_ipc import send_json
 
 
+def _test_command_builder(argv, _project, _environment):
+    """Explicit unconfined launcher for isolated RPC unit tests only."""
+    return argv
+
+
 class ExecutorProcessRpcTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -35,7 +40,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
         fake_npm.chmod(0o755)
         self.argv = [str(fake_npm), "run", "dev"]
         self.authority = HMACGrantAuthority(b"r" * 32, "process-rpc-test-instance")
-        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20)
+        self.table = ExecutorProcessTable(max_active=2, max_runtime_seconds=20, command_builder=_test_command_builder)
         self.controller = ExecutorProcessController(
             granted_root=self.root,
             granted_projects={"demo"},
@@ -47,6 +52,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             broker_uid=os.getuid(),
             authority=self.authority,
             process_controller=self.controller,
+            command_builder=_test_command_builder,
         )
 
     def tearDown(self):
@@ -152,6 +158,7 @@ class ExecutorProcessRpcTest(unittest.TestCase):
             broker_uid=os.getuid() + 1,
             authority=self.authority,
             process_controller=self.controller,
+            command_builder=_test_command_builder,
         )
         client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         try:

@@ -1,5 +1,17 @@
 # NexBridge Production Readiness — Evidence and Release Gate
 
+## Historical baseline notice
+
+This document records an earlier production-readiness baseline. Its
+implementation-state statements and proposed implementation sequence predate
+the Project Store publication, durable journal, and recovery work in PR #99.
+Do not use those historical statements as a description of the current
+codebase. Current implementation status must be established from the exact
+candidate SHA, current test evidence, the canonical readiness registry, and
+target-host acceptance. This notice does not assert that host acceptance or
+Production GO has been achieved.
+
+
 **Current release decision: NO-GO.** This document is an evidence register, not a declaration that NexBridge is production-safe.
 
 ## Verified repository facts

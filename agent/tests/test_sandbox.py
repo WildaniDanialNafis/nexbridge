@@ -32,7 +32,7 @@ class SandboxCommandTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_builds_fail_closed_systemd_scope_with_project_only_writable_paths(self):
+    def test_builds_fail_closed_systemd_service_with_project_only_writable_paths(self):
         with patch("nexbridge_agent.sandbox.os.geteuid", return_value=1000):
             command = build_sandbox_command(
                 ["/usr/bin/npm", "run", "dev"],
@@ -41,6 +41,11 @@ class SandboxCommandTest(unittest.TestCase):
                 systemd_run="/usr/bin/systemd-run",
             )
         self.assertEqual(command[0], "/usr/bin/systemd-run")
+        self.assertIn("--user", command)
+        self.assertIn("--wait", command)
+        self.assertIn("--pipe", command)
+        self.assertNotIn("--scope", command)
+        self.assertIn("--property=Type=exec", command)
         self.assertIn("--property=NoNewPrivileges=yes", command)
         self.assertIn("--property=PrivateUsers=yes", command)
         self.assertIn("--property=ProtectSystem=strict", command)

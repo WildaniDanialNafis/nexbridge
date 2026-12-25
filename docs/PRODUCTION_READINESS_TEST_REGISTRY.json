@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "registry_version": "1.0.1",
-  "matrix_blob_sha": "4d43313e7879b0f81b631b540d91f520bbbda322f89563dafc3639cf06930161",
+  "registry_version": "1.0.4",
+  "matrix_blob_sha": "4024eb6d7892d2b2fcc3072cdeacf5b9b5936708ba17c714fddc5d6f7881f877",
   "tests": [
     {
       "test_id": "BASE-001",
@@ -1144,17 +1144,17 @@
     {
       "test_id": "OS-009",
       "priority": "High",
-      "requirement": "systemd properties actually applied match the supported host configuration",
+      "requirement": "system-manager scope properties and workspace-FD bind mount match the supported host configuration",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated pytest adapter executes the real systemd sandbox command/preflight contract assertions; target-host enforcement remains separately evidenced by HOST cases.",
+      "lifecycle_reason": "Dedicated pytest adapter compiles and checks the active root-owned workspace helper, fixed system-manager scope properties, and authenticated workspace-FD preflight contract; target-host enforcement remains separately evidenced by HOST cases.",
       "mappings": [
         {
-          "mapping_id": "os-009-systemd-contract",
+          "mapping_id": "os-009-system-manager-workspace-contract",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
           "test_selector": "ReadinessRequirementMappingTests::test_os_009_systemd_properties_are_applied_from_supported_contract",
-          "assertion_id": "os-009.systemd-properties",
+          "assertion_id": "os-009.system-manager-workspace-sandbox",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
@@ -1170,17 +1170,17 @@
     {
       "test_id": "OS-010",
       "priority": "High",
-      "requirement": "No assumption that user-scope PrivateDevices/mount namespaces work when host denies them",
+      "requirement": "Active workspace execution fails closed when system-manager scope or Landlock enforcement is unavailable",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "Dedicated pytest adapter executes the real systemd sandbox command/preflight contract assertions; target-host enforcement remains separately evidenced by HOST cases.",
+      "lifecycle_reason": "Dedicated pytest adapter exercises the active workspace-FD helper preflight and verifies that a rejected system-manager policy blocks execution; target-host enforcement remains separately evidenced by HOST cases.",
       "mappings": [
         {
-          "mapping_id": "os-010-systemd-contract",
+          "mapping_id": "os-010-workspace-helper-fail-closed",
           "kind": "automated",
           "test_path": "agent/tests/test_readiness_requirement_mappings.py",
           "test_selector": "ReadinessRequirementMappingTests::test_os_010_systemd_sandbox_fails_closed_when_host_denies_capability",
-          "assertion_id": "os-010.fail-closed",
+          "assertion_id": "os-010.workspace-helper-fail-closed",
           "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
           "ci_job": "python-agent",
           "report_path": "agent-pytest-results.xml",
@@ -2442,6 +2442,249 @@
       "required_for_test_go": true
     },
     {
+      "test_id": "REC-016",
+      "priority": "Critical",
+      "requirement": "Invalid publication journal paths fail closed before filesystem mutation",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "A dedicated negative test exercises traversal, absolute, empty and mismatched journal identities and verifies recovery leaves source, stage and workspace data unchanged; exact candidate-SHA Python Agent JUnit supplies the execution result.",
+      "mappings": [
+        {
+          "mapping_id": "rec-016-publication-journal-path-validation",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_016_invalid_journal_paths_fail_closed_without_filesystem_changes",
+          "assertion_id": "rec-016.journal-path-validation-before-mutation",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_016_invalid_journal_paths_fail_closed_without_filesystem_changes",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with hostile publication-journal path fixtures and filesystem-preservation assertions",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-017",
+      "priority": "Critical",
+      "requirement": "Workspace open and release are serialized across descriptor handoff",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing concurrency test pauses descriptor handoff while release runs and verifies release cannot complete before the open-state transition is committed.",
+      "mappings": [
+        {
+          "mapping_id": "rec-017-workspace-open-release-serialization",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_017_open_and_release_are_serialized",
+          "assertion_id": "rec-017.workspace-open-release-serialization",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_017_open_and_release_are_serialized",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-018",
+      "priority": "Critical",
+      "requirement": "Recursive cleanup does not delete a child moved outside its expected parent",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing race test moves an already-open child directory and verifies cleanup detects the parent identity change without deleting the moved content.",
+      "mappings": [
+        {
+          "mapping_id": "rec-018-recursive-cleanup-parent-identity",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_018_recursive_cleanup_does_not_delete_renamed_child",
+          "assertion_id": "rec-018.recursive-cleanup-parent-identity",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_018_recursive_cleanup_does_not_delete_renamed_child",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-019",
+      "priority": "Critical",
+      "requirement": "Recovery rejects a symlink at the retained-generation path",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing crash-window test replaces the retained generation with a symlink and verifies recovery fails closed while preserving the target.",
+      "mappings": [
+        {
+          "mapping_id": "rec-019-retained-generation-symlink-rejection",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_019_recovery_rejects_symlink_retained_generation",
+          "assertion_id": "rec-019.retained-generation-symlink-rejection",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_019_recovery_rejects_symlink_retained_generation",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-020",
+      "priority": "Critical",
+      "requirement": "Publication journal reads remain pinned to one trusted file descriptor",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing path-replacement test verifies journal data comes from the opened descriptor rather than a replacement symlink target.",
+      "mappings": [
+        {
+          "mapping_id": "rec-020-pinned-publication-journal-reader",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_020_journal_reader_uses_one_pinned_file_descriptor",
+          "assertion_id": "rec-020.pinned-publication-journal-reader",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_020_journal_reader_uses_one_pinned_file_descriptor",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-021",
+      "priority": "Critical",
+      "requirement": "Snapshot manifest reads remain pinned to one trusted file descriptor",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing path-replacement test verifies snapshot metadata comes from the opened descriptor rather than a replacement symlink target.",
+      "mappings": [
+        {
+          "mapping_id": "rec-021-pinned-snapshot-manifest-reader",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_021_snapshot_manifest_reader_uses_one_pinned_file_descriptor",
+          "assertion_id": "rec-021.pinned-snapshot-manifest-reader",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_021_snapshot_manifest_reader_uses_one_pinned_file_descriptor",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-022",
+      "priority": "Critical",
+      "requirement": "Workspace release uses the pinned ownership-record identity",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing path-replacement test verifies release uses the original opened ownership record and does not act on a replacement symlink target.",
+      "mappings": [
+        {
+          "mapping_id": "rec-022-pinned-ownership-record-release",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_022_release_reads_pinned_ownership_record",
+          "assertion_id": "rec-022.pinned-ownership-record-release",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_022_release_reads_pinned_ownership_record",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-023",
+      "priority": "Critical",
+      "requirement": "Startup recovery uses the pinned ownership-record identity",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing path-replacement test verifies startup reads the original opened ownership record and retains the workspace when its path is replaced.",
+      "mappings": [
+        {
+          "mapping_id": "rec-023-pinned-ownership-record-startup",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_023_startup_recovery_reads_pinned_ownership_record",
+          "assertion_id": "rec-023.pinned-ownership-record-startup",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_023_startup_recovery_reads_pinned_ownership_record",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
+      "test_id": "REC-025",
+      "priority": "Critical",
+      "requirement": "Recovery rejects a replaced swapped staging generation",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "The existing recovery test replaces the swapped staging generation with a different inode and verifies recovery stops without modifying either generation.",
+      "mappings": [
+        {
+          "mapping_id": "rec-025-swapped-stage-generation-identity",
+          "kind": "automated",
+          "test_path": "agent/tests/test_project_store_publication.py",
+          "test_selector": "ProjectStorePublicationTests::test_rec_025_recovery_rejects_replaced_swapped_stage_generation",
+          "assertion_id": "rec-025.swapped-stage-generation-identity",
+          "command": "PYTHONPATH=/tmp/nexbridge-python-deps:agent /usr/bin/python3 -W error -m pytest agent/tests -q --junitxml=agent-pytest-results.xml",
+          "ci_job": "python-agent",
+          "report_path": "agent-pytest-results.xml",
+          "report_identity": "agent.tests.test_project_store_publication.ProjectStorePublicationTests test_rec_025_recovery_rejects_replaced_swapped_stage_generation",
+          "layer": "L5",
+          "environment": "GitHub-hosted Ubuntu 24.04 with real filesystem descriptors, Linux statx mount IDs and renameat2 atomic exchange",
+          "evidence_format": "junit",
+          "requires_real_services": false,
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
       "test_id": "QUAL-001",
       "priority": "Critical",
       "requirement": "Existing full QA suite passes on exact candidate SHA",
@@ -2702,12 +2945,38 @@
       "required_for_test_go": true
     },
     {
+      "test_id": "QUAL-011",
+      "priority": "High",
+      "requirement": "Trusted-host Agent acceptance uses the system Python runtime and preserves the host/Agent runtime boundary",
+      "required_for_production_go": true,
+      "lifecycle": "implemented",
+      "lifecycle_reason": "Dedicated Node quality-contract assertion verifies the separate system-runtime Agent test environment, the unprivileged ISO-007 regression test, and system-interpreter Executor fixtures; exact candidate-SHA JUnit and selector-collection evidence determines the result.",
+      "mappings": [
+        {
+          "mapping_id": "qual-011-trusted-host-agent-system-runtime",
+          "kind": "automated",
+          "test_path": "tests/quality-contract.test.mjs",
+          "test_selector": "QUAL-011 Trusted-host Agent acceptance uses the system Python runtime",
+          "assertion_id": "qual-011.assertion",
+          "command": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/quality-contract-junit.xml tests/quality-contract.test.mjs",
+          "ci_job": "application-quality",
+          "report_path": "test-results/quality-contract-junit.xml",
+          "report_identity": "test QUAL-011 Trusted-host Agent acceptance uses the system Python runtime",
+          "layer": "L4",
+          "environment": "GitHub-hosted Ubuntu 24.04 exact candidate checkout",
+          "evidence_format": "junit",
+          "requires_target_host": false
+        }
+      ],
+      "required_for_test_go": true
+    },
+    {
       "test_id": "HOST-001",
       "priority": "Critical",
       "requirement": "Dedicated service identities exist with correct UID/GID and no interactive login",
       "required_for_production_go": true,
       "lifecycle": "implemented",
-      "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
+      "lifecycle_reason": "The active workspace launcher has a fail-closed preflight contract test; actual system-manager property enforcement and FD bind-mount behavior remain BLOCKED until evidence is collected on the approved Ubuntu target host.",
       "mappings": [
         {
           "mapping_id": "host-001-target-host-acceptance",
@@ -2893,7 +3162,7 @@
     {
       "test_id": "HOST-010",
       "priority": "High",
-      "requirement": "Service startup fails closed when required security properties are unavailable",
+      "requirement": "Root helper rejects invalid workspace-FD/record bindings and system-manager property failures without fallback",
       "required_for_production_go": true,
       "lifecycle": "implemented",
       "lifecycle_reason": "A controlled target-host procedure and runbook fixture are defined; execution remains BLOCKED until evidence is collected on the approved Ubuntu target host.",
@@ -2906,7 +3175,7 @@
           "ci_job": "linux-host-contract",
           "evidence_format": "host-attestation",
           "requires_target_host": true,
-          "procedure": "In the disposable fixture, deny one mandatory sandbox capability. Verify production startup or execution fails closed; do not change persistent host configuration."
+          "procedure": "In the disposable fixture, invalidate the Project Store workspace-FD/record binding or deny a mandatory system-manager scope property. Verify the root helper rejects the operation and no user-manager/direct-execution fallback occurs; do not change persistent host configuration."
         }
       ],
       "required_for_test_go": true
@@ -3865,6 +4134,15 @@
         "REC-010",
         "REC-011",
         "REC-012",
+        "REC-016",
+        "REC-017",
+        "REC-018",
+        "REC-019",
+        "REC-020",
+        "REC-021",
+        "REC-022",
+        "REC-023",
+        "REC-025",
         "QUAL-001",
         "QUAL-002",
         "QUAL-003",
@@ -3875,6 +4153,7 @@
         "QUAL-008",
         "QUAL-009",
         "QUAL-010",
+        "QUAL-011",
         "HOST-001",
         "HOST-002",
         "HOST-003",
@@ -4061,7 +4340,16 @@
         "REC-009",
         "REC-010",
         "REC-011",
-        "REC-012"
+        "REC-012",
+        "REC-016",
+        "REC-017",
+        "REC-018",
+        "REC-019",
+        "REC-020",
+        "REC-021",
+        "REC-022",
+        "REC-023",
+        "REC-025"
       ]
     },
     {
@@ -4078,7 +4366,8 @@
         "QUAL-007",
         "QUAL-008",
         "QUAL-009",
-        "QUAL-010"
+        "QUAL-010",
+        "QUAL-011"
       ]
     },
     {
@@ -4245,6 +4534,15 @@
         "REC-010",
         "REC-011",
         "REC-012",
+        "REC-016",
+        "REC-017",
+        "REC-018",
+        "REC-019",
+        "REC-020",
+        "REC-021",
+        "REC-022",
+        "REC-023",
+        "REC-025",
         "QUAL-001",
         "QUAL-002",
         "QUAL-003",
@@ -4255,6 +4553,7 @@
         "QUAL-008",
         "QUAL-009",
         "QUAL-010",
+        "QUAL-011",
         "HOST-001",
         "HOST-002",
         "HOST-003",

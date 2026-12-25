@@ -480,7 +480,13 @@ def run_worker(
             and item != "--property=RestrictSUIDSGID=yes"
         ]
         # Match the real Executor's narrowly permitted sudo-to-root-helper path.
-        properties.append("--property=ReadWritePaths=/var/lib/nexbridge/executor-sandbox-scopes")
+        properties = [
+            item for item in properties
+            if not item.startswith("--property=ReadWritePaths=")
+        ]
+        properties.append(
+            f"--property=ReadWritePaths={root} /var/lib/nexbridge/executor-sandbox-scopes"
+        )
     if user_name == RUNNER_NAME and case == "process-tree-prepare":
         properties.append("--property=SupplementaryGroups=nexbridge-approval nexbridge-executor-rpc")
     for key, value in env.items():

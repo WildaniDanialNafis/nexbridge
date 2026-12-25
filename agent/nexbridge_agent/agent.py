@@ -94,7 +94,7 @@ def project_directory(root: Path, project_name: str) -> Path:
     if not isinstance(project_name, str) or not project_name or project_name in {".", ".."}:
         raise ValueError("Nama proyek tidak valid.")
     if "/" in project_name or "\\" in project_name or "\x00" in project_name:
-        raise ValueError("Proyek harus berupa folder langsung di ~/Downloads.")
+        raise ValueError("Proyek harus berada langsung di dalam direktori proyek yang diizinkan.")
     candidate = root / project_name
     if candidate.is_symlink() or not candidate.is_dir():
         raise ValueError("Folder proyek tidak ditemukan atau tidak diizinkan.")

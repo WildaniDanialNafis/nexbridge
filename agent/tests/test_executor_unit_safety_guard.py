@@ -1,7 +1,10 @@
+import importlib.util
 import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
+from unittest import mock
 
 from nexbridge_agent.service import _prepare_executor_socket_parent
 
@@ -14,10 +17,117 @@ AGENT_SERVICE = ROOT / "deploy" / "systemd" / "nexbridge-agent.service"
 SERVICE_SOURCE = ROOT / "agent" / "nexbridge_agent" / "service.py"
 BROKER_ENV = ROOT / "deploy" / "systemd" / "broker.env.example"
 RUNBOOK = ROOT / "docs" / "PRODUCTION-INSTALLATION-RUNBOOK.md"
+ROOT_CONTROLLER_PATH = ROOT / "scripts" / "nexbridge-host-acceptance-root.py"
+ROOT_CONTROLLER_SPEC = importlib.util.spec_from_file_location("nexbridge_host_acceptance_root", ROOT_CONTROLLER_PATH)
+ROOT_CONTROLLER = importlib.util.module_from_spec(ROOT_CONTROLLER_SPEC)
+ROOT_CONTROLLER_SPEC.loader.exec_module(ROOT_CONTROLLER)
 
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):
     """Prevent the retired Executor unit from regaining direct source access."""
+    def test_host008_workspace_identity_uses_executor_identity_constraints(self):
+        valid = {
+            "workspace_id": "workspace_identifier_01",
+            "project_id": "demo-app",
+            "snapshot_id": "snapshot_identifier_01",
+            "digest": "a" * 64,
+            "source_generation": "b" * 64,
+        }
+        ROOT_CONTROLLER.validate_workspace_identity(valid)
+        invalid = (
+            {"workspace_id": "short"},
+            {"snapshot_id": "not valid/id"},
+            {"project_id": "../outside"},
+            {"project_id": "x" * 65},
+            {"digest": "A" * 64},
+            {"source_generation": "f" * 63},
+        )
+        for change in invalid:
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                ROOT_CONTROLLER.validate_workspace_identity({**valid, **change})
+
+    def test_host008_policy_is_opened_without_following_symlinks_and_checked_on_same_fd(self):
+        payload = b'{"projects":["demo-app"]}'
+        directory_info = os.stat_result((stat.S_IFDIR | 0o755, 1, 1, 2, 0, 0, 0, 0, 0, 0))
+        policy_info = os.stat_result((stat.S_IFREG | 0o600, 2, 1, 1, 0, 0, len(payload), 0, 0, 0))
+        with (
+            mock.patch.object(ROOT_CONTROLLER.os, "open", side_effect=[10, 11]) as open_file,
+            mock.patch.object(ROOT_CONTROLLER.os, "fstat", side_effect=[directory_info, policy_info]) as fstat,
+            mock.patch.object(ROOT_CONTROLLER.os, "read", side_effect=[payload, b""]),
+            mock.patch.object(ROOT_CONTROLLER.os, "close") as close_file,
+        ):
+            policy = ROOT_CONTROLLER.read_executor_policy(Path("/etc/nexbridge/executor-sandbox.json"))
+        self.assertEqual(policy, {"projects": ["demo-app"]})
+        self.assertEqual([call.args[0] for call in fstat.call_args_list], [10, 11])
+        self.assertTrue(open_file.call_args_list[1].args[1] & os.O_NOFOLLOW)
+        self.assertEqual(open_file.call_args_list[1].kwargs["dir_fd"], 10)
+        self.assertEqual(close_file.call_args_list[0].args, (11,))
+        self.assertEqual(close_file.call_args_list[1].args, (10,))
+
+    def test_host008_policy_rejects_symlink_owner_and_group_or_other_writable_file(self):
+        directory_info = os.stat_result((stat.S_IFDIR | 0o755, 1, 1, 2, 0, 0, 0, 0, 0, 0))
+        invalid_policy_infos = (
+            os.stat_result((stat.S_IFREG | 0o600, 2, 1, 1, 1000, 0, 10, 0, 0, 0)),
+            os.stat_result((stat.S_IFREG | 0o620, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
+            os.stat_result((stat.S_IFREG | 0o640, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
+            os.stat_result((stat.S_IFDIR | 0o700, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
+        )
+        for invalid_info in invalid_policy_infos:
+            with self.subTest(mode=oct(invalid_info.st_mode), uid=invalid_info.st_uid):
+                with (
+                    mock.patch.object(ROOT_CONTROLLER.os, "open", side_effect=[10, 11]),
+                    mock.patch.object(ROOT_CONTROLLER.os, "fstat", side_effect=[directory_info, invalid_info]),
+                    mock.patch.object(ROOT_CONTROLLER.os, "close"),
+                    self.assertRaises(RuntimeError),
+                ):
+                    ROOT_CONTROLLER.read_executor_policy(Path("/etc/nexbridge/executor-sandbox.json"))
+        with (
+            mock.patch.object(ROOT_CONTROLLER.os, "open", side_effect=[10, OSError("symlink rejected")]) as open_file,
+            mock.patch.object(ROOT_CONTROLLER.os, "fstat", return_value=directory_info),
+            mock.patch.object(ROOT_CONTROLLER.os, "close"),
+            self.assertRaises(RuntimeError),
+        ):
+            ROOT_CONTROLLER.read_executor_policy(Path("/etc/nexbridge/executor-sandbox.json"))
+        self.assertTrue(open_file.call_args_list[1].args[1] & os.O_NOFOLLOW)
+
+    def test_sandbox_helper_exception_is_limited_to_executor_process_tree(self):
+        with (
+            mock.patch.object(ROOT_CONTROLLER, "account", return_value=mock.sentinel.executor),
+            mock.patch.object(ROOT_CONTROLLER, "base_environment", return_value={}),
+            mock.patch.object(ROOT_CONTROLLER, "systemd_properties", return_value=[]),
+            self.assertRaises(RuntimeError),
+        ):
+            ROOT_CONTROLLER.run_worker(
+                Path("/tmp"), Path("/tmp/nexbridge-test"), {}, "nexbridge-executor",
+                "not-process-tree", no_new_privileges=False, allow_sandbox_helper=True,
+            )
+
+    def test_host008_opens_only_system_bus_socket_and_keeps_other_inaccessible_paths(self):
+        initial_properties = [
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
+            "--property=RestrictSUIDSGID=yes",
+            "--property=ReadWritePaths=/tmp/nexbridge-test",
+        ]
+        completed = mock.Mock(returncode=0, stdout="ok", stderr="")
+        with (
+            mock.patch.object(ROOT_CONTROLLER, "account", return_value=mock.sentinel.executor),
+            mock.patch.object(ROOT_CONTROLLER, "base_environment", return_value={}),
+            mock.patch.object(ROOT_CONTROLLER, "systemd_properties", return_value=initial_properties),
+            mock.patch.object(ROOT_CONTROLLER.subprocess, "run", return_value=completed) as run,
+        ):
+            ROOT_CONTROLLER.run_worker(
+                Path("/tmp"), Path("/tmp/nexbridge-test"), {}, "nexbridge-executor",
+                "process-tree", no_new_privileges=False, allow_sandbox_helper=True,
+            )
+        command = run.call_args.args[0]
+        self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/systemd/private", command)
+        self.assertNotIn(initial_properties[0], command)
+        self.assertIn(
+            "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
+            command,
+        )
+        self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
+
 
     def test_executor_unit_is_disabled_until_project_store_is_ready(self):
         unit = EXECUTOR_UNIT.read_text(encoding="utf-8")

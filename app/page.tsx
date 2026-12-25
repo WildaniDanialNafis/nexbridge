@@ -120,6 +120,11 @@ export default function Home() {
   const [lastUpdated, setLastUpdated] = useState("");
   const [activeTab, setActiveTab] = useState<"projects" | "processes" | "folders" | "git" | "console">("projects");
   const [selectedProject, setSelectedProject] = useState("");
+  const selectedProjectRef = useRef(selectedProject);
+
+  useEffect(() => {
+    selectedProjectRef.current = selectedProject;
+  }, [selectedProject]);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const gitStatusRequestId = useRef<string | null>(null);
   const gitStatusTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -329,7 +334,7 @@ export default function Home() {
             if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
             gitStatusTimeout.current = null;
             setGitStatus({
-              project: selectedProject,
+              project: selectedProjectRef.current,
               is_git: false,
               error: true,
               message: data.message ?? "Agent gagal membaca status repository Git.",

@@ -465,7 +465,6 @@ def process_tree_prepare(_root: Path) -> None:
     require(bool(project_id), "HOST-008 project ID was not supplied by the root controller.")
     client = ProjectStoreClient(
         socket_path=Path("/run/nexbridge-project-store/broker.sock"),
-        workspace_socket_path=Path("/run/nexbridge-project-store-executor/executor.sock"),
         expected_uid=int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"]),
     )
     snapshot = client.create_snapshot(project_id=project_id)
@@ -516,8 +515,7 @@ def process_tree(root: Path) -> None:
     require(workspace.executor_uid == os.geteuid(), "HOST-008 workspace is not bound to the real Executor UID.")
 
     client = ProjectStoreClient(
-        socket_path=Path("/run/nexbridge-project-store/broker.sock"),
-        workspace_socket_path=Path("/run/nexbridge-project-store-executor/executor.sock"),
+        socket_path=Path("/run/nexbridge-project-store-executor/executor.sock"),
         expected_uid=int(os.environ["NEXBRIDGE_EXPECTED_PROJECT_STORE_UID"]),
     )
     try:

@@ -17,7 +17,7 @@
     "start:lan": "npm run verify:install:lan && bash scripts/start-lan.sh",
     "setup:lan": "bash scripts/setup-lan.sh",
     "verify:install": "node scripts/verify-install.mjs",
-    "test:worker": "node --check worker/src/index.js && node --test scripts/worker-room.test.mjs && python3 -c \"import tomllib; tomllib.load(open('worker/wrangler.toml', 'rb')); print('Wrangler TOML: PASS')\"",
+    "test:worker": "node --check worker/src/index.js && node --check worker/src/access.js && node --test scripts/worker-room.test.mjs scripts/access-identity.test.mjs && python3 -c \"import tomllib; tomllib.load(open('worker/wrangler.toml', 'rb')); print('Wrangler TOML: PASS')\"",
     "verify:install:lan": "node scripts/verify-install.mjs --lan",
     "test:dashboard:browser": "playwright test",
     "test:worker:runtime": "mkdir -p test-results && node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=test-results/worker-runtime-junit.xml tests/worker-runtime.test.mjs",

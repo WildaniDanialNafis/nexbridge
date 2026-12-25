@@ -85,6 +85,7 @@ before(async () => {
     "--ip", "127.0.0.1", "--port", String(port),
     "--var", `AGENT_TOKEN:${agentToken}`,
     "--var", `DASHBOARD_TOKEN:${dashboardToken}`,
+    "--var", "ALLOW_LOCAL_DASHBOARD_AUTH:true",
   ], { stdio: ["ignore", "pipe", "pipe"], detached: true });
   processHandle.stdout.on("data", chunk => { output += chunk.toString(); });
   processHandle.stderr.on("data", chunk => { output += chunk.toString(); });

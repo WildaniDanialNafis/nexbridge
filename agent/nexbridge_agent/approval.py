@@ -35,13 +35,16 @@ class LocalApprovalGate:
         operator: str | None = None,
     ) -> bool:
         tty_path = Path("/dev/tty")
+        stage = "opening /dev/tty"
         try:
             with tty_path.open("r+", encoding="utf-8", buffering=1) as tty:
+                stage = "verifying controlling terminal"
                 try:
                     foreground_group = os.tcgetpgrp(tty.fileno())
                 except OSError as exc:
                     raise RuntimeError(
-                        "Persetujuan lokal tidak tersedia: controlling terminal tidak dapat diverifikasi."
+                        "Persetujuan lokal tidak tersedia: controlling terminal "
+                        f"tidak dapat diverifikasi (errno={exc.errno}: {exc.strerror})."
                     ) from exc
                 if foreground_group != os.getpgrp():
                     raise RuntimeError(
@@ -49,26 +52,39 @@ class LocalApprovalGate:
                         "Jalankan Agent dari terminal foreground agar input tidak dihentikan oleh SIGTTIN."
                     )
                 challenge = secrets.token_hex(3).upper()
-                tty.write("\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\n")
-                tty.write(f"Proyek   : {project}\n")
-                tty.write(f"Operasi  : {operation}\n")
-                tty.write(f"Peminta  : {operator or 'identitas remote tidak terverifikasi'}\n")
-                tty.write("Perintah yang akan dijalankan (control characters escaped):\n")
+                stage = "writing approval heading"
+                tty.write("\\n[NexBridge] PERSETUJUAN LOKAL DIPERLUKAN\\n")
+                stage = "writing project details"
+                tty.write(f"Proyek   : {project}\\n")
+                stage = "writing operation details"
+                tty.write(f"Operasi  : {operation}\\n")
+                stage = "writing requester details"
+                tty.write(f"Peminta  : {operator or 'identitas remote tidak terverifikasi'}\\n")
+                stage = "writing command heading"
+                tty.write("Perintah yang akan dijalankan (control characters escaped):\\n")
                 for line in command.splitlines() or [""]:
                     safe_line = "".join(
-                        f"\\u{ord(char):04x}" if unicodedata.category(char) in {"Cc", "Cf", "Cs"} else char
+                        f"\\\\u{ord(char):04x}" if unicodedata.category(char) in {"Cc", "Cf", "Cs"} else char
                         for char in line
                     )
-                    tty.write(f"  | {safe_line}\n")
-                tty.write(f"Untuk menyetujui, ketik tepat: APPROVE {challenge}\n")
+                    stage = "writing command"
+                    tty.write(f"  | {safe_line}\\n")
+                stage = "writing approval challenge"
+                tty.write(f"Untuk menyetujui, ketik tepat: APPROVE {challenge}\\n")
+                stage = "writing input prompt"
                 tty.write("Input: ")
+                stage = "reading approval response"
                 response = tty.readline(128).strip()
-                tty.write("Persetujuan diterima.\n" if secrets.compare_digest(response, f"APPROVE {challenge}") else "Persetujuan ditolak.\n")
-                return secrets.compare_digest(response, f"APPROVE {challenge}")
+                approved = secrets.compare_digest(response, f"APPROVE {challenge}")
+                stage = "writing approval result"
+                tty.write("Persetujuan diterima.\\n" if approved else "Persetujuan ditolak.\\n")
+                return approved
         except OSError as exc:
             raise RuntimeError(
-                "Persetujuan lokal tidak tersedia: Agent harus dijalankan dari terminal interaktif (/dev/tty). Operasi ditolak."
+                "Persetujuan lokal gagal pada tahap "
+                f"'{stage}' (errno={exc.errno}: {exc.strerror}). Operasi ditolak."
             ) from exc
+
 
 class OwnerBrokerApprovalGate(LocalApprovalGate):
     """Run owner approval on the Broker's controlling-terminal thread."""
@@ -82,7 +98,7 @@ class OwnerBrokerApprovalGate(LocalApprovalGate):
         operator: str | None = None,
     ) -> bool:
         # The Broker owns the interactive terminal. Do not move /dev/tty
-        # interaction into asyncio's worker pool: keep terminal I/O on the
+        # interaction into the asyncio worker pool: keep terminal I/O on the
         # thread that started the Broker and verified its controlling TTY.
         return self._approve_sync(
             project=project,
@@ -90,4 +106,3 @@ class OwnerBrokerApprovalGate(LocalApprovalGate):
             command=command,
             operator=operator,
         )
-

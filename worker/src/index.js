@@ -183,7 +183,7 @@ const worker = {
 
     let operatorEmail = null;
     if (role === "dashboard") {
-      const localHost = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+      const localHost = url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
       const localDevelopmentAllowed = env.ALLOW_LOCAL_DASHBOARD_AUTH === "true" && localHost;
       if (!localDevelopmentAllowed) {
         try {

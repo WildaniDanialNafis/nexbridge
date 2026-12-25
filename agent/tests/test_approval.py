@@ -86,10 +86,15 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
 
         gate = OwnerBrokerApprovalGate()
         calling_thread = threading.get_ident()
+        approval_threads = []
+        def approve_on_current_thread(**_kwargs):
+            approval_threads.append(threading.get_ident())
+            return True
+
         with patch.object(
             LocalApprovalGate,
             "_approve_sync",
-            return_value=True,
+            side_effect=approve_on_current_thread,
         ) as approve_sync:
             approved = await gate.approve(
                 project="sample-app",
@@ -99,7 +104,7 @@ class LocalApprovalGateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(approved)
         self.assertEqual(approve_sync.call_count, 1)
         self.assertEqual(approve_sync.call_args.kwargs["project"], "sample-app")
-        self.assertEqual(threading.get_ident(), calling_thread)
+        self.assertEqual(approval_threads, [calling_thread])
 
 
     def test_lan_bootstrap_uses_development_mode_without_overriding_production(self):

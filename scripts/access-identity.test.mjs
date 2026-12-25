@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { verifyCloudflareAccessJwt } from "../worker/src/access.js";
+import worker from "../worker/src/index.js";
 
 const TEAM = "https://nexbridge-test.cloudflareaccess.com";
 const AUDIENCE = "test-access-application-audience";
@@ -83,4 +84,53 @@ test("missing Access audience configuration fails closed", async () => {
     verifyCloudflareAccessJwt(makeToken(), { CF_ACCESS_TEAM_DOMAIN: TEAM }, fetchJwks, NOW),
     /audience is not configured/,
   );
+});
+
+
+test("Worker rejects Dashboard without Access JWT even when shared Dashboard token is valid", async () => {
+  const request = new Request("https://relay.example/ws/device-a?role=dashboard&token=shared-dashboard-token", {
+    headers: { Upgrade: "websocket", "X-NexBridge-Verified-Operator": "forged@example.com" },
+  });
+  const response = await worker.fetch(request, {
+    DASHBOARD_TOKEN: "shared-dashboard-token",
+    CF_ACCESS_TEAM_DOMAIN: TEAM,
+    CF_ACCESS_AUD: AUDIENCE,
+    BRIDGE_ROOMS: { idFromName() { throw new Error("Durable Object must not be reached"); } },
+  });
+  assert.equal(response.status, 401);
+});
+
+test("Worker replaces a forged internal identity header with verified Access email", async () => {
+  let forwardedRequest;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchJwks;
+  try {
+    const request = new Request("https://relay.example/ws/device-b?role=dashboard&token=shared-dashboard-token", {
+      headers: {
+        Upgrade: "websocket",
+        "Cf-Access-Jwt-Assertion": makeToken(),
+        "X-NexBridge-Verified-Operator": "forged@example.com",
+      },
+    });
+    const response = await worker.fetch(request, {
+      DASHBOARD_TOKEN: "shared-dashboard-token",
+      CF_ACCESS_TEAM_DOMAIN: TEAM,
+      CF_ACCESS_AUD: AUDIENCE,
+      BRIDGE_ROOMS: {
+        idFromName() { return "device-b"; },
+        get() {
+          return {
+            async fetch(value) {
+              forwardedRequest = value;
+              return new Response("accepted", { status: 200 });
+            },
+          };
+        },
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(forwardedRequest.headers.get("X-NexBridge-Verified-Operator"), "owner@example.com");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

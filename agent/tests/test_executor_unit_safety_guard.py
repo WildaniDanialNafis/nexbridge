@@ -93,7 +93,8 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             mock.patch.object(ROOT_CONTROLLER, "account", return_value=mock.sentinel.executor),
             mock.patch.object(ROOT_CONTROLLER, "base_environment", return_value={}),
             mock.patch.object(ROOT_CONTROLLER, "systemd_properties", return_value=[]),
-        ), self.assertRaises(RuntimeError):
+            self.assertRaises(RuntimeError),
+        ):
             ROOT_CONTROLLER.run_worker(
                 Path("/tmp"), Path("/tmp/nexbridge-test"), {}, "nexbridge-executor",
                 "not-process-tree", no_new_privileges=False, allow_sandbox_helper=True,
@@ -119,7 +120,10 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/systemd/private", command)
         self.assertNotIn(initial_properties[0], command)
-        self.assertIn(initial_properties[2], command)
+        self.assertIn(
+            "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
+            command,
+        )
         self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
 
 

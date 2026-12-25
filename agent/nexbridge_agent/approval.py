@@ -69,3 +69,25 @@ class LocalApprovalGate:
             raise RuntimeError(
                 "Persetujuan lokal tidak tersedia: Agent harus dijalankan dari terminal interaktif (/dev/tty). Operasi ditolak."
             ) from exc
+
+class OwnerBrokerApprovalGate(LocalApprovalGate):
+    """Run owner approval on the Broker's controlling-terminal thread."""
+
+    async def approve(
+        self,
+        *,
+        project: str,
+        operation: str,
+        command: str,
+        operator: str | None = None,
+    ) -> bool:
+        # The Broker owns the interactive terminal. Do not move /dev/tty
+        # interaction into asyncio's worker pool: keep terminal I/O on the
+        # thread that started the Broker and verified its controlling TTY.
+        return self._approve_sync(
+            project=project,
+            operation=operation,
+            command=command,
+            operator=operator,
+        )
+

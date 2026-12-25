@@ -15,6 +15,7 @@ import json
 import os
 import platform
 import pwd
+import re
 import secrets
 import shutil
 import socket
@@ -39,6 +40,10 @@ PYTHON_SITE_PACKAGES: Path | None = None
 INSTALL_PATH = Path("/usr/local/libexec/nexbridge-host-acceptance")
 WORKER_RELATIVE = Path("scripts/host-acceptance-worker.py")
 REPORT_NAME = "host-acceptance-evidence.json"
+_MAX_EXECUTOR_POLICY_BYTES = 16_384
+_OPAQUE_WORKSPACE_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_WORKSPACE_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_PROJECT_IDENTIFIER = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SUPPLEMENTARY_GROUPS = {
     "nexbridge-agent": [],
     "nexbridge-executor": ["nexbridge-executor-rpc", "nexbridge-workspace"],
@@ -48,6 +53,81 @@ SUPPLEMENTARY_GROUPS = {
 
 def fail(message: str) -> None:
     raise RuntimeError(message)
+
+
+def validate_workspace_identity(bound: dict) -> None:
+    """Apply WorkspaceProcessIdentity's exact path-free field constraints."""
+    for value, label in (
+        (bound.get("workspace_id"), "workspace_id"),
+        (bound.get("snapshot_id"), "snapshot_id"),
+    ):
+        if not isinstance(value, str) or not _OPAQUE_WORKSPACE_ID.fullmatch(value):
+            fail(f"HOST-008 {label} must be a valid opaque identifier.")
+    project_id = bound.get("project_id")
+    if (
+        not isinstance(project_id, str)
+        or not _PROJECT_IDENTIFIER.fullmatch(project_id)
+        or project_id in {".", ".."}
+    ):
+        fail("HOST-008 project_id must be a non-path project identifier.")
+    for value, label in (
+        (bound.get("digest"), "digest"),
+        (bound.get("source_generation"), "source_generation"),
+    ):
+        if not isinstance(value, str) or not _WORKSPACE_SHA256.fullmatch(value):
+            fail(f"HOST-008 {label} must be a lowercase SHA-256 digest.")
+
+
+def read_executor_policy(policy_path: Path) -> dict:
+    """Read the root-owned policy through one no-follow FD and verify that FD."""
+    directory_fd = None
+    policy_fd = None
+    try:
+        directory_fd = os.open(
+            policy_path.parent,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+        directory_info = os.fstat(directory_fd)
+        if (
+            not stat.S_ISDIR(directory_info.st_mode)
+            or directory_info.st_uid != 0
+            or stat.S_IMODE(directory_info.st_mode) & 0o022
+        ):
+            fail("HOST-008 Executor policy directory must be root-owned and not group/world writable.")
+        policy_fd = os.open(
+            policy_path.name,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW,
+            dir_fd=directory_fd,
+        )
+        policy_info = os.fstat(policy_fd)
+        if (
+            not stat.S_ISREG(policy_info.st_mode)
+            or policy_info.st_uid != 0
+            or stat.S_IMODE(policy_info.st_mode) & 0o022
+        ):
+            fail("HOST-008 Executor policy must be a root-owned, non-group/world-writable regular file.")
+        raw = bytearray()
+        while len(raw) <= _MAX_EXECUTOR_POLICY_BYTES:
+            chunk = os.read(policy_fd, _MAX_EXECUTOR_POLICY_BYTES + 1 - len(raw))
+            if not chunk:
+                break
+            raw.extend(chunk)
+        if len(raw) > _MAX_EXECUTOR_POLICY_BYTES:
+            fail("HOST-008 Executor policy exceeds the maximum permitted size.")
+    except OSError as exc:
+        fail(f"HOST-008 could not securely open the installed Executor policy: {exc}")
+    finally:
+        if policy_fd is not None:
+            os.close(policy_fd)
+        if directory_fd is not None:
+            os.close(directory_fd)
+    try:
+        policy = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        fail(f"HOST-008 installed Executor policy is invalid: {exc}")
+    if not isinstance(policy, dict):
+        fail("HOST-008 installed Executor policy must be a JSON object.")
+    return policy
 
 
 def run_checked(argv: list[str], *, timeout: int = 30, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -472,12 +552,16 @@ def run_worker(
         env["PATH"] = path_override
     properties = systemd_properties(user, root, workspace, env, no_new_privileges=no_new_privileges)
     if allow_sandbox_helper:
-        if user_name != "nexbridge-executor" or no_new_privileges:
-            fail("The production sandbox helper is available only to the Executor acceptance worker without NoNewPrivileges.")
+        if user_name != "nexbridge-executor" or case != "process-tree" or no_new_privileges:
+            fail("The production sandbox helper is available only to the Executor process-tree acceptance worker without NoNewPrivileges.")
         properties = [
-            item for item in properties
-            if not item.startswith("--property=InaccessiblePaths=")
-            and item != "--property=RestrictSUIDSGID=yes"
+            (
+                "--property=InaccessiblePaths=-/run/user/1000 -/run/systemd/private"
+                if item.startswith("--property=InaccessiblePaths=")
+                else item
+            )
+            for item in properties
+            if item != "--property=RestrictSUIDSGID=yes"
         ]
         # Match the real Executor's narrowly permitted sudo-to-root-helper path.
         properties = [
@@ -782,10 +866,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
 
     def process_tree_acceptance():
         policy_path = Path("/etc/nexbridge/executor-sandbox.json")
-        try:
-            policy = json.loads(policy_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            fail(f"HOST-008 could not read the installed root-owned Executor policy: {exc}")
+        policy = read_executor_policy(policy_path)
         projects = policy.get("projects") if isinstance(policy, dict) else None
         if not isinstance(projects, list) or not projects or not isinstance(projects[0], str):
             fail("HOST-008 requires at least one project in the installed Executor policy allowlist.")
@@ -813,6 +894,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         }
         if not isinstance(bound, dict) or set(bound) != expected_workspace_fields:
             fail("HOST-008 Broker worker returned invalid Project Store workspace metadata.")
+        validate_workspace_identity(bound)
         if bound["project_id"] != project_id or bound["executor_uid"] != ids["executor_uid"]:
             fail("HOST-008 Project Store workspace is not bound to the allowlisted project and Executor UID.")
 

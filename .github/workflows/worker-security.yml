@@ -1,0 +1,37 @@
+name: Worker security tests
+
+on:
+  pull_request:
+    paths:
+      - "worker/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package.json"
+      - ".github/workflows/worker-security.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "worker/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package.json"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run Worker tests
+        run: npm run test:worker
+      - name: Check local setup script syntax
+        run: bash -n scripts/setup-lan.sh

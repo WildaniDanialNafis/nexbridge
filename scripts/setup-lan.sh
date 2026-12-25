@@ -39,6 +39,7 @@ mkdir -p "$ROOT/worker" "$ROOT/agent"
 cat > "$ROOT/worker/.dev.vars" <<EOF2
 AGENT_TOKEN=$AGENT_TOKEN
 DASHBOARD_TOKEN=$DASHBOARD_TOKEN
+ALLOW_LOCAL_DASHBOARD_AUTH=true
 EOF2
 
 cat > "$ROOT/.env.local" <<EOF2

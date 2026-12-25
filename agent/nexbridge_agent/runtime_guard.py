@@ -57,7 +57,7 @@ def validate_execution_target(
             or not isinstance(broker_projects, set) or not broker_projects
             or any(
                 not isinstance(name, str) or not _PROJECT_NAME.fullmatch(name)
-                or name in {".", ".."} or "/" in name or "\\" in name or "\\x00" in name
+                or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name
                 for name in broker_projects
             )
             or type(agent_uid) is not int or agent_uid <= 0

@@ -24,6 +24,7 @@ ROOT_CONTROLLER_SPEC.loader.exec_module(ROOT_CONTROLLER)
 
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):
+    """Prevent the retired Executor unit from regaining direct source access."""
     def test_host008_workspace_identity_uses_executor_identity_constraints(self):
         valid = {
             "workspace_id": "workspace_identifier_01",
@@ -68,6 +69,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         invalid_policy_infos = (
             os.stat_result((stat.S_IFREG | 0o600, 2, 1, 1, 1000, 0, 10, 0, 0, 0)),
             os.stat_result((stat.S_IFREG | 0o620, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
+            os.stat_result((stat.S_IFREG | 0o640, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
             os.stat_result((stat.S_IFDIR | 0o700, 2, 1, 1, 0, 0, 10, 0, 0, 0)),
         )
         for invalid_info in invalid_policy_infos:
@@ -126,8 +128,6 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         )
         self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
 
-
-    """Prevent the retired Executor unit from regaining direct source access."""
 
     def test_executor_unit_is_disabled_until_project_store_is_ready(self):
         unit = EXECUTOR_UNIT.read_text(encoding="utf-8")

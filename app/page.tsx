@@ -17,6 +17,7 @@ type GitRemote = { name: string; url: string; kind: string };
 type GitStatus = {
   project: string;
   is_git: boolean;
+  error?: boolean;
   message?: string;
   branch?: string;
   upstream?: string | null;
@@ -119,7 +120,14 @@ export default function Home() {
   const [lastUpdated, setLastUpdated] = useState("");
   const [activeTab, setActiveTab] = useState<"projects" | "processes" | "folders" | "git" | "console">("projects");
   const [selectedProject, setSelectedProject] = useState("");
+  const selectedProjectRef = useRef(selectedProject);
+
+  useEffect(() => {
+    selectedProjectRef.current = selectedProject;
+  }, [selectedProject]);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
+  const gitStatusRequestId = useRef<string | null>(null);
+  const gitStatusTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [gitOutput, setGitOutput] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [branchName, setBranchName] = useState("");
@@ -133,6 +141,25 @@ export default function Home() {
     socket.current.send(JSON.stringify(payload));
     return true;
   }, []);
+
+  const requestGitStatus = (project: string) => {
+    const request_id = createRequestId();
+    gitStatusRequestId.current = request_id;
+    if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+    setGitStatus(null);
+    gitStatusTimeout.current = setTimeout(() => {
+      if (gitStatusRequestId.current !== request_id) return;
+      gitStatusRequestId.current = null;
+      gitStatusTimeout.current = null;
+      setGitStatus({ project, is_git: false, error: true, message: "Agent tidak merespons permintaan status Git dalam 20 detik. Periksa koneksi Agent lalu coba lagi." });
+    }, 20000);
+    if (!send({ type: "git_status", request_id, project })) {
+      gitStatusRequestId.current = null;
+      if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+      gitStatusTimeout.current = null;
+      setGitStatus({ project, is_git: false, error: true, message: "Laptop belum terhubung. Pastikan NexBridge Agent sedang berjalan." });
+    }
+  };
 
   const refreshAll = useCallback(() => {
     send({ type: "list_projects", request_id: createRequestId() });
@@ -237,7 +264,10 @@ export default function Home() {
           setSelectedProject((current) => current || nextProjects[0]?.name || "");
           setNotice(null);
         }
-        if (data.type === "git_status") {
+        if (data.type === "git_status" && data.request_id === gitStatusRequestId.current) {
+          gitStatusRequestId.current = null;
+          if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+          gitStatusTimeout.current = null;
           setGitStatus({
             project: data.project ?? "",
             is_git: Boolean(data.is_git),
@@ -299,6 +329,17 @@ export default function Home() {
         }
         if (data.type === "error") {
           setBusy(false);
+          if (data.request_id && data.request_id === gitStatusRequestId.current) {
+            gitStatusRequestId.current = null;
+            if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+            gitStatusTimeout.current = null;
+            setGitStatus({
+              project: selectedProjectRef.current,
+              is_git: false,
+              error: true,
+              message: data.message ?? "Agent gagal membaca status repository Git.",
+            });
+          }
           setNotice({ kind: "error", text: data.message ?? "Operasi gagal." });
         }
       };
@@ -326,6 +367,9 @@ export default function Home() {
       if (retry) clearTimeout(retry);
       if (handshakeTimeout) clearTimeout(handshakeTimeout);
       if (statusPoll) clearInterval(statusPoll);
+      if (gitStatusTimeout.current) clearTimeout(gitStatusTimeout.current);
+      gitStatusTimeout.current = null;
+      gitStatusRequestId.current = null;
       socket.current?.close();
       socket.current = null;
     };
@@ -367,13 +411,13 @@ export default function Home() {
     setSelectedProject(project);
     setActiveTab(tab);
     if (tab === "git") {
-      send({ type: "git_status", request_id: createRequestId(), project });
+      requestGitStatus(project);
     }
   };
 
   const refreshGit = () => {
     if (!selectedProject) return;
-    send({ type: "git_status", request_id: createRequestId(), project: selectedProject });
+    requestGitStatus(selectedProject);
   };
 
   const runGitAction = (action: string) => {
@@ -503,8 +547,8 @@ Pastikan repository dan branch sudah benar.`)) return;
           {activeTab === "git" && <section className="section-block">
             <div className="section-heading"><div><div className="eyebrow">LOCAL REPOSITORY CONTROL</div><h2>Git Manager</h2><p>Inspect and synchronize a local repository connected to GitHub or another Git remote.</p></div><button className="outline-button" onClick={refreshGit}>↻ Refresh status</button></div>
             <section className="panel git-panel">
-              <div className="field-row"><label htmlFor="git-project">Project</label><select id="git-project" value={selectedProject} onChange={(event) => { setSelectedProject(event.target.value); setGitStatus(null); send({ type: "git_status", request_id: createRequestId(), project: event.target.value }); }}>{projects.map((project) => <option value={project.name} key={project.name}>{project.name}</option>)}</select></div>
-              {!selectedProject ? <div className="empty-state">No project selected.</div> : !gitStatus ? <div className="empty-state">Loading repository status…</div> : !gitStatus.is_git ? <div className="empty-panel"><strong>Git repository not found</strong><p>{gitStatus.message ?? "Initialize or clone a repository locally before using Git Manager."}</p></div> : <>
+              <div className="field-row"><label htmlFor="git-project">Project</label><select id="git-project" value={selectedProject} onChange={(event) => { setSelectedProject(event.target.value); requestGitStatus(event.target.value); }}>{projects.map((project) => <option value={project.name} key={project.name}>{project.name}</option>)}</select></div>
+              {!selectedProject ? <div className="empty-state">No project selected.</div> : !gitStatus ? <div className="empty-state">Loading repository status…</div> : gitStatus.error ? <div className="empty-panel"><strong>Unable to read Git status</strong><p>{gitStatus.message ?? "Agent gagal membaca status repository Git."}</p><button className="outline-button small" onClick={refreshGit}>↻ Try again</button></div> : !gitStatus.is_git ? <div className="empty-panel"><strong>Git repository not found</strong><p>{gitStatus.message ?? "Initialize or clone a repository locally before using Git Manager."}</p></div> : <>
                 <div className="git-summary"><div><span>BRANCH</span><strong>{gitStatus.branch}</strong><small>{gitStatus.upstream ? `Tracking ${gitStatus.upstream}` : "No upstream configured"}</small></div><div><span>SYNC</span><strong>{gitStatus.ahead ?? 0} ↑ &nbsp; {gitStatus.behind ?? 0} ↓</strong><small>Ahead / behind upstream</small></div><div><span>CHANGES</span><strong>{(gitStatus.staged?.length ?? 0) + (gitStatus.modified?.length ?? 0) + (gitStatus.untracked?.length ?? 0)}</strong><small>Staged, modified & untracked</small></div></div>
                 <div className="git-actions"><button className="outline-button small" onClick={() => runGitAction("fetch")}>Fetch</button><button className="outline-button small" onClick={() => runGitAction("pull")}>Pull</button><button className="outline-button small" onClick={() => runGitAction("push")}>Push</button><button className="outline-button small" onClick={() => runGitAction("stage_all")}>Stage all</button></div>
                 <div className="git-commit-row"><input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} placeholder="Commit message…" maxLength={160}/><button className="primary-button" onClick={() => runGitAction("commit")}>Commit</button></div>

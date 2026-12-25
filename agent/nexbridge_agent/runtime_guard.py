@@ -19,7 +19,7 @@ def validate_execution_target(
     approval_gid: int | None = None,
     staging_relay_host: str | None = None,
 ) -> None:
-    """Enforce loopback-only development, allowlisted staging, and Broker-only production."""
+    """Enforce loopback-only development and Broker-only staging/production with a staging host allowlist."""
     if not isinstance(websocket_url, str) or not isinstance(execution_mode, str):
         raise ValueError("WebSocket URL and execution mode must be strings.")
     if execution_mode not in {"development", "staging", "production"}:

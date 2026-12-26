@@ -80,9 +80,12 @@ class LocalApprovalGate:
                 tty.write("Persetujuan diterima.\n" if approved else "Persetujuan ditolak.\n")
                 return approved
         except OSError as exc:
+            error_number = exc.errno if exc.errno is not None else "unknown"
+            error_detail = exc.strerror or str(exc)
             raise RuntimeError(
-                "Persetujuan lokal gagal pada tahap "
-                f"'{stage}' (errno={exc.errno}: {exc.strerror}). Operasi ditolak."
+                "Persetujuan lokal tidak tersedia: terminal interaktif (/dev/tty) "
+                f"gagal pada tahap '{stage}' "
+                f"(errno={error_number}: {error_detail}). Operasi ditolak."
             ) from exc
 
 

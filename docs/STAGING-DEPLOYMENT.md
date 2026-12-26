@@ -44,3 +44,23 @@ The workflow downloads that exact commit, runs the complete `npm run qa:local` s
 - Staging must use staging-specific credentials and device identity.
 - A successful HTTP health check proves deployment reachability, not full Agent/Executor functional acceptance.
 - The Ubuntu Agent, Owner Broker, Project Store, and Executor still require their own host installation and functional acceptance before production use.
+
+
+## Ubuntu staging Agent (systemd only)
+
+The host-side staging Agent must use the same immutable checkout as Project Store and Executor at `/opt/nexbridge/agent`. Do not install or start an Agent from `/opt/nexbridge-staging`, a user home directory, a shell launcher, or a separate local `.env` file.
+
+Install the repository unit with `sudo install -o root -g root -m 0644 deploy/systemd/nexbridge-agent-staging.service /etc/systemd/system/nexbridge-agent-staging.service`. It reads the existing root-managed `/etc/nexbridge/agent-staging.env`, runs the Python module directly from the shared virtual environment, and requires the systemd Executor (which in turn requires Project Store). The staging Agent uses the Broker/Project Store/Executor execution boundary; it does not launch project commands itself.
+
+Update the existing `/etc/nexbridge/agent-staging.env` in place using `deploy/systemd/agent-staging.env.example` as the contract. Preserve the current staging tokens; do not create a second environment file or overwrite secrets with placeholders. Use staging-only relay credentials and the exact staging relay hostname. Keep this file root-owned and mode 0600. Its project root, project allowlist, service UIDs, Broker socket, and approval GID must match the Broker and Project Store configuration. The Agent's `NEXBRIDGE_PROJECT_ROOT` is the read-only metadata bind mount at `/srv/nexbridge/projects`, not the writable source tree.
+
+After deploying the same reviewed commit to `/opt/nexbridge` and installing the unit:
+
+```bash
+sudo systemd-analyze verify /etc/systemd/system/nexbridge-agent-staging.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now nexbridge-agent-staging.service
+sudo systemctl status nexbridge-project-store.service nexbridge-executor.service nexbridge-agent-staging.service --no-pager
+```
+
+Do not start the staging Agent until the Project Store readiness marker and both Project Store sockets exist, the Executor is active, and the owner Broker is available. A successful systemd start is not functional acceptance; verify relay connectivity and one explicitly approved harmless workspace execution before considering staging accepted.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import stat
@@ -499,6 +500,14 @@ class OwnerBrokerServer:
                     try:
                         self._handle(connection)
                     except Exception as exc:
+                        # Keep the IPC response generic; put the bounded diagnostic in the
+                        # Broker's local systemd journal for operator troubleshooting.
+                        detail = " ".join(str(exc).split())[:512]
+                        logging.getLogger(__name__).error(
+                            "Owner Broker rejected Agent RPC (%s): %s",
+                            type(exc).__name__,
+                            detail or "(no exception detail)",
+                        )
                         try:
                             response = {"ok": False, "error": type(exc).__name__}
                             if os.environ.get("NEXBRIDGE_E2E_DIAGNOSTICS") == "1":

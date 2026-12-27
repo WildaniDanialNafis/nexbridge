@@ -32,7 +32,7 @@ After this workflow has been merged to `main`:
 
 1. Open **Actions → Deploy NexBridge Staging → Run workflow**.
 2. Select `main`.
-3. Enter the exact 64-character source commit SHA to deploy. For PR #102, use its reviewed head SHA only after its code is ready for staging.
+3. Enter the exact 40-character Git commit SHA to deploy, such as the reviewed head SHA of the intended PR.
 4. Set `confirm_staging` to true.
 5. Review the run and its `nexbridge-staging-deployment-evidence` artifact.
 

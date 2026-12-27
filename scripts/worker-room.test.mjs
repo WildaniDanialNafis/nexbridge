@@ -87,6 +87,33 @@ test("dashboard requests are forwarded to the Agent", async () => {
   assert.ok(agentServer.decoded().some((item) => item.type === "list_projects" && item.request_id === "projects-1"));
 });
 
+test("Agent audit events are forwarded to dashboards", async () => {
+  const room = new DeviceRoom();
+  await connect(room, "agent");
+  await connect(room, "dashboard");
+  const agentServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "agent");
+  const dashboardServer = [...room.sockets.keys()].find((socket) => room.sockets.get(socket) === "dashboard");
+  const auditEvent = {
+    type: "audit_event",
+    event: "local_approval_result",
+    request_id: "approval-1",
+    project: "littlewins",
+    operation: "package script",
+    approved: true,
+  };
+
+  agentServer.message(auditEvent);
+
+  assert.ok(dashboardServer.decoded().some((item) =>
+    item.type === "audit_event" &&
+    item.event === "local_approval_result" &&
+    item.request_id === "approval-1"
+  ));
+  assert.equal(agentServer.decoded().some((item) =>
+    item.type === "error" && item.message === "Operation is not permitted."
+  ), false);
+});
+
 test("a replacement Agent supersedes a stale socket without rejecting the new one", async () => {
   const room = new DeviceRoom();
   await connect(room, "agent");

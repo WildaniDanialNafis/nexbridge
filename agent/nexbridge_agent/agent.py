@@ -1493,7 +1493,12 @@ async def run() -> None:
         validate_agent_metadata_mount(root, Path("/var/lib/nexbridge-project-metadata"))
     else:
         root = allowed_directory("development")
-        await verify_sandbox(root)
+        # Staging is a connectivity-first local execution path. Keep the
+        # Landlock preflight for loopback development, but do not let a
+        # kernel-specific sandbox probe prevent the remote Staging Agent
+        # from connecting and executing approved local operations.
+        if execution_mode == "development":
+            await verify_sandbox(root)
     validate_execution_target(
         base_url,
         execution_mode,
@@ -1509,7 +1514,10 @@ async def run() -> None:
     url = f"{base_url}/ws/{quote(device_id, safe='')}?role=agent"
     manager = ProcessManager(
         root, audit_log=AuditLog.default(), require_local_approval=True,
-        sandbox_required=True, execution_mode=execution_mode,
+        # Staging intentionally uses direct local subprocesses so the
+        # dashboard can exercise the Agent without Production services.
+        # Development retains Landlock; Production is routed through Broker.
+        sandbox_required=(execution_mode == "development"), execution_mode=execution_mode,
         broker_socket_name=broker_socket_name, broker_uid=broker_uid,
         broker_projects=broker_projects,
     )

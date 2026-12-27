@@ -24,6 +24,7 @@ const AGENT_RESPONSES = new Set([
   "process_stopped",
   "git_status",
   "git_result",
+  "audit_event",
   "error",
 ]);
 

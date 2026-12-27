@@ -14,8 +14,6 @@ cd agent
 If this work is still on its feature branch, check out the reviewed integration branch before pulling it:
 
 ```bash
-git fetch origin
-git switch feat/staging-local-one-command
 git pull --ff-only
 cd agent
 ```
@@ -47,7 +45,7 @@ If Cloudflare Access service authentication is required in the environment, set 
 
 On the first run, the script creates `.env` and exits so the token can be entered. On the next run it rejects symlinked or non-regular environment files, validates the Staging-only URL/mode, checks Python/Node/npm, prevents a duplicate local or systemd Agent session for the same device, creates the virtual environment, installs the Agent dependencies when needed, and starts the Agent.
 
-The Agent performs its Landlock startup preflight before connecting. If the kernel does not provide the required Landlock ABI or the outside-write probes are not denied, startup fails closed. Do not bypass or disable that check.
+The Staging Agent connects directly to the Relay and uses the local Agent execution path. It does not run the Production Broker/Executor checks or the Landlock preflight.
 
 ## 4. Verify operation
 
@@ -68,7 +66,7 @@ Stop the Agent with `Ctrl+C`. The Agent shuts down managed project process group
 
 ## Execution and service boundaries
 
-- Staging uses the local Agent execution path with Landlock. The selected project and its private NexBridge cache are writable; writes outside those paths are denied.
+- Staging uses direct local subprocess execution under the Linux account running the Agent. Landlock is intentionally not applied in this connectivity-first staging path; commands therefore inherit that account's filesystem permissions. Keep the Agent in a trusted, single-user staging environment.
 - The Staging Agent does **not** depend on `nexbridge-project-store.service`, `nexbridge-executor.service`, or the Production Broker. Do not start those services to make Staging work.
 - Do not run both the local `./run.sh` Agent and `nexbridge-agent-staging.service` with the same device ID. The launcher refuses to start when the systemd Staging Agent is active and locks against a second local instance.
 - This local launcher is intentionally Staging-only. Production must continue to use its separately provisioned Broker/Executor architecture and installation runbook.

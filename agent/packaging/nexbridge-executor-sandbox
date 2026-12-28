@@ -572,11 +572,15 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
         return missing_unit()
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
-        expected_missing_messages = {
-            f"Unit {unit_name} could not be found.",
-            f"Unit {unit_name} not loaded.",
-        }
-        if stderr in expected_missing_messages:
+        # systemd versions differ in whether they prefix the unit-specific
+        # disappearance with "Failed to get properties:". Accept only the
+        # exact unit identity and known not-loaded messages; missing_unit()
+        # independently proves that its cgroup has also disappeared.
+        missing_pattern = (
+            rf"(?:Failed to get properties:\s*)?"
+            rf"Unit {re.escape(unit_name)} (?:could not be found|not loaded)\.?"
+        )
+        if re.fullmatch(missing_pattern, stderr):
             return missing_unit()
         fail("system-manager unit properties query failed")
     if values.get("LoadState") != "loaded":

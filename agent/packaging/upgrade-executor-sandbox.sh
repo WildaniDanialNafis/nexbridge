@@ -27,8 +27,8 @@ Usage: sudo bash agent/packaging/upgrade-executor-sandbox.sh [--check|--apply] -
          Existing policy, sudoers, registry, and NexBridge services are preserved.
 
 Run from a root-owned, non-group/world-writable checkout containing the reviewed
-helper source. --apply refuses to proceed while workspace scopes or registry
-records exist. It does not restart or stop any service.
+helper source. --apply refuses to proceed while workspace systemd scopes exist.
+It does not restart or stop any service.
 USAGE
       exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;

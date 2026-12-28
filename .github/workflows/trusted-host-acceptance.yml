@@ -147,14 +147,14 @@ jobs:
 
           function sanitize(value, { preserveTail = false } = {}) {
             let text = String(value ?? "");
-            text = text.replace(/[\\u001b\\u0000-\\u001f\\u007f]/g, " ");
-            text = text.replace(/https?:\\/\\/[^\\s"'<>]+/gi, "<url>");
-            text = text.replace(/\\b[A-Z_][A-Z0-9_]{2,}\\s*=\\s*[^\\s,;]+/g, "<redacted-env-assignment>");
-            text = text.replace(/\\b(?:Bearer|Basic)\\s+[^\\s,;]+/gi, "<redacted-auth>");
-            text = text.replace(/\\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\\b/g, "<redacted-token>");
-            text = text.replace(/(?:[A-Za-z]:\\\\[^\\s"'<>]+|\\/(?:[A-Za-z0-9._-]+\\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
-            text = text.replace(/\\b[A-Za-z0-9_-]{40,}\\b/g, "<redacted-opaque-value>");
-            text = text.replace(/\\s+/g, " ").trim();
+            text = text.replace(/[\u001b\u0000-\u001f\u007f]/g, " ");
+            text = text.replace(/https?:\/\/[^\s"'<>]+/gi, "<url>");
+            text = text.replace(/\b[A-Z_][A-Z0-9_]{2,}\s*=\s*[^\s,;]+/g, "<redacted-env-assignment>");
+            text = text.replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi, "<redacted-auth>");
+            text = text.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, "<redacted-token>");
+            text = text.replace(/(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:[A-Za-z0-9._-]+\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
+            text = text.replace(/\b[A-Za-z0-9_-]{40,}\b/g, "<redacted-opaque-value>");
+            text = text.replace(/\s+/g, " ").trim();
             return preserveTail && text.length > 6000
               ? text.slice(0, 1500) + "[dipotong]" + text.slice(-4500)
               : text;

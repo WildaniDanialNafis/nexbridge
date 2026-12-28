@@ -403,12 +403,14 @@ class WorkspaceLauncherCommandTests(unittest.TestCase):
 
     def test_helper_parses_unit_properties_by_name(self) -> None:
         namespace = self._load_helper()
+        unit_name = "nexbridge-workspace-" + "a" * 24 + ".service"
         output = (b"KillMode=control-group\nUser=993\nGroup=2001\nLoadState=loaded\n"
-                  b"ActiveState=active\nSubState=running\nControlGroup=/system.slice/a.service\n")
+                  b"ActiveState=active\nSubState=running\n"
+                  + f"ControlGroup=/system.slice/{unit_name}\n".encode())
         with patch.object(namespace["subprocess"], "run",
                           return_value=MagicMock(returncode=0, stdout=output)):
-            values = namespace["_scope_properties"]("a.service")
-        self.assertEqual(values, ("loaded", "/system.slice/a.service", "993", "2001",
+            values = namespace["_scope_properties"](unit_name)
+        self.assertEqual(values, ("loaded", f"/system.slice/{unit_name}", "993", "2001",
                                   "control-group", "active", "running"))
 
     def test_helper_stop_action_tolerates_only_an_already_collected_unit(self) -> None:

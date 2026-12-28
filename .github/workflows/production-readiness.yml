@@ -103,6 +103,7 @@ jobs:
             production-coverage-diagnostics.txt
             registry-coverage-diagnostics.txt
           if-no-files-found: error
+          overwrite: true
 
   python-agent:
     name: Python Agent tests (Linux)
@@ -203,13 +204,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: python-agent-results-attempt-${{ github.run_attempt }}
+          name: python-agent-results
           path: |
             agent-pytest-results.xml
             agent-test-discovery.txt
             python-agent-collection.json
             python-agent-evidence.json
           if-no-files-found: error
+          overwrite: true
 
   application-quality:
     name: Lint and dependency security
@@ -316,13 +318,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: application-quality-results-attempt-${{ github.run_attempt }}
+          name: application-quality-results
           path: |
             test-results/quality-contract-junit.xml
             quality-contract-discovery.txt
             application-quality-collection.json
             application-quality-evidence.json
           if-no-files-found: error
+          overwrite: true
       - name: Require zero ESLint warnings
         id: lint
         if: always() && steps.install.outcome == 'success'
@@ -454,13 +457,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: dashboard-browser-results-attempt-${{ github.run_attempt }}
+          name: dashboard-browser-results
           path: |
             test-results/
             dashboard-discovery.txt
             dashboard-browser-collection.json
             dashboard-browser-evidence.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   worker-runtime:
@@ -542,13 +546,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: worker-runtime-results-attempt-${{ github.run_attempt }}
+          name: worker-runtime-results
           path: |
             test-results/worker-runtime-junit.xml
             worker-runtime-discovery.txt
             worker-runtime-collection.json
             worker-runtime-evidence.json
           if-no-files-found: error
+          overwrite: true
   full-service-graph-e2e:
     name: Full Agent Broker Project Store Executor service graph E2E
     runs-on: ubuntu-24.04
@@ -635,13 +640,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: full-service-graph-e2e-results-attempt-${{ github.run_attempt }}
+          name: full-service-graph-e2e-results
           path: |
             agent-e2e-junit.xml
             full-service-graph-e2e-discovery.txt
             full-service-graph-e2e-collection.json
             full-service-graph-e2e-evidence.json
           if-no-files-found: error
+          overwrite: true
 
   host-fixture-validation:
     name: Controlled host fixture validation (Linux)
@@ -697,11 +703,12 @@ jobs:
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: linux-host-verification-results-attempt-${{ github.run_attempt }}
+          name: linux-host-verification-results
           path: |
             host-acceptance-evidence.json
             component-go-evidence.json
           if-no-files-found: error
+          overwrite: true
  
   main-trusted-host-dispatch:
     name: Dispatch candidate-bound trusted host acceptance
@@ -733,13 +740,14 @@ jobs:
       - name: Upload verified target-host acceptance evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-host-verification-results-attempt-${{ github.run_attempt }}
+          name: linux-host-verification-results
           path: |
             host-acceptance-evidence.json
             component-go-evidence.json
             runner-identity.json
             agent-host-acceptance.junit
           if-no-files-found: error
+          overwrite: true
   evidence-ledger:
     name: Commit-bound production evidence ledger
     if: always()
@@ -769,7 +777,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-reports
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results-attempt-${GITHUB_RUN_ATTEMPT}" --dir readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
           python3 - <<'PY'
           from pathlib import Path
 
@@ -850,9 +858,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: production-readiness-ledger-attempt-${{ github.run_attempt }}
+          name: production-readiness-ledger
           path: production-readiness-ledger.json
           if-no-files-found: error
+          overwrite: true
 
   readiness-gate:
     name: Production readiness CI gate
@@ -879,7 +888,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-ledger
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "production-readiness-ledger-attempt-${GITHUB_RUN_ATTEMPT}" --dir readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "production-readiness-ledger" --dir readiness-ledger
           ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
           test -n "$ledger_file"
           if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then

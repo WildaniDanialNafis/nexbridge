@@ -120,6 +120,77 @@ jobs:
           set -euo pipefail
           sudo -n /usr/local/libexec/nexbridge-host-acceptance "$GITHUB_WORKSPACE" "$CANDIDATE_SHA" /tmp/nexbridge-host-venv/bin/python
 
+      - name: Extract and print sanitized HOST-008 diagnostics
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f host-008-diagnostic.json
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from "node:fs/promises";
+
+          const source = "host-acceptance-evidence.json";
+          const destination = "host-008-diagnostic.json";
+          let report;
+          try {
+            report = JSON.parse(await readFile(source, "utf8"));
+          } catch {
+            console.log("HOST-008 status: REPORT_UNAVAILABLE");
+            console.log("HOST-008 reason: controller did not leave a readable evidence report.");
+            process.exit(0);
+          }
+
+          const matches = (report.cases ?? []).filter(item => item?.test_id === "HOST-008");
+          if (matches.length !== 1) {
+            console.log("HOST-008 status: ENTRY_UNAVAILABLE");
+            console.log("HOST-008 reason: report did not contain exactly one HOST-008 entry.");
+            process.exit(0);
+          }
+
+          function sanitize(value, { preserveTail = false } = {}) {
+            let text = String(value ?? "");
+            text = text.replace(/[\u001b\u0000-\u001f\u007f]/g, " ");
+            text = text.replace(/https?:\/\/[^\s"'<>]+/gi, "<url>");
+            text = text.replace(/\b[A-Z_][A-Z0-9_]{2,}\s*=\s*[^\s,;]+/g, "<redacted-env-assignment>");
+            text = text.replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi, "<redacted-auth>");
+            text = text.replace(/(authorization["']?\s*[:=]\s*["']?)(?:[A-Za-z-]+\s+)?[^\s,;"'}]+/gi, "$1<redacted>");
+            text = text.replace(/((?:password|passwd|secret|token|api[_-]?key|authorization)["']?\s*[:=]\s*["']?)[^\s,;"'}]+/gi, "$1<redacted>");
+            text = text.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, "<redacted-token>");
+            text = text.replace(/(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:[A-Za-z0-9._-]+\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
+            text = text.replace(/\b[A-Za-z0-9_-]{40,}\b/g, "<redacted-opaque-value>");
+            text = text.replace(/\s+/g, " ").trim();
+            return preserveTail && text.length > 6000
+              ? text.slice(0, 1500) + "[dipotong]" + text.slice(-4500)
+              : text;
+          }
+
+          const item = matches[0];
+          const diagnostic = {
+            schema_version: 1,
+            test_id: "HOST-008",
+            status: ["PASS", "FAIL"].includes(item.status) ? item.status : "UNKNOWN",
+            reason: sanitize(item.reason),
+            diagnostic: {
+              error_type: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(item.evidence?.error_type ?? "")
+                ? item.evidence.error_type : null,
+              detail: sanitize(item.evidence?.failure_detail, { preserveTail: true }),
+            },
+          };
+          await writeFile(destination, JSON.stringify(diagnostic, null, 2) + "\n", { mode: 0o600 });
+          console.log("HOST-008 status: " + diagnostic.status);
+          console.log("HOST-008 reason: " + diagnostic.reason);
+          console.log("HOST-008 diagnostic: " + (diagnostic.diagnostic.detail || "No failure detail recorded."));
+          NODE
+
+      - name: Upload sanitized HOST-008 diagnostic even after failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-008-diagnostic-${{ inputs.candidate_sha }}
+          path: host-008-diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+
       - name: Validate host evidence provenance and all ten cases
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}

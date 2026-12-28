@@ -281,6 +281,11 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             ["/run/dbus/system_bus_socket", "/run/systemd/private"],
         )
 
+    def test_workspace_scope_probe_fails_closed_on_unexpected_stat_errors(self):
+        with mock.patch.object(WORKSPACE_EXEC.os, "stat", side_effect=OSError(5, "I/O error")):
+            with self.assertRaisesRegex(OSError, "I/O error"):
+                WORKSPACE_EXEC._verify_system_manager_endpoints_hidden()
+
     def test_workspace_scope_probe_accepts_masked_manager_endpoints(self):
         masked_directory = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o000)
         with mock.patch.object(WORKSPACE_EXEC.os, "stat", return_value=masked_directory):

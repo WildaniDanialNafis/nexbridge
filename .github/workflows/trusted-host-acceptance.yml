@@ -280,6 +280,7 @@ jobs:
         run: node scripts/validate-component-go-evidence.mjs component-go-evidence.json --candidate-sha "${{ inputs.candidate_sha }}" --require-go
 
       - name: Upload candidate-bound host and component acceptance evidence
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-host-verification-${{ inputs.candidate_sha }}
@@ -288,5 +289,6 @@ jobs:
             component-go-evidence.json
             runner-identity.json
             agent-host-acceptance.junit
-          if-no-files-found: error
+            host-008-diagnostic.json
+          if-no-files-found: warn
           retention-days: 7

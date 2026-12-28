@@ -120,7 +120,58 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
   RUN_JOBS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${TRUSTED_HOST_RUN_ID}/jobs?per_page=100")
   HOST_CONCLUSION=$(jq -r '[.jobs[] | select(.name == "Verify trusted target-host acceptance")] | first | .conclusion // empty' <<< "$RUN_JOBS")
   if [[ "$HOST_CONCLUSION" != "success" ]]; then
-    echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}." >&2
+    # Preserve the exact candidate-bound host report even when HOST acceptance
+    # fails. This lets the parent readiness run publish a truthful NO-GO ledger.
+    mkdir -p host-attestation
+    if ! gh run download "$TRUSTED_HOST_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+      --name "linux-host-verification-${CANDIDATE_SHA}" --dir host-attestation; then
+      echo "WARNING: trusted host evidence artifact was unavailable; recording explicit BLOCKED evidence." >&2
+    fi
+    node --input-type=module <<'NODE'
+    import { existsSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
+    const sha = process.env.GITHUB_SHA;
+    const repository = process.env.GITHUB_REPOSITORY;
+    const source = "host-attestation/host-acceptance-evidence.json";
+    if (existsSync(source)) {
+      const evidence = JSON.parse(readFileSync(source, "utf8"));
+      const expected = Array.from({ length: 10 }, (_, index) => `HOST-${String(index + 1).padStart(3, "0")}`);
+      const cases = evidence.cases ?? [];
+      const seen = new Set();
+      if (evidence.schema_version !== 1 || evidence.repository !== repository ||
+          evidence.candidate_sha !== sha || cases.length !== 10) {
+        throw new Error("Failed host report is not bound to the exact candidate or complete.");
+      }
+      for (const item of cases) {
+        if (!expected.includes(item.test_id) || seen.has(item.test_id) ||
+            !["PASS", "FAIL", "BLOCKED", "NOT RUN"].includes(item.status) ||
+            item.environment?.candidate_sha !== sha ||
+            !item.timestamp || Number.isNaN(Date.parse(item.timestamp)) ||
+            (item.status === "PASS" && !item.evidence)) {
+          throw new Error("Failed host report contains an invalid or unbound case: " + item.test_id);
+        }
+        seen.add(item.test_id);
+      }
+      if (seen.size !== 10) throw new Error("Failed host report is missing required cases.");
+      copyFileSync(source, "host-acceptance-evidence.json");
+    } else {
+      const now = new Date().toISOString();
+      const cases = Array.from({ length: 10 }, (_, index) => ({
+        test_id: `HOST-${String(index + 1).padStart(3, "0")}`,
+        status: "BLOCKED",
+        reason: "Trusted host run failed without publishing its case report; no host PASS is inferred.",
+        timestamp: now,
+        environment: { candidate_sha: sha },
+      }));
+      writeFileSync("host-acceptance-evidence.json", JSON.stringify({
+        schema_version: 1, repository, candidate_sha: sha, timestamp: now, cases,
+      }, null, 2) + "\n");
+    }
+    for (const file of ["host-008-diagnostic.json", "runner-identity.json", "agent-host-acceptance.junit"]) {
+      const path = "host-attestation/" + file;
+      if (existsSync(path)) copyFileSync(path, file);
+    }
+NODE
+    echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}; candidate-bound failure evidence preserved." >&2
     exit 1
   fi
 

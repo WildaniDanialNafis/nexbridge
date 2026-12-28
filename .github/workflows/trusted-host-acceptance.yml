@@ -113,6 +113,21 @@ jobs:
       - name: Validate fixture preflight without changing host configuration
         run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
 
+      - name: Verify installed Executor sandbox helper matches the exact candidate
+        run: |
+          set -euo pipefail
+          SOURCE_SHA256="$(sha256sum agent/packaging/nexbridge-executor-sandbox | awk '{print $1}')"
+          INSTALLED_HELPER="/usr/local/libexec/nexbridge-executor-sandbox"
+          [[ -f "$INSTALLED_HELPER" && ! -L "$INSTALLED_HELPER" ]] || { echo "BLOCKED: installed Executor sandbox helper is missing or is a symlink." >&2; exit 1; }
+          [[ "$(stat -c '%u:%a' "$INSTALLED_HELPER")" == "0:755" ]] || { echo "BLOCKED: installed Executor sandbox helper must be root-owned mode 0755." >&2; exit 1; }
+          INSTALLED_SHA256="$(sha256sum "$INSTALLED_HELPER" | awk '{print $1}')"
+          if [[ "$INSTALLED_SHA256" != "$SOURCE_SHA256" ]]; then
+            echo "BLOCKED: installed Executor sandbox helper is stale (installed=$INSTALLED_SHA256 candidate=$SOURCE_SHA256)." >&2
+            echo "Review and run agent/packaging/upgrade-executor-sandbox.sh from the trusted root-owned checkout, then rerun host acceptance." >&2
+            exit 1
+          fi
+          echo "PASS: installed Executor sandbox helper matches the exact candidate source ($SOURCE_SHA256)."
+
       - name: Execute pinned root controller against exact candidate
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}

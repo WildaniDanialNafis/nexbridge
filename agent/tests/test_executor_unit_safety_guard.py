@@ -115,6 +115,30 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             item for item in SANDBOX_HELPER._PROPERTIES if item.startswith("UnsetEnvironment=")
         ))
 
+    def test_scope_query_reports_systemctl_timeout_distinctly(self):
+        unit = "nexbridge-workspace-" + "g" * 24 + ".service"
+        timeout = SANDBOX_HELPER.subprocess.TimeoutExpired(cmd=["systemctl", "show"], timeout=5)
+        with (
+            mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+            mock.patch.object(SANDBOX_HELPER.subprocess, "run", side_effect=timeout),
+            mock.patch.object(SANDBOX_HELPER, "fail", side_effect=RuntimeError) as fail,
+            self.assertRaises(RuntimeError),
+        ):
+            SANDBOX_HELPER._scope_properties(unit)
+        self.assertIn("timed out after 5 seconds", fail.call_args.args[0])
+
+    def test_scope_query_reports_systemctl_os_error_distinctly(self):
+        unit = "nexbridge-workspace-" + "h" * 24 + ".service"
+        with (
+            mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+            mock.patch.object(SANDBOX_HELPER.subprocess, "run", side_effect=PermissionError("Permission denied")),
+            mock.patch.object(SANDBOX_HELPER, "fail", side_effect=RuntimeError) as fail,
+            self.assertRaises(RuntimeError),
+        ):
+            SANDBOX_HELPER._scope_properties(unit)
+        self.assertIn("PermissionError", fail.call_args.args[0])
+        self.assertIn("Permission denied", fail.call_args.args[0])
+
     def test_scope_query_does_not_hide_a_real_system_manager_failure(self):
         unit = "nexbridge-workspace-" + "b" * 24 + ".service"
         with tempfile.TemporaryDirectory() as temp:

@@ -543,7 +543,7 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
     # One query, parsed by name: systemctl does not print in the requested order,
     # and a --collect unit can disappear between two separate queries.
     names = ("LoadState", "ControlGroup", "User", "Group", "KillMode", "ActiveState", "SubState")
-    if not re.fullmatch(re.escape(_SCOPE_PREFIX) + r"[A-Za-z0-9_-]{16,64}\\.service", unit_name):
+    if not re.fullmatch(re.escape(_SCOPE_PREFIX) + r"[A-Za-z0-9_-]{16,64}\.service", unit_name):
         fail("system-manager workspace unit identity is invalid")
     expected_cgroup = _CGROUP_ROOT / "system.slice" / unit_name
 

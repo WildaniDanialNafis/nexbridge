@@ -44,6 +44,42 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             ):
                 self.assertEqual(SANDBOX_HELPER._scope_properties(unit), ("not-found", "", "", "", "", "", ""))
 
+    def test_prefixed_transient_unit_disappearance_is_accepted_only_without_cgroup(self):
+        unit = "nexbridge-workspace-" + "c" * 24 + ".service"
+        with tempfile.TemporaryDirectory() as temp:
+            SANDBOX_HELPER._CGROUP_ROOT = Path(temp)
+            missing = mock.Mock(
+                returncode=1,
+                stdout=b"",
+                stderr=f"Failed to get properties: Unit {unit} not loaded.\\n".encode(),
+            )
+            with (
+                mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+                mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=missing),
+            ):
+                self.assertEqual(
+                    SANDBOX_HELPER._scope_properties(unit),
+                    ("not-found", "", "", "", "", "", ""),
+                )
+
+    def test_missing_unit_message_is_not_accepted_while_its_cgroup_exists(self):
+        unit = "nexbridge-workspace-" + "d" * 24 + ".service"
+        with tempfile.TemporaryDirectory() as temp:
+            SANDBOX_HELPER._CGROUP_ROOT = Path(temp)
+            cgroup = Path(temp) / "system.slice" / unit
+            cgroup.mkdir(parents=True)
+            missing = mock.Mock(
+                returncode=1,
+                stdout=b"",
+                stderr=f"Failed to get properties: Unit {unit} not loaded.\\n".encode(),
+            )
+            with (
+                mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+                mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=missing),
+                self.assertRaises(SystemExit),
+            ):
+                SANDBOX_HELPER._scope_properties(unit)
+
     def test_scope_query_does_not_hide_a_real_system_manager_failure(self):
         unit = "nexbridge-workspace-" + "b" * 24 + ".service"
         with tempfile.TemporaryDirectory() as temp:

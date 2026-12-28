@@ -278,6 +278,7 @@ jobs:
         with:
           name: linux-host-verification-${{ inputs.candidate_sha }}
           path: |
+            host-acceptance-evidence.json
             component-go-evidence.json
             runner-identity.json
             agent-host-acceptance.junit

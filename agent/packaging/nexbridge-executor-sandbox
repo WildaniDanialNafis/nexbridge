@@ -641,6 +641,11 @@ def _remove_scope_registration(process_id: str) -> None:
         fail("stopped workspace scope registration could not be cleared")
 
 
+def _exec_systemd_run(command: list[str]) -> None:
+    """Start the system-manager client with a clean root environment."""
+    os.execve(command[0], command, {"PATH": "/usr/bin:/bin", "LANG": "C"})
+
+
 def _systemctl_action(arguments: list[str], *, timeout: float, failure: str) -> None:
     unit_name = arguments[-1]
     try:
@@ -912,7 +917,7 @@ def main() -> None:
     command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id=process_id)
     # Run as root without overriding systemctl/systemd-run transport selection.
     # The system manager private local control socket is available to this helper.
-    os.execv(command[0], command)
+    _exec_systemd_run(command)
 
 if __name__ == "__main__":
     main()

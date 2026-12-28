@@ -115,6 +115,14 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             item for item in SANDBOX_HELPER._PROPERTIES if item.startswith("UnsetEnvironment=")
         ))
 
+    def test_systemd_run_uses_clean_root_environment_without_public_dbus_override(self):
+        command = ["/usr/bin/systemd-run", "--system", "--wait"]
+        with mock.patch.object(SANDBOX_HELPER.os, "execve") as execve:
+            SANDBOX_HELPER._exec_systemd_run(command)
+        execve.assert_called_once_with(
+            command[0], command, {"PATH": "/usr/bin:/bin", "LANG": "C"}
+        )
+
     def test_scope_query_reports_systemctl_timeout_distinctly(self):
         unit = "nexbridge-workspace-" + "g" * 24 + ".service"
         timeout = SANDBOX_HELPER.subprocess.TimeoutExpired(cmd=["systemctl", "show"], timeout=5)

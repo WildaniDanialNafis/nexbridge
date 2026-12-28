@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import types
 from pathlib import Path
 import stat
 import tempfile
@@ -23,9 +24,10 @@ ROOT_CONTROLLER = importlib.util.module_from_spec(ROOT_CONTROLLER_SPEC)
 ROOT_CONTROLLER_SPEC.loader.exec_module(ROOT_CONTROLLER)
 
 SANDBOX_HELPER_PATH = ROOT / "agent" / "packaging" / "nexbridge-executor-sandbox"
-SANDBOX_HELPER_SPEC = importlib.util.spec_from_file_location("nexbridge_executor_sandbox_helper", SANDBOX_HELPER_PATH)
-SANDBOX_HELPER = importlib.util.module_from_spec(SANDBOX_HELPER_SPEC)
-SANDBOX_HELPER_SPEC.loader.exec_module(SANDBOX_HELPER)
+# The installed helper intentionally has no .py suffix, so load its source
+# explicitly instead of relying on importlib's extension-based loader lookup.
+SANDBOX_HELPER = types.ModuleType("nexbridge_executor_sandbox_helper")
+exec(compile(SANDBOX_HELPER_PATH.read_text(encoding="utf-8"), str(SANDBOX_HELPER_PATH), "exec"), SANDBOX_HELPER.__dict__)
 
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):

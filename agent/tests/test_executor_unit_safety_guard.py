@@ -267,9 +267,14 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
 
     def test_workspace_scope_probe_rejects_visible_system_manager_sockets(self):
+        masked_directory = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o000)
         socket_info = types.SimpleNamespace(st_mode=stat.S_IFSOCK | 0o777)
-        with mock.patch.object(WORKSPACE_EXEC.os, "stat", return_value=socket_info) as stat_call:
-            with self.assertRaisesRegex(PermissionError, "protected manager socket"):
+        with mock.patch.object(
+            WORKSPACE_EXEC.os, "stat", side_effect=[masked_directory, socket_info]
+        ) as stat_call:
+            with self.assertRaisesRegex(
+                PermissionError, "protected manager socket: /run/systemd/private"
+            ):
                 WORKSPACE_EXEC._verify_system_manager_endpoints_hidden()
         self.assertEqual(
             [call.args[0] for call in stat_call.call_args_list],

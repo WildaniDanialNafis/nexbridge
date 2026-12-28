@@ -164,13 +164,13 @@ elif [[ "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_ACTOR" == "WildaniDanialN
       }));
       writeFileSync("host-acceptance-evidence.json", JSON.stringify({
         schema_version: 1, repository, candidate_sha: sha, timestamp: now, cases,
-      }, null, 2) + "\\n");
+      }, null, 2) + "\n");
     }
     for (const file of ["host-008-diagnostic.json", "runner-identity.json", "agent-host-acceptance.junit"]) {
       const path = "host-attestation/" + file;
       if (existsSync(path)) copyFileSync(path, file);
     }
-    NODE
+NODE
     echo "FAIL: trusted target-host job conclusion=${HOST_CONCLUSION:-missing}; candidate-bound failure evidence preserved." >&2
     exit 1
   fi

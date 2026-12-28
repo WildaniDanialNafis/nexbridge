@@ -8,6 +8,23 @@ from pathlib import Path
 from .landlock import apply_workspace_landlock
 
 _HOST_UID_MAP = [(0, 0, 4294967295)]
+_SYSTEM_MANAGER_SOCKET_ENDPOINTS = (
+    "/run/dbus/system_bus_socket",
+    "/run/systemd/private",
+)
+
+
+def _verify_system_manager_endpoints_hidden() -> None:
+    """Reject workspace scopes where either system-manager socket is still a socket."""
+    for path in _SYSTEM_MANAGER_SOCKET_ENDPOINTS:
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if stat.S_ISSOCK(info.st_mode):
+            raise PermissionError(
+                f"System-manager scope exposed protected manager socket: {path}"
+            )
 
 
 def _verify_system_manager_scope(hidden_paths: list[str]) -> None:
@@ -60,6 +77,7 @@ def _verify_system_manager_scope(hidden_paths: list[str]) -> None:
             continue
         os.close(descriptor)
         raise PermissionError(f"System-manager scope exposed protected host directory: {path}")
+    _verify_system_manager_endpoints_hidden()
 
 
 def main() -> int:

@@ -256,7 +256,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket", command)
         self.assertNotIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private", command)
-        self.assertNotIn(initial_properties[0], command)
+        self.assertIn(initial_properties[0], command)
         self.assertIn(
             "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
             command,

@@ -30,7 +30,10 @@ class SystemManagerScopeVerificationTest(unittest.TestCase):
 
     def test_accepts_required_system_manager_effects_before_landlock(self):
         with self._mock_proc():
-            with patch("nexbridge_agent.workspace_exec.os.open", side_effect=PermissionError):
+            with (
+                patch("nexbridge_agent.workspace_exec.os.open", side_effect=PermissionError),
+                patch("nexbridge_agent.workspace_exec.os.stat", return_value=os.stat("/")),
+            ):
                 _verify_system_manager_scope(["/etc/nexbridge", "/var/lib/nexbridge-project-store"])
 
     def test_rejects_missing_no_new_privileges(self):

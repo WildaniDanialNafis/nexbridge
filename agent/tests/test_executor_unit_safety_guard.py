@@ -99,6 +99,22 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             "unix:path=/run/dbus/system_bus_socket",
         )
 
+    def test_scope_stop_actions_use_the_explicit_system_bus_socket(self):
+        unit = "nexbridge-workspace-" + "f" * 24 + ".service"
+        completed = mock.Mock(returncode=0, stdout=b"", stderr=b"")
+        with (
+            mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+            mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=completed) as run,
+        ):
+            SANDBOX_HELPER._systemctl_action(["stop", unit], timeout=5, failure="stop failed")
+        self.assertEqual(
+            run.call_args.kwargs["env"]["DBUS_SYSTEM_BUS_ADDRESS"],
+            "unix:path=/run/dbus/system_bus_socket",
+        )
+        self.assertIn("DBUS_SYSTEM_BUS_ADDRESS", next(
+            item for item in SANDBOX_HELPER._PROPERTIES if item.startswith("UnsetEnvironment=")
+        ))
+
     def test_scope_query_does_not_hide_a_real_system_manager_failure(self):
         unit = "nexbridge-workspace-" + "b" * 24 + ".service"
         with tempfile.TemporaryDirectory() as temp:

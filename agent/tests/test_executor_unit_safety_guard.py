@@ -236,9 +236,9 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "not-process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
 
-    def test_host008_opens_private_system_manager_socket_and_keeps_public_dbus_inaccessible(self):
+    def test_host008_exposes_manager_transports_only_to_trusted_executor_worker(self):
         initial_properties = [
-            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket",
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
             "--property=RestrictSUIDSGID=yes",
             "--property=ReadWritePaths=/tmp/nexbridge-test",
         ]
@@ -254,14 +254,26 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
         command = run.call_args.args[0]
-        self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket", command)
-        self.assertNotIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private", command)
-        self.assertIn(initial_properties[0], command)
+        self.assertIn("--property=InaccessiblePaths=-/run/user/1000", command)
+        self.assertNotIn(
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
+            command,
+        )
         self.assertIn(
             "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
             command,
         )
         self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
+
+    def test_workspace_process_scope_always_hides_both_system_manager_endpoints(self):
+        self.assertEqual(
+            SANDBOX_HELPER._workspace_inaccessible_paths(["/srv/nexbridge/projects"]),
+            "InaccessiblePaths=/srv/nexbridge/projects /run/dbus/system_bus_socket /run/systemd/private",
+        )
+        self.assertEqual(
+            SANDBOX_HELPER._workspace_inaccessible_paths([]),
+            "InaccessiblePaths=/run/dbus/system_bus_socket /run/systemd/private",
+        )
 
 
     def test_executor_unit_is_disabled_until_project_store_is_ready(self):

@@ -777,7 +777,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-reports
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results-" --dir readiness-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "*-results" --dir readiness-reports
           python3 - <<'PY'
           from pathlib import Path
 
@@ -888,7 +888,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p readiness-ledger
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "production-readiness-ledger-" --dir readiness-ledger
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "production-readiness-ledger" --dir readiness-ledger
           ledger_file=$(find readiness-ledger -type f -name production-readiness-ledger.json -print -quit)
           test -n "$ledger_file"
           if [ "$ledger_file" != "readiness-ledger/production-readiness-ledger.json" ]; then

@@ -79,9 +79,6 @@ fi
 
 ACTIVE_SCOPES="$(systemctl list-units --all --plain --no-legend --no-pager 'nexbridge-workspace-*.service')"
 [[ -z "$ACTIVE_SCOPES" ]] || fail "Workspace systemd scopes exist; do not replace the helper until they have been safely drained."
-REGISTRY_ENTRY="$(find "$SCOPE_REGISTRY" -mindepth 1 -maxdepth 1 -print -quit)"
-[[ -z "$REGISTRY_ENTRY" ]] || fail "Workspace scope registry is not empty; reconcile scopes before replacing the helper."
-
 TEMP_HELPER="$(mktemp /usr/local/libexec/.nexbridge-executor-sandbox.XXXXXX)"
 cleanup() {
   local status=$?

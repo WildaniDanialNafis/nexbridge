@@ -83,10 +83,10 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
     def test_scope_query_uses_the_explicit_system_bus_socket(self):
         unit = "nexbridge-workspace-" + "e" * 24 + ".service"
         output = (
-            "LoadState=loaded\\n"
-            "ControlGroup=/system.slice/" + unit + "\\n"
-            "User=993\\nGroup=994\\nKillMode=control-group\\n"
-            "ActiveState=active\\nSubState=running\\n"
+            "LoadState=loaded\n"
+            "ControlGroup=/system.slice/" + unit + "\n"
+            "User=993\nGroup=994\nKillMode=control-group\n"
+            "ActiveState=active\nSubState=running\n"
         ).encode()
         completed = mock.Mock(returncode=0, stdout=output, stderr=b"")
         with (

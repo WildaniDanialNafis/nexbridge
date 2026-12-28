@@ -583,7 +583,7 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
         )
         if re.fullmatch(missing_pattern, stderr):
             return missing_unit()
-        detail = re.sub(r"[\\x00-\\x1f\\x7f]+", " ", stderr).strip()[:240] or "no stderr detail"
+        detail = re.sub(r"[\x00-\x1f\x7f]+", " ", stderr).strip()[:240] or "no stderr detail"
         fail(f"system-manager unit properties query failed (exit={result.returncode}; stderr={detail})")
     if values.get("LoadState") != "loaded":
         fail("system-manager workspace unit load state is invalid")

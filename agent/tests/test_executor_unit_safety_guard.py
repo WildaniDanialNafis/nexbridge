@@ -35,7 +35,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         unit = "nexbridge-workspace-" + "a" * 24 + ".service"
         with tempfile.TemporaryDirectory() as temp:
             SANDBOX_HELPER._CGROUP_ROOT = Path(temp)
-            missing = mock.Mock(returncode=1, stdout=b"", stderr=f"Unit {unit} could not be found.\\n".encode())
+            missing = mock.Mock(returncode=1, stdout=b"", stderr=f"Unit {unit} could not be found.\n".encode())
             with (
                 mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
                 mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=missing),

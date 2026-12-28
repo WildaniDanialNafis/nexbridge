@@ -19,7 +19,7 @@ def _verify_system_manager_endpoints_hidden() -> None:
     for path in _SYSTEM_MANAGER_SOCKET_ENDPOINTS:
         try:
             info = os.stat(path)
-        except OSError:
+        except (FileNotFoundError, PermissionError, NotADirectoryError):
             continue
         if stat.S_ISSOCK(info.st_mode):
             raise PermissionError(

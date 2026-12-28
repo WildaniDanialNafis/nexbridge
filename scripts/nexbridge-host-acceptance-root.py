@@ -557,11 +557,14 @@ def run_worker(
     if allow_sandbox_helper:
         if user_name != "nexbridge-executor" or case != "process-tree" or no_new_privileges:
             fail("The production sandbox helper is available only to the Executor process-tree acceptance worker without NoNewPrivileges.")
-        # The root-owned helper controls the system manager through its private local
-        # socket. Keep user-session and public D-Bus sockets inaccessible.
+        # systemd-run submits StartTransientUnit over the public system bus,
+        # while systemctl can use the private manager socket. Expose both only
+        # inside this narrowly scoped, trusted Executor acceptance worker.
+        # The production helper masks both endpoints again in every workspace
+        # scope before any project command is started.
         properties = [
             (
-                "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket"
+                "--property=InaccessiblePaths=-/run/user/1000"
                 if item.startswith("--property=InaccessiblePaths=")
                 else item
             )

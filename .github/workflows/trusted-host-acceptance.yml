@@ -147,14 +147,14 @@ jobs:
 
           function sanitize(value) {
             let text = String(value ?? "");
-            text = text.replace(/[\\u001b\\u0000-\\u001f\\u007f]/g, " ");
-            text = text.replace(/https?:\\/\\/[^\\s"'<>]+/gi, "<url>");
-            text = text.replace(/\\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*\\s*[:=]\\s*[^\\s,;]+/gi, "<redacted-env>");
-            text = text.replace(/\\b(?:Bearer|Basic)\\s+[^\\s,;]+/gi, "<redacted-auth>");
-            text = text.replace(/\\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\\b/g, "<redacted-token>");
-            text = text.replace(/(?:[A-Za-z]:\\\\[^\\s"'<>]+|\\/(?:[A-Za-z0-9._-]+\\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
-            text = text.replace(/\\b[A-Za-z0-9_-]{40,}\\b/g, "<redacted-opaque-value>");
-            return text.replace(/\\s+/g, " ").trim().slice(0, 1200);
+            text = text.replace(/[\u001b\u0000-\u001f\u007f]/g, " ");
+            text = text.replace(/https?:\/\/[^\s"'<>]+/gi, "<url>");
+            text = text.replace(/\b[A-Z_][A-Z0-9_]{2,}\s*=\s*[^\s,;]+/g, "<redacted-env-assignment>");
+            text = text.replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi, "<redacted-auth>");
+            text = text.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, "<redacted-token>");
+            text = text.replace(/(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:[A-Za-z0-9._-]+\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
+            text = text.replace(/\b[A-Za-z0-9_-]{40,}\b/g, "<redacted-opaque-value>");
+            return text.replace(/\s+/g, " ").trim().slice(0, 1200);
           }
 
           const item = matches[0];
@@ -169,7 +169,7 @@ jobs:
               detail: sanitize(item.evidence?.failure_detail),
             },
           };
-          await writeFile(destination, JSON.stringify(diagnostic, null, 2) + "\\n", { mode: 0o600 });
+          await writeFile(destination, JSON.stringify(diagnostic, null, 2) + "\n", { mode: 0o600 });
           console.log("HOST-008 status: " + diagnostic.status);
           console.log("HOST-008 reason: " + diagnostic.reason);
           console.log("HOST-008 diagnostic: " + (diagnostic.diagnostic.detail || "No failure detail recorded."));

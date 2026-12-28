@@ -113,6 +113,21 @@ jobs:
       - name: Validate fixture preflight without changing host configuration
         run: bash scripts/run-host-acceptance-fixture.sh --preflight-only
 
+      - name: Verify installed root controller matches the exact candidate
+        run: |
+          set -euo pipefail
+          SOURCE_SHA256="$(sha256sum scripts/nexbridge-host-acceptance-root.py | awk '{print $1}')"
+          INSTALLED_CONTROLLER="/usr/local/libexec/nexbridge-host-acceptance"
+          [[ -f "$INSTALLED_CONTROLLER" && ! -L "$INSTALLED_CONTROLLER" ]] || { echo "BLOCKED: installed root controller is missing or is a symlink." >&2; exit 1; }
+          [[ "$(stat -c '%u:%a' "$INSTALLED_CONTROLLER")" == "0:755" ]] || { echo "BLOCKED: installed root controller must be root-owned mode 0755." >&2; exit 1; }
+          INSTALLED_SHA256="$(sha256sum "$INSTALLED_CONTROLLER" | awk '{print $1}')"
+          if [[ "$INSTALLED_SHA256" != "$SOURCE_SHA256" ]]; then
+            echo "BLOCKED: installed root controller is stale (installed=$INSTALLED_SHA256 candidate=$SOURCE_SHA256)." >&2
+            echo "Review and run scripts/provision-host-acceptance.sh --apply from the exact trusted candidate checkout, then rerun host acceptance." >&2
+            exit 1
+          fi
+          echo "PASS: installed root controller matches the exact candidate source ($SOURCE_SHA256)."
+
       - name: Verify installed Executor sandbox helper matches the exact candidate
         run: |
           set -euo pipefail

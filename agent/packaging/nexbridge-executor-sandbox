@@ -18,6 +18,7 @@ from pathlib import Path
 _CONFIG = Path("/etc/nexbridge/executor-sandbox.json")
 _SYSTEMD_RUN = Path("/usr/bin/systemd-run")
 _SYSTEMCTL = Path("/usr/bin/systemctl")
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 _SCOPE_REGISTRY = Path("/var/lib/nexbridge/executor-sandbox-scopes")
 _SCOPE_PREFIX = "nexbridge-workspace-"
 _SCOPE_STOP_TIMEOUT = 15.0
@@ -542,6 +543,17 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
     # One query, parsed by name: systemctl does not print in the requested order,
     # and a --collect unit can disappear between two separate queries.
     names = ("LoadState", "ControlGroup", "User", "Group", "KillMode", "ActiveState", "SubState")
+    if not re.fullmatch(re.escape(_SCOPE_PREFIX) + r"[A-Za-z0-9_-]{16,64}\\.service", unit_name):
+        fail("system-manager workspace unit identity is invalid")
+    expected_cgroup = _CGROUP_ROOT / "system.slice" / unit_name
+
+    def missing_unit() -> tuple[str, str, str, str, str, str, str]:
+        # A collected transient scope is expected to vanish after stop. Do not
+        # confuse that precise state with a failed system-manager/bus query.
+        if expected_cgroup.exists():
+            fail("unloaded workspace scope still has a cgroup directory")
+        return ("not-found", "", "", "", "", "", "")
+
     try:
         result = subprocess.run(
             [str(_trusted_executable(str(_SYSTEMCTL), "systemctl")), "show", "--no-pager",
@@ -551,15 +563,22 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
         )
     except (OSError, subprocess.TimeoutExpired):
         fail("system-manager unit properties could not be queried")
-    if result.returncode != 0:
-        fail("system-manager unit properties query failed")
     values = dict(
         line.split("=", 1)
         for line in result.stdout.decode("utf-8", errors="strict").splitlines()
         if "=" in line
     )
     if values.get("LoadState") == "not-found":
-        return ("not-found", "", "", "", "", "", "")
+        return missing_unit()
+    if result.returncode != 0:
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        expected_missing_messages = {
+            f"Unit {unit_name} could not be found.",
+            f"Unit {unit_name} not loaded.",
+        }
+        if stderr in expected_missing_messages:
+            return missing_unit()
+        fail("system-manager unit properties query failed")
     if values.get("LoadState") != "loaded":
         fail("system-manager workspace unit load state is invalid")
     if any(name not in values for name in names):

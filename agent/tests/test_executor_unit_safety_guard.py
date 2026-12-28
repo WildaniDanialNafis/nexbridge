@@ -22,9 +22,38 @@ ROOT_CONTROLLER_SPEC = importlib.util.spec_from_file_location("nexbridge_host_ac
 ROOT_CONTROLLER = importlib.util.module_from_spec(ROOT_CONTROLLER_SPEC)
 ROOT_CONTROLLER_SPEC.loader.exec_module(ROOT_CONTROLLER)
 
+SANDBOX_HELPER_PATH = ROOT / "agent" / "packaging" / "nexbridge-executor-sandbox"
+SANDBOX_HELPER_SPEC = importlib.util.spec_from_file_location("nexbridge_executor_sandbox_helper", SANDBOX_HELPER_PATH)
+SANDBOX_HELPER = importlib.util.module_from_spec(SANDBOX_HELPER_SPEC)
+SANDBOX_HELPER_SPEC.loader.exec_module(SANDBOX_HELPER)
+
 
 class ExecutorUnitSafetyGuardTest(unittest.TestCase):
     """Prevent the retired Executor unit from regaining direct source access."""
+
+    def test_collected_scope_disappearance_is_not_misreported_as_system_manager_failure(self):
+        unit = "nexbridge-workspace-" + "a" * 24 + ".service"
+        with tempfile.TemporaryDirectory() as temp:
+            SANDBOX_HELPER._CGROUP_ROOT = Path(temp)
+            missing = mock.Mock(returncode=1, stdout=b"", stderr=f"Unit {unit} could not be found.\\n".encode())
+            with (
+                mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+                mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=missing),
+            ):
+                self.assertEqual(SANDBOX_HELPER._scope_properties(unit), ("not-found", "", "", "", "", "", ""))
+
+    def test_scope_query_does_not_hide_a_real_system_manager_failure(self):
+        unit = "nexbridge-workspace-" + "b" * 24 + ".service"
+        with tempfile.TemporaryDirectory() as temp:
+            SANDBOX_HELPER._CGROUP_ROOT = Path(temp)
+            failed = mock.Mock(returncode=1, stdout=b"", stderr=b"Failed to connect to system bus.")
+            with (
+                mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+                mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=failed),
+                self.assertRaises(SystemExit),
+            ):
+                SANDBOX_HELPER._scope_properties(unit)
+
     def test_host008_workspace_identity_uses_executor_identity_constraints(self):
         valid = {
             "workspace_id": "workspace_identifier_01",

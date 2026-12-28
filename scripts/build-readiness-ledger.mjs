@@ -93,12 +93,20 @@ if (args.includes("--require-manifests")) {
       workflow: process.env.GITHUB_WORKFLOW,
       workflow_sha: process.env.GITHUB_WORKFLOW_SHA,
       run_id: process.env.GITHUB_RUN_ID,
-      run_attempt: process.env.GITHUB_RUN_ATTEMPT,
     };
     for (const [field, expected] of Object.entries(runIdentity)) {
       if (!expected || manifest[field] !== expected) {
         throw new Error("Report provenance " + field + " does not match this workflow run: " + name);
       }
+    }
+    // Failed-jobs-only reruns retain successful artifacts from earlier attempts
+    // of this same run. Accept that history, but never a future attempt.
+    const manifestAttempt = Number(manifest.run_attempt);
+    const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+    if (!Number.isSafeInteger(manifestAttempt) || manifestAttempt < 1 ||
+        !Number.isSafeInteger(currentAttempt) || currentAttempt < 1 ||
+        manifestAttempt > currentAttempt) {
+      throw new Error("Report provenance run_attempt is outside this workflow run's attempt history: " + name);
     }
     if (manifest.job_id !== manifest.job ||
         manifest.runner_environment !== "github-hosted" ||

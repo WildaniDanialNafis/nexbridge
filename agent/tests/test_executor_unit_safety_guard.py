@@ -80,7 +80,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             ):
                 SANDBOX_HELPER._scope_properties(unit)
 
-    def test_scope_query_uses_the_explicit_system_bus_socket(self):
+    def test_scope_query_uses_root_system_manager_transport_without_forcing_public_dbus(self):
         unit = "nexbridge-workspace-" + "e" * 24 + ".service"
         output = (
             "LoadState=loaded\n"
@@ -95,11 +95,11 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         ):
             SANDBOX_HELPER._scope_properties(unit)
         self.assertEqual(
-            run.call_args.kwargs["env"]["DBUS_SYSTEM_BUS_ADDRESS"],
-            "unix:path=/run/dbus/system_bus_socket",
+            run.call_args.kwargs["env"],
+            {"PATH": "/usr/bin:/bin", "LANG": "C"},
         )
 
-    def test_scope_stop_actions_use_the_explicit_system_bus_socket(self):
+    def test_scope_stop_actions_use_root_system_manager_transport_without_forcing_public_dbus(self):
         unit = "nexbridge-workspace-" + "f" * 24 + ".service"
         completed = mock.Mock(returncode=0, stdout=b"", stderr=b"")
         with (
@@ -108,12 +108,20 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
         ):
             SANDBOX_HELPER._systemctl_action(["stop", unit], timeout=5, failure="stop failed")
         self.assertEqual(
-            run.call_args.kwargs["env"]["DBUS_SYSTEM_BUS_ADDRESS"],
-            "unix:path=/run/dbus/system_bus_socket",
+            run.call_args.kwargs["env"],
+            {"PATH": "/usr/bin:/bin", "LANG": "C"},
         )
         self.assertIn("DBUS_SYSTEM_BUS_ADDRESS", next(
             item for item in SANDBOX_HELPER._PROPERTIES if item.startswith("UnsetEnvironment=")
         ))
+
+    def test_systemd_run_uses_clean_root_environment_without_public_dbus_override(self):
+        command = ["/usr/bin/systemd-run", "--system", "--wait"]
+        with mock.patch.object(SANDBOX_HELPER.os, "execve") as execve:
+            SANDBOX_HELPER._exec_systemd_run(command)
+        execve.assert_called_once_with(
+            command[0], command, {"PATH": "/usr/bin:/bin", "LANG": "C"}
+        )
 
     def test_scope_query_reports_systemctl_timeout_distinctly(self):
         unit = "nexbridge-workspace-" + "g" * 24 + ".service"
@@ -228,9 +236,9 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "not-process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
 
-    def test_host008_opens_only_system_bus_socket_and_keeps_other_inaccessible_paths(self):
+    def test_host008_opens_private_system_manager_socket_and_keeps_public_dbus_inaccessible(self):
         initial_properties = [
-            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket",
             "--property=RestrictSUIDSGID=yes",
             "--property=ReadWritePaths=/tmp/nexbridge-test",
         ]
@@ -246,8 +254,9 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
         command = run.call_args.args[0]
-        self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/systemd/private", command)
-        self.assertNotIn(initial_properties[0], command)
+        self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket", command)
+        self.assertNotIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private", command)
+        self.assertIn(initial_properties[0], command)
         self.assertIn(
             "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
             command,

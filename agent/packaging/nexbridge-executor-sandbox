@@ -18,6 +18,7 @@ from pathlib import Path
 _CONFIG = Path("/etc/nexbridge/executor-sandbox.json")
 _SYSTEMD_RUN = Path("/usr/bin/systemd-run")
 _SYSTEMCTL = Path("/usr/bin/systemctl")
+_SYSTEM_BUS_ADDRESS = "unix:path=/run/dbus/system_bus_socket"
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
 _SCOPE_REGISTRY = Path("/var/lib/nexbridge/executor-sandbox-scopes")
 _SCOPE_PREFIX = "nexbridge-workspace-"
@@ -54,7 +55,7 @@ _PROPERTIES = (
     "ProtectProc=invisible",
     "ProcSubset=pid",
     "RestrictNamespaces=yes",
-    "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS",
+    "UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS",
     "UMask=0077",
     "KillMode=control-group",
 )
@@ -559,7 +560,7 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
             [str(_trusted_executable(str(_SYSTEMCTL), "systemctl")), "show", "--no-pager",
              "--property=" + ",".join(names), unit_name],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C"},
+            timeout=5, check=False, env={"PATH": "/usr/bin:/bin", "LANG": "C", "DBUS_SYSTEM_BUS_ADDRESS": _SYSTEM_BUS_ADDRESS},
         )
     except (OSError, subprocess.TimeoutExpired):
         fail("system-manager unit properties could not be queried")
@@ -582,7 +583,8 @@ def _scope_properties(unit_name: str) -> tuple[str, str, str, str, str, str, str
         )
         if re.fullmatch(missing_pattern, stderr):
             return missing_unit()
-        fail("system-manager unit properties query failed")
+        detail = re.sub(r"[\x00-\x1f\x7f]+", " ", stderr).strip()[:240] or "no stderr detail"
+        fail(f"system-manager unit properties query failed (exit={result.returncode}; stderr={detail})")
     if values.get("LoadState") != "loaded":
         fail("system-manager workspace unit load state is invalid")
     if any(name not in values for name in names):
@@ -647,7 +649,7 @@ def _systemctl_action(arguments: list[str], *, timeout: float, failure: str) -> 
             stderr=subprocess.PIPE,
             timeout=timeout,
             check=False,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C"},
+            env={"PATH": "/usr/bin:/bin", "LANG": "C", "DBUS_SYSTEM_BUS_ADDRESS": _SYSTEM_BUS_ADDRESS},
         )
     except (OSError, subprocess.TimeoutExpired):
         fail(failure)
@@ -906,6 +908,9 @@ def main() -> None:
     argv = sys.argv[separator + 1:]
     _register_scope(process_id, _workspace_id, executor_uid, pinned_fd)
     command = _build_scope(executor_uid, workspace_gid, pinned_fd, python, pythonpath, hidden, argv, process_id=process_id)
+    # Use the one system-manager transport explicitly permitted by the parent
+    # Executor namespace; its private control socket remains inaccessible.
+    os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = _SYSTEM_BUS_ADDRESS
     os.execv(command[0], command)
 
 if __name__ == "__main__":

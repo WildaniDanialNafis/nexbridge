@@ -51,7 +51,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             missing = mock.Mock(
                 returncode=1,
                 stdout=b"",
-                stderr=f"Failed to get properties: Unit {unit} not loaded.\\n".encode(),
+                stderr=f"Failed to get properties: Unit {unit} not loaded.\n".encode(),
             )
             with (
                 mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
@@ -71,7 +71,7 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             missing = mock.Mock(
                 returncode=1,
                 stdout=b"",
-                stderr=f"Failed to get properties: Unit {unit} not loaded.\\n".encode(),
+                stderr=f"Failed to get properties: Unit {unit} not loaded.\n".encode(),
             )
             with (
                 mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),

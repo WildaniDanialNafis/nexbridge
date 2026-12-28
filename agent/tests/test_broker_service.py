@@ -285,15 +285,17 @@ class BrokerExecutorFlowTest(unittest.TestCase):
             broker_thread = threading.Thread(target=broker_server.serve_forever, daemon=True)
             broker_thread.start()
             try:
-                result = asyncio.run(request_execution(
-                    socket_name=broker_name,
-                    broker_uid=os.getuid(),
-                    request_id="broker-flow-1",
-                    project="sample",
-                    operation="command_console",
-                    argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
-                    operator_email="untrusted@example.test",
-                ))
+                with self.assertLogs("nexbridge_agent.broker_service", level="ERROR") as broker_logs:
+                    result = asyncio.run(request_execution(
+                        socket_name=broker_name,
+                        broker_uid=os.getuid(),
+                        request_id="broker-flow-1",
+                        project="sample",
+                        operation="command_console",
+                        argv=["/usr/bin/python3", "-c", "print('broker-to-executor-ok')"],
+                        operator_email="untrusted@example.test",
+                    ))
+                self.assertTrue(any("Legacy path-based execution requests are disabled" in item for item in broker_logs.output))
                 self.assertFalse(result["ok"], result)
                 self.assertEqual(result["error"], "PermissionError")
                 self.assertNotIn("grant", result)

@@ -1,0 +1,43 @@
+[Unit]
+Description=NexBridge staging relay-facing Agent (systemd, Broker/Executor isolated)
+Wants=network-online.target
+Requires=nexbridge-executor.service
+After=network-online.target nexbridge-executor.service
+Conflicts=nexbridge-agent.service
+
+[Service]
+Type=simple
+User=nexbridge-agent
+Group=nexbridge-agent
+WorkingDirectory=/opt/nexbridge/agent
+EnvironmentFile=/etc/nexbridge/agent-staging.env
+Environment=NEXBRIDGE_AUDIT_LOG=/var/lib/nexbridge-agent-staging/audit.jsonl
+ExecStart=/opt/nexbridge/agent/.venv/bin/python -u -m nexbridge_agent.agent
+Restart=on-failure
+RestartSec=3
+StateDirectory=nexbridge-agent-staging
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/var/lib/nexbridge-project-metadata /srv/nexbridge/projects
+BindReadOnlyPaths=/var/lib/nexbridge-project-metadata:/srv/nexbridge/projects
+ReadWritePaths=/var/lib/nexbridge-agent-staging
+InaccessiblePaths=/etc/nexbridge /run/nexbridge-executor
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

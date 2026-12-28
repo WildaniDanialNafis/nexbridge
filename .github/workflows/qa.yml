@@ -29,6 +29,12 @@ jobs:
         run: |
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/production-readiness.yml"); puts "Production readiness workflow YAML PASS"'
 
+      - name: Validate trusted-host workflow YAML and helper upgrade script syntax
+        run: |
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/trusted-host-acceptance.yml"); puts "Trusted host workflow YAML PASS"'
+          bash -n agent/packaging/upgrade-executor-sandbox.sh
+          echo "Executor sandbox upgrade script syntax PASS"
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:

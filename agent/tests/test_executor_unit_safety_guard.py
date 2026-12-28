@@ -80,6 +80,25 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
             ):
                 SANDBOX_HELPER._scope_properties(unit)
 
+    def test_scope_query_uses_the_explicit_system_bus_socket(self):
+        unit = "nexbridge-workspace-" + "e" * 24 + ".service"
+        output = (
+            "LoadState=loaded\\n"
+            "ControlGroup=/system.slice/" + unit + "\\n"
+            "User=993\\nGroup=994\\nKillMode=control-group\\n"
+            "ActiveState=active\\nSubState=running\\n"
+        ).encode()
+        completed = mock.Mock(returncode=0, stdout=output, stderr=b"")
+        with (
+            mock.patch.object(SANDBOX_HELPER, "_trusted_executable", return_value=Path("/usr/bin/systemctl")),
+            mock.patch.object(SANDBOX_HELPER.subprocess, "run", return_value=completed) as run,
+        ):
+            SANDBOX_HELPER._scope_properties(unit)
+        self.assertEqual(
+            run.call_args.kwargs["env"]["DBUS_SYSTEM_BUS_ADDRESS"],
+            "unix:path=/run/dbus/system_bus_socket",
+        )
+
     def test_scope_query_does_not_hide_a_real_system_manager_failure(self):
         unit = "nexbridge-workspace-" + "b" * 24 + ".service"
         with tempfile.TemporaryDirectory() as temp:

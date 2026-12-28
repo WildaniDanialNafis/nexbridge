@@ -124,6 +124,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          rm -f host-008-diagnostic.json
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from "node:fs/promises";
 
@@ -151,6 +152,7 @@ jobs:
             text = text.replace(/https?:\/\/[^\s"'<>]+/gi, "<url>");
             text = text.replace(/\b[A-Z_][A-Z0-9_]{2,}\s*=\s*[^\s,;]+/g, "<redacted-env-assignment>");
             text = text.replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi, "<redacted-auth>");
+            text = text.replace(/((?:password|passwd|secret|token|api[_-]?key|authorization)["']?\s*[:=]\s*["']?)[^\s,;"'}]+/gi, "$1<redacted>");
             text = text.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, "<redacted-token>");
             text = text.replace(/(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:[A-Za-z0-9._-]+\/){1,}[A-Za-z0-9._-]*)/g, "<path>");
             text = text.replace(/\b[A-Za-z0-9_-]{40,}\b/g, "<redacted-opaque-value>");

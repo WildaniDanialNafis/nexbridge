@@ -611,7 +611,10 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
         # Broker restart fixture uses the real owner UID but deliberately
         # excludes the owner's unrelated sudo/ollama and other host groups.
         root_user = account("root")
-        properties = systemd_properties(root_user, root, workspace, env, home_override=root / "home-nafis")
+        # This unit starts as root: the runner-controlled library path is applied
+        # only after setpriv has dropped to the unprivileged identity.
+        root_env = {key: value for key, value in env.items() if key != "LD_LIBRARY_PATH"}
+        properties = systemd_properties(root_user, root, workspace, root_env, home_override=root / "home-nafis")
         properties.append("--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID")
         properties.append("--property=AmbientCapabilities=CAP_SETUID CAP_SETGID")
         command = [
@@ -619,7 +622,7 @@ def start_worker_unit(workspace: Path, root: Path, ids: dict, user_name: str, ca
             *properties, "--", "/usr/bin/setpriv",
             f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}",
             f"--groups={ids['approval_gid']},{ids['executor_rpc_gid']}", "--",
-            str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
+            "/usr/bin/env", f"LD_LIBRARY_PATH={env['LD_LIBRARY_PATH']}", str(PYTHON_BIN), str(root / "scripts" / "host-acceptance-worker.py"), case, str(root),
         ]
     else:
         properties = systemd_properties(user, root, workspace, env)
@@ -823,7 +826,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
         shell = (
             "set -e; mount --bind \"$1\" \"$2\"; "
             "set +e; setpriv --reuid=\"$3\" --regid=\"$4\" --init-groups -- "
-            "\"$5\" \"$6\" project-store-mount \"$7\"; status=$?; "
+            "/usr/bin/env LD_LIBRARY_PATH=\"$8\" \"$5\" \"$6\" project-store-mount \"$7\"; status=$?; "
             "umount \"$2\"; exit \"$status\""
         )
         unit = "nexbridge-host-mount-" + secrets.token_hex(5) + ".service"
@@ -845,7 +848,6 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             f"--property=ReadWritePaths={root}", f"--property=WorkingDirectory={root}",
             f"--property=Environment=PYTHONPATH={os.pathsep.join((str(root / 'agent'), str(PYTHON_SITE_PACKAGES)))}",
             f"--property=Environment=PYTHONHOME={PYTHON_RUNTIME_HOME}",
-            f"--property=Environment=LD_LIBRARY_PATH={PYTHON_RUNTIME_HOME / 'lib'}",
             "--property=Environment=PYTHONDONTWRITEBYTECODE=1",
             f"--property=Environment=HOME={root / 'home-nexbridge-project-store'}",
             f"--property=Environment=NEXBRIDGE_WORKSPACE_GID={ids['workspace_gid']}",
@@ -858,6 +860,7 @@ def run_host_cases(workspace: Path, root: Path, ids: dict, candidate_sha: str) -
             str(PYTHON_BIN),
             str(worker),
             str(root),
+            str(PYTHON_RUNTIME_HOME / "lib"),
         ]
         try:
             result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45, check=False)

@@ -40,7 +40,7 @@ jobs:
       - name: Verify candidate is on main and retains the pinned root controller
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          EXPECTED_ROOT_CONTROLLER_BLOB: 00008a26e8bed845689d4af7fdf98257f37fcba5b73096df396fa0e77e59117a
+          EXPECTED_ROOT_CONTROLLER_BLOB: 9028fe4dcaa2f093e7d83e0a4b07a26b181ce3ccb01ce567832e351ca9a11a70
         run: |
           set -euo pipefail
           fail() { echo "FAIL: $*" >&2; exit 1; }

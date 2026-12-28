@@ -354,7 +354,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
         "--setenv=BUN_INSTALL_CACHE_DIR=/tmp/bun-cache",
         "--",
         str(python), "-m", "nexbridge_agent.workspace_exec",
-        "--cwd", "--private-tmp", "--verify-scope", *hidden, "--", str(executable), *argv[1:],
+        "--cwd", "--private-tmp", "--verify-scope", *hidden, *_ALWAYS_HIDDEN_MANAGER_ENDPOINTS, "--", str(executable), *argv[1:],
     ))
     return command
 

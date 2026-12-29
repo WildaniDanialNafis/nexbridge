@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from nexbridge_agent.service import _prepare_executor_socket_parent
+from nexbridge_agent import workspace_exec as WORKSPACE_EXEC
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -236,9 +237,9 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "not-process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
 
-    def test_host008_opens_private_system_manager_socket_and_keeps_public_dbus_inaccessible(self):
+    def test_host008_exposes_manager_transports_only_to_trusted_executor_worker(self):
         initial_properties = [
-            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket",
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
             "--property=RestrictSUIDSGID=yes",
             "--property=ReadWritePaths=/tmp/nexbridge-test",
         ]
@@ -254,14 +255,51 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
                 "process-tree", no_new_privileges=False, allow_sandbox_helper=True,
             )
         command = run.call_args.args[0]
-        self.assertIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket", command)
-        self.assertNotIn("--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private", command)
-        self.assertIn(initial_properties[0], command)
+        self.assertIn("--property=InaccessiblePaths=-/run/user/1000", command)
+        self.assertNotIn(
+            "--property=InaccessiblePaths=-/run/user/1000 -/run/dbus/system_bus_socket -/run/systemd/private",
+            command,
+        )
         self.assertIn(
             "--property=ReadWritePaths=/tmp/nexbridge-test /var/lib/nexbridge/executor-sandbox-scopes",
             command,
         )
         self.assertNotIn("--property=RestrictSUIDSGID=yes", command)
+
+    def test_workspace_scope_probe_rejects_visible_system_manager_sockets(self):
+        masked_directory = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o000)
+        socket_info = types.SimpleNamespace(st_mode=stat.S_IFSOCK | 0o777)
+        with mock.patch.object(
+            WORKSPACE_EXEC.os, "stat", side_effect=[masked_directory, socket_info]
+        ) as stat_call:
+            with self.assertRaisesRegex(
+                PermissionError, "protected manager socket: /run/systemd/private"
+            ):
+                WORKSPACE_EXEC._verify_system_manager_endpoints_hidden()
+        self.assertEqual(
+            [call.args[0] for call in stat_call.call_args_list],
+            ["/run/dbus/system_bus_socket", "/run/systemd/private"],
+        )
+
+    def test_workspace_scope_probe_fails_closed_on_unexpected_stat_errors(self):
+        with mock.patch.object(WORKSPACE_EXEC.os, "stat", side_effect=OSError(5, "I/O error")):
+            with self.assertRaisesRegex(OSError, "I/O error"):
+                WORKSPACE_EXEC._verify_system_manager_endpoints_hidden()
+
+    def test_workspace_scope_probe_accepts_masked_manager_endpoints(self):
+        masked_directory = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o000)
+        with mock.patch.object(WORKSPACE_EXEC.os, "stat", return_value=masked_directory):
+            WORKSPACE_EXEC._verify_system_manager_endpoints_hidden()
+
+    def test_workspace_process_scope_always_hides_both_system_manager_endpoints(self):
+        self.assertEqual(
+            SANDBOX_HELPER._workspace_inaccessible_paths(["/srv/nexbridge/projects"]),
+            "InaccessiblePaths=/srv/nexbridge/projects /run/dbus/system_bus_socket /run/systemd/private",
+        )
+        self.assertEqual(
+            SANDBOX_HELPER._workspace_inaccessible_paths([]),
+            "InaccessiblePaths=/run/dbus/system_bus_socket /run/systemd/private",
+        )
 
 
     def test_executor_unit_is_disabled_until_project_store_is_ready(self):

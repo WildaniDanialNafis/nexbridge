@@ -38,6 +38,18 @@ _ALWAYS_HIDDEN = (
     "/run/nexbridge-project-store",
     "/run/nexbridge-project-store-executor",
 )
+# The privileged launcher needs the system bus, but workspace commands must
+# never inherit access to either system-manager control endpoint.
+_ALWAYS_HIDDEN_MANAGER_ENDPOINTS = (
+    "/run/dbus/system_bus_socket",
+    "/run/systemd/private",
+)
+
+
+def _workspace_inaccessible_paths(hidden: list[str]) -> str:
+    paths = tuple(dict.fromkeys((*hidden, *_ALWAYS_HIDDEN_MANAGER_ENDPOINTS)))
+    return "InaccessiblePaths=" + " ".join(paths)
+
 _PROPERTIES = (
     "NoNewPrivileges=yes",
     "PrivateUsers=yes",
@@ -314,7 +326,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
     properties.extend((
         f"BindPaths={source}:/workspace",
         "ReadWritePaths=/workspace",
-        "InaccessiblePaths=" + " ".join(hidden),
+        _workspace_inaccessible_paths(hidden),
     ))
     if not _PROCESS_ID.fullmatch(process_id):
         fail("workspace process identity is invalid")
@@ -342,7 +354,7 @@ def _build_scope(executor_uid: int, workspace_gid: int, workspace_fd: int, pytho
         "--setenv=BUN_INSTALL_CACHE_DIR=/tmp/bun-cache",
         "--",
         str(python), "-m", "nexbridge_agent.workspace_exec",
-        "--cwd", "--private-tmp", "--verify-scope", *hidden, "--", str(executable), *argv[1:],
+        "--cwd", "--private-tmp", "--verify-scope", *hidden, *_ALWAYS_HIDDEN_MANAGER_ENDPOINTS, "--", str(executable), *argv[1:],
     ))
     return command
 

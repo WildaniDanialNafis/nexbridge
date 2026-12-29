@@ -394,3 +394,10 @@ class ExecutorUnitSafetyGuardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_root_started_units_do_not_load_runner_controlled_libraries() -> None:
+    source = ROOT_CONTROLLER_PATH.read_text(encoding="utf-8")
+    assert 'f"--property=Environment=LD_LIBRARY_PATH=' not in source
+    assert 'if key != "LD_LIBRARY_PATH"' in source
+    assert source.count("/usr/bin/env LD_LIBRARY_PATH=") == 1
